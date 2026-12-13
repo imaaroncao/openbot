@@ -51,6 +51,10 @@ module.exports = function applySelfHost(config) {
     infoPlist: { ...ios.infoPlist, ITSAppUsesNonExemptEncryption: false },
   };
   if (appName) next.name = appName;
+  // Apple grants CarPlay voice conversations to a team only on request, and the Apple Watch app has the
+  // vendor's App Group and keychain group in its own files, so this build leaves both out.
+  const leftOut = new Set(["./plugins/with-car-play", "./plugins/with-watch-targets"]);
+  next.plugins = next.plugins?.filter((plugin) => !leftOut.has(Array.isArray(plugin) ? plugin[0] : plugin));
   // The vendor's EAS project and owner: a local build does not use EAS.
   const { eas: _vendorEas, ...extra } = next.extra ?? {};
   next.extra = extra;

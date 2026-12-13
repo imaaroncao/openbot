@@ -308,7 +308,7 @@ selfhost/scripts/sync-upstream.sh --tag   # 或者只合并最新的正式版本
 | `apps/mobile/src/features/auth/api/mobile-auth.ts` | 邮箱登录用你的服务器 |
 | `apps/mobile/src/features/analytics/*` | 关闭手机端分析/错误上报 |
 | `apps/mobile/src/features/{push-notifications,share}/…` | App Group 跟随你的 Bundle ID |
-| `apps/mobile/app.config.js` + `selfhost.config.js`（新增） | 你的 Bundle ID/Team，去掉关联域名、EAS 项目和 OTA |
+| `apps/mobile/app.config.js` + `selfhost.config.js`（新增） | 你的 Bundle ID/Team，去掉关联域名、EAS 项目和 OTA；不打包 CarPlay（这个权限要向 Apple 单独申请）和 Apple Watch 应用（它的文件里写死了官方的 App Group） |
 | `selfhost/desktop/electron-builder.selfhost.yml`（新增） | 你的 appId，无更新源，无官方 provisioning profile |
 | `selfhost/server/*`（新增） | VPS 服务端：Caddy + 账号服务 + Signal + TURN；常驻 Linux 主机 |
 | `apps/auth-api/src/server/smtp-email-delivery.ts` | SMTP 用户名不再要求是邮箱（Cloudflare 用 `api_token`） |
