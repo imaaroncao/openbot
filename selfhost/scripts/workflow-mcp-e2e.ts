@@ -257,7 +257,7 @@ try {
   const port = await freePort();
   process.env.OPENBOT_WORKFLOW_MCP_TOKEN_SHA256 = createHash("sha256").update(token).digest("hex");
   process.env.OPENBOT_WORKFLOW_MCP_LISTEN = `127.0.0.1:${port}`;
-  startWorkflowMcp({ workflows: () => handle, agents });
+  startWorkflowMcp({ workflows: () => handle, agents, timezone: () => null });
   await new Promise((resolve) => setTimeout(resolve, 200));
 
   // 1. Without the token, the server answers nothing and closes.
@@ -517,7 +517,7 @@ try {
     const localPort = await freePort();
     delete process.env.OPENBOT_WORKFLOW_MCP_TOKEN_SHA256;
     process.env.OPENBOT_WORKFLOW_MCP_LISTEN = `127.0.0.1:${localPort}`;
-    startWorkflowMcp({ workflows: () => handle, agents });
+    startWorkflowMcp({ workflows: () => handle, agents, timezone: () => null });
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(await answerTo(localPort, `${token}\n${initialize}\n`), "", "the VPS token opened the Mac server");
     localClient = await connectClient(localPort, localToken);
