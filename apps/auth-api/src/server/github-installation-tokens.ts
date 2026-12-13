@@ -3,8 +3,9 @@ import {
   GITHUB_ROUTE_REPOSITORIES_LIMIT,
   type GitHubRouteRepository,
 } from "@openbot/contracts/signal-protocol/github-route";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { importPKCS8, SignJWT } from "jose";
+import type { GitHubResponseCache } from "./github-response-cache";
 
 type GitHubFetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -14,6 +15,11 @@ export interface GitHubInstallationToken {
   token: string;
   expiresAt: string;
   repositories: string[];
+}
+
+export interface GitHubPublicRepository {
+  installationId: number;
+  fullName: string;
 }
 
 export interface GitHubRepositoryRoute extends GitHubRouteRepository {
@@ -26,6 +32,7 @@ export interface GitHubInstallationTokensOptions {
   privateKey: string;
   fetch: GitHubFetch;
   now?: () => number;
+  responseCache?: GitHubResponseCache;
 }
 
 export class GitHubInstallationTokensError extends Schema.TaggedError<GitHubInstallationTokensError>()(
@@ -44,6 +51,13 @@ const MAX_INSTALLATIONS = 20;
 const MAX_REPOSITORY_PAGES = 10;
 const MAX_REPOSITORIES_PER_TOKEN = 500;
 const USER_ONLY_PERMISSIONS: ReadonlySet<string> = new Set(["administration"]);
+const LISTING_TOKEN_MARGIN_MS = 5 * 60_000;
+const LISTING_PERMISSIONS = { metadata: "read" } as const;
+const PUBLIC_LISTING_CONCURRENCY = 4;
+const APP_JWT_LIFETIME_SECONDS = 9 * 60;
+const APP_JWT_RENEW_MARGIN_MS = 60_000;
+const ACCESS_TOKEN_HEAD = /^\s*\{\s*"token"\s*:\s*"([^"\\]+)"\s*,\s*"expires_at"\s*:\s*"([^"\\]+)"/;
+const ACCESS_TOKEN_HEAD_LIMIT = 4096;
 
 const appSchema = Schema.Struct({ id: Schema.Number });
 const installationsSchema = Schema.Struct({
@@ -72,6 +86,10 @@ const repositoriesSchema = Schema.Struct({
       ),
     }),
   ),
+});
+const installationRepositoriesSchema = Schema.Struct({
+  total_count: Schema.Number,
+  repositories: Schema.Array(Schema.Struct({ id: Schema.Number, full_name: Schema.String, private: Schema.Boolean })),
 });
 const accessTokenSchema = Schema.Struct({ token: Schema.NonEmptyString, expires_at: Schema.String });
 const repositoryInstallationSchema = Schema.Struct({ id: Schema.Number });
@@ -152,6 +170,47 @@ interface WritableRepository {
   fullName: string;
 }
 
+type PayloadReader = (response: Response) => Promise<string>;
+
+function readText(response: Response): Promise<string> {
+  return response.text();
+}
+
+async function readRest(reader: ReadableStreamDefaultReader<Uint8Array>, decoder: TextDecoder, text: string) {
+  let rest = text;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return rest + decoder.decode();
+    rest += decoder.decode(value, { stream: true });
+  }
+}
+
+async function readAccessTokenHead(response: Response): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  while (text.length <= ACCESS_TOKEN_HEAD_LIMIT) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+    const head = ACCESS_TOKEN_HEAD.exec(text);
+    if (head) {
+      await reader.cancel().catch(() => undefined);
+      return JSON.stringify({ token: head[1], expires_at: head[2] });
+    }
+  }
+  return readRest(reader, decoder, text);
+}
+
+function decodeJson<T>(schema: Schema.Decoder<T>, text: string) {
+  return Effect.try(() => JSON.parse(text)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)));
+}
+
+function postInit(body: unknown): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
 function botPermissions(granted: Readonly<Record<string, string>> | undefined): Record<string, string> | null {
   if (!granted) return null;
   const permissions = Object.fromEntries(Object.entries(granted).filter(([name]) => !USER_ONLY_PERMISSIONS.has(name)));
@@ -162,8 +221,10 @@ export class GitHubInstallationTokens {
   readonly #options: GitHubInstallationTokensOptions;
   readonly #now: () => number;
   #key: CryptoKey | null = null;
+  #appToken: { jwt: string; expiresAt: number } | null = null;
   #appId: number | null = null;
   readonly #repositoryInstallations = new Map<string, number>();
+  readonly #listingTokens = new Map<number, { token: string; expiresAt: number }>();
 
   constructor(options: GitHubInstallationTokensOptions) {
     this.#options = options;
@@ -202,22 +263,72 @@ export class GitHubInstallationTokens {
     const user: Credential = { kind: "user", token: userToken };
     const { installations } = yield* this.#get(`/user/installations?per_page=${PAGE_SIZE}`, user, installationsSchema);
     const routes: GitHubRepositoryRoute[] = [];
-    for (const installation of installations.filter((entry) => entry.app_id === appId).slice(0, MAX_INSTALLATIONS)) {
+    const ours = installations
+      .filter((entry) => entry.app_id === appId)
+      .slice(0, MAX_INSTALLATIONS)
+      .map((installation) => ({
+        id: installation.id,
+        events: installation.events ? GITHUB_ROUTE_EVENTS.every((event) => installation.events?.includes(event)) : true,
+      }));
+    const reached = new Set<number>();
+    for (const installation of ours) {
       if (wanted.size === 0) break;
-      const events = installation.events
-        ? GITHUB_ROUTE_EVENTS.every((event) => installation.events?.includes(event))
-        : true;
       const result = yield* Effect.result(
         this.#eachRepository(installation.id, user, (repository) => {
+          reached.add(installation.id);
           const name = repository.full_name.toLowerCase();
           if (!wanted.delete(name)) return wanted.size > 0;
-          routes.push({ id: repository.id, installationId: installation.id, fullName: repository.full_name, events });
+          routes.push({
+            id: repository.id,
+            installationId: installation.id,
+            fullName: repository.full_name,
+            events: installation.events,
+          });
           return wanted.size > 0;
         }),
       );
       if (Result.isFailure(result) && result.failure.code !== "github_failed") return yield* result.failure;
     }
+    const unreached = wanted.size === 0 ? [] : ours.filter((installation) => !reached.has(installation.id));
+    const related = unreached.length === 0 ? new Set<number>() : yield* this.#relatedInstallations(unreached, user);
+    for (const installation of ours) {
+      if (wanted.size === 0) break;
+      if (!reached.has(installation.id) && !related.has(installation.id)) continue;
+      const listed = yield* this.#publicInstallationRepositories(installation.id).pipe(Effect.orElseSucceed(() => []));
+      for (const repository of listed) {
+        if (!wanted.delete(repository.full_name.toLowerCase())) continue;
+        routes.push({
+          id: repository.id,
+          installationId: installation.id,
+          fullName: repository.full_name,
+          events: installation.events,
+        });
+      }
+    }
     return routes;
+  }).bind(this);
+
+  readonly publicRepositories = Effect.fn("GitHubInstallationTokens.publicRepositories")(function* (
+    this: GitHubInstallationTokens,
+    userToken: string,
+  ): Effect.fn.Return<GitHubPublicRepository[], GitHubInstallationTokensError> {
+    const appId = yield* this.#readAppId();
+    const user: Credential = { kind: "user", token: userToken };
+    const { installations } = yield* this.#get(`/user/installations?per_page=${PAGE_SIZE}`, user, installationsSchema);
+    const ours = installations.filter((entry) => entry.app_id === appId).slice(0, MAX_INSTALLATIONS);
+    const related = yield* this.#relatedInstallations(ours, user);
+    const listed = yield* Effect.forEach(
+      ours.filter((installation) => related.has(installation.id)),
+      (installation) =>
+        this.#publicInstallationRepositories(installation.id).pipe(
+          Effect.map((repositories) =>
+            repositories.map((repository) => ({ installationId: installation.id, fullName: repository.full_name })),
+          ),
+          Effect.orElseSucceed((): GitHubPublicRepository[] => []),
+        ),
+      { concurrency: PUBLIC_LISTING_CONCURRENCY },
+    );
+    return listed.flat();
   }).bind(this);
 
   readonly openIssue = Effect.fn("GitHubInstallationTokens.openIssue")(function* (
@@ -361,12 +472,9 @@ export class GitHubInstallationTokens {
       installationId = (yield* this.#get(`/repos/${repository}/installation`, APP, repositoryInstallationSchema)).id;
       this.#repositoryInstallations.set(repository, installationId);
     }
-    const minted = yield* this.#post(
-      `/app/installations/${installationId}/access_tokens`,
-      APP,
-      { repositories: names, permissions },
-      accessTokenSchema,
-    ).pipe(Effect.tapError(() => Effect.sync(() => this.#repositoryInstallations.delete(repository))));
+    const minted = yield* this.#mint(installationId, { repositories: names, permissions }).pipe(
+      Effect.tapError(() => Effect.sync(() => this.#repositoryInstallations.delete(repository))),
+    );
     return { kind: "installation", token: minted.token };
   });
 
@@ -381,12 +489,10 @@ export class GitHubInstallationTokens {
     const tokens: GitHubInstallationToken[] = [];
     for (let start = 0; start < writable.length; start += MAX_REPOSITORIES_PER_TOKEN) {
       const part = writable.slice(start, start + MAX_REPOSITORIES_PER_TOKEN);
-      const minted = yield* this.#post(
-        `/app/installations/${installationId}/access_tokens`,
-        APP,
-        { repository_ids: part.map((repository) => repository.id), permissions },
-        accessTokenSchema,
-      );
+      const minted = yield* this.#mint(installationId, {
+        repository_ids: part.map((repository) => repository.id),
+        permissions,
+      });
       tokens.push({
         installationId,
         account,
@@ -412,6 +518,56 @@ export class GitHubInstallationTokens {
       return true;
     });
     return writable;
+  });
+
+  readonly #relatedInstallations = Effect.fn("GitHubInstallationTokens.relatedInstallations")(function* (
+    this: GitHubInstallationTokens,
+    installations: readonly { id: number }[],
+    user: Credential,
+  ): Effect.fn.Return<Set<number>, GitHubInstallationTokensError> {
+    const related = yield* Effect.forEach(
+      installations,
+      (installation) =>
+        this.#get(`/user/installations/${installation.id}/repositories?per_page=1`, user, repositoriesSchema).pipe(
+          Effect.map((answer) => answer.total_count > 0),
+          Effect.orElseSucceed(() => false),
+        ),
+      { concurrency: PUBLIC_LISTING_CONCURRENCY },
+    );
+    return new Set(installations.filter((_, index) => related[index]).map((installation) => installation.id));
+  });
+
+  readonly #publicInstallationRepositories = Effect.fn("GitHubInstallationTokens.publicInstallationRepositories")(
+    function* (
+      this: GitHubInstallationTokens,
+      installationId: number,
+    ): Effect.fn.Return<{ id: number; full_name: string }[], GitHubInstallationTokensError> {
+      const credential = yield* this.#listingToken(installationId);
+      const repositories: { id: number; full_name: string }[] = [];
+      for (let page = 1; page <= MAX_REPOSITORY_PAGES; page += 1) {
+        const answer = yield* this.#get(
+          `/installation/repositories?per_page=${PAGE_SIZE}&page=${page}`,
+          credential,
+          installationRepositoriesSchema,
+        ).pipe(Effect.tapError(() => Effect.sync(() => this.#listingTokens.delete(installationId))));
+        for (const repository of answer.repositories)
+          if (!repository.private) repositories.push({ id: repository.id, full_name: repository.full_name });
+        if (answer.repositories.length < PAGE_SIZE || page * PAGE_SIZE >= answer.total_count) break;
+      }
+      return repositories;
+    },
+  );
+
+  readonly #listingToken = Effect.fn("GitHubInstallationTokens.listingToken")(function* (
+    this: GitHubInstallationTokens,
+    installationId: number,
+  ): Effect.fn.Return<Credential, GitHubInstallationTokensError> {
+    const cached = this.#listingTokens.get(installationId);
+    if (cached && cached.expiresAt - this.#now() > LISTING_TOKEN_MARGIN_MS)
+      return { kind: "installation", token: cached.token };
+    const minted = yield* this.#mint(installationId, { permissions: LISTING_PERMISSIONS });
+    this.#listingTokens.set(installationId, { token: minted.token, expiresAt: Date.parse(minted.expires_at) });
+    return { kind: "installation", token: minted.token };
   });
 
   readonly #eachRepository = Effect.fn("GitHubInstallationTokens.eachRepository")(function* (
@@ -451,14 +607,18 @@ export class GitHubInstallationTokens {
         ),
     });
     const key = this.#key;
-    const seconds = Math.floor(this.#now() / 1000);
-    return yield* Effect.tryPromise({
+    const now = this.#now();
+    const cached = this.#appToken;
+    if (cached && cached.expiresAt - now > APP_JWT_RENEW_MARGIN_MS) return cached.jwt;
+    const seconds = Math.floor(now / 1000);
+    const expiresAtSeconds = seconds + APP_JWT_LIFETIME_SECONDS;
+    const jwt = yield* Effect.tryPromise({
       try: () =>
         new SignJWT({})
           .setProtectedHeader({ alg: "RS256", typ: "JWT" })
           .setIssuer(this.#options.clientId)
           .setIssuedAt(seconds - 60)
-          .setExpirationTime(seconds + 9 * 60)
+          .setExpirationTime(expiresAtSeconds)
           .sign(key),
       catch: () =>
         new GitHubInstallationTokensError(
@@ -467,6 +627,8 @@ export class GitHubInstallationTokens {
           "The OpenBot GitHub App could not sign a request.",
         ),
     });
+    this.#appToken = { jwt, expiresAt: expiresAtSeconds * 1000 };
+    return jwt;
   });
 
   #get<T>(
@@ -483,11 +645,19 @@ export class GitHubInstallationTokens {
     body: unknown,
     schema: Schema.Decoder<T>,
   ): Effect.Effect<T, GitHubInstallationTokensError> {
+    return this.#request(path, credential, postInit(body), schema);
+  }
+
+  #mint(
+    installationId: number,
+    body: unknown,
+  ): Effect.Effect<typeof accessTokenSchema.Type, GitHubInstallationTokensError> {
     return this.#request(
-      path,
-      credential,
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
-      schema,
+      `/app/installations/${installationId}/access_tokens`,
+      APP,
+      postInit(body),
+      accessTokenSchema,
+      readAccessTokenHead,
     );
   }
 
@@ -496,8 +666,9 @@ export class GitHubInstallationTokens {
     credential: Credential,
     init: RequestInit,
     schema: Schema.Decoder<T>,
+    read: PayloadReader = readText,
   ): Effect.Effect<T, GitHubInstallationTokensError> {
-    return this.#send(path, credential, init, schema, []).pipe(
+    return this.#send(path, credential, init, schema, [], read).pipe(
       Effect.flatMap((value) =>
         value === null
           ? Effect.fail(new GitHubInstallationTokensError(502, "github_failed", "GitHub sent an unexpected answer."))
@@ -513,8 +684,15 @@ export class GitHubInstallationTokens {
     init: RequestInit,
     schema: Schema.Decoder<T>,
     nullStatuses: readonly number[],
+    read: PayloadReader = readText,
+    revalidate = true,
   ): Effect.fn.Return<T | null, GitHubInstallationTokensError> {
     const route = path.split("?")[0];
+    const invalidResponse = () =>
+      new GitHubInstallationTokensError(502, "github_failed", `GitHub sent an unexpected answer for ${route}.`);
+    const cache = credential.kind === "user" && init.method === "GET" ? this.#options.responseCache : undefined;
+    const cacheKey = credential.kind === "user" ? `${credential.token}\u0000${path}` : "";
+    const cached = cache && revalidate ? yield* cache.get(cacheKey) : null;
     const authorization = credential.kind === "app" ? `Bearer ${yield* this.#appJwt()}` : `token ${credential.token}`;
     const response = yield* Effect.tryPromise({
       try: (signal) =>
@@ -526,12 +704,14 @@ export class GitHubInstallationTokens {
             Authorization: authorization,
             "User-Agent": "OpenBot",
             "X-GitHub-Api-Version": "2022-11-28",
+            ...(cached ? { "If-None-Match": cached.etag } : {}),
           },
           signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
         }),
       catch: () => new GitHubInstallationTokensError(502, "github_unreachable", "GitHub did not answer."),
     });
     if (response.status === 401) {
+      if (credential.kind === "app") this.#appToken = null;
       return yield* credential.kind === "user"
         ? new GitHubInstallationTokensError(401, "github_unauthorized", "GitHub refused the GitHub sign-in.")
         : new GitHubInstallationTokensError(
@@ -539,6 +719,12 @@ export class GitHubInstallationTokens {
             "github_app_unavailable",
             "GitHub refused the OpenBot GitHub App key.",
           );
+    }
+    if (cached && response.status === 304) {
+      yield* Effect.tryPromise(() => response.body?.cancel() ?? Promise.resolve()).pipe(Effect.ignore);
+      const known = yield* decodeJson(schema, cached.value).pipe(Effect.option);
+      if (Option.isSome(known)) return known.value;
+      return yield* this.#send(path, credential, init, schema, nullStatuses, read, false);
     }
     if (nullStatuses.includes(response.status)) {
       yield* Effect.tryPromise(() => response.body?.cancel() ?? Promise.resolve()).pipe(Effect.ignore);
@@ -550,9 +736,10 @@ export class GitHubInstallationTokens {
         "github_failed",
         `GitHub refused ${route} (HTTP ${response.status}).`,
       );
-    const invalidResponse = () =>
-      new GitHubInstallationTokensError(502, "github_failed", `GitHub sent an unexpected answer for ${route}.`);
-    const payload = yield* Effect.tryPromise({ try: () => response.json(), catch: invalidResponse });
-    return yield* Schema.decodeUnknownEffect(schema)(payload).pipe(Effect.mapError(invalidResponse));
+    const text = yield* Effect.tryPromise({ try: () => read(response), catch: invalidResponse });
+    const value = yield* decodeJson(schema, text).pipe(Effect.mapError(invalidResponse));
+    const etag = response.headers.get("ETag");
+    if (cache && etag) yield* cache.put(cacheKey, { etag, value: JSON.stringify(value) });
+    return value;
   });
 }

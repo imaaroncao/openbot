@@ -1,4 +1,5 @@
 import type {
+  AccountDeletionStatus,
   AccountSession,
   AppAppearancePreference,
   AppInfo,
@@ -13,6 +14,7 @@ import type {
 } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
 import {
+  decodeAccountDeletionStatus,
   decodeAccountSessions,
   decodeAnalyticsPreference,
   decodeAppAppearancePreference,
@@ -21,6 +23,7 @@ import {
   decodeAppLanguagePreference,
   decodeApprovalAutomationPreference,
   decodeAppSetupState,
+  decodeBillingPlanChangePreview,
   decodeBillingState,
   decodeCentralAuthState,
   decodeChatWindowTargets,
@@ -125,12 +128,22 @@ const valid: [string, (value: unknown) => unknown, unknown][] = [
       keepAwake: null,
       keepAwakeOnBattery: null,
       quitGuard: "always",
+      useGpu: false,
+      useGpuAtStart: true,
     },
   ],
   [
     "app behavior with no quit guard",
     decodeAppBehaviorPreference,
-    { launchAtLogin: true, keepRunningInBackground: false, keepAwake: null, keepAwakeOnBattery: null, quitGuard: null },
+    {
+      launchAtLogin: true,
+      keepRunningInBackground: false,
+      keepAwake: null,
+      keepAwakeOnBattery: null,
+      quitGuard: null,
+      useGpu: null,
+      useGpuAtStart: null,
+    },
   ],
   ["a voice server", decodeVoiceServerSettings, voiceServer],
   ["no voice server", decodeVoiceServerSettings, null],
@@ -180,6 +193,17 @@ const valid: [string, (value: unknown) => unknown, unknown][] = [
       platform: "darwin",
       variant: "production",
       hourCycle: "h23",
+    } satisfies AppInfo,
+  ],
+  [
+    "app info on an X11 desktop with no compositor",
+    decodeAppInfo,
+    {
+      name: "OpenBot",
+      version: "1.0.0",
+      platform: "linux",
+      variant: "production",
+      aboveAppsSupport: "no-compositor",
     } satisfies AppInfo,
   ],
   [
@@ -320,6 +344,14 @@ const valid: [string, (value: unknown) => unknown, unknown][] = [
     decodeCentralAuthState,
     { status: "error", issue: { code: "offline", message: "No network." } } satisfies CentralAuthState,
   ],
+  [
+    "account error with an email suggestion",
+    decodeCentralAuthState,
+    {
+      status: "error",
+      issue: { code: "invalid_email", message: "Enter a valid email address.", suggestion: "ada@gmail.com" },
+    } satisfies CentralAuthState,
+  ],
   ["Mobile Connect ticket", decodeMobileConnectTicket, { qrData: "openbot://mobile-connect", expiresAt: 1 }],
   [
     "connected devices",
@@ -335,6 +367,16 @@ const valid: [string, (value: unknown) => unknown, unknown][] = [
       { sessionId: "session-1", name: "Mac", kind: "desktop", current: true, connectedAt: 1, lastActiveAt: 2 },
     ] satisfies AccountSession[],
   ],
+  [
+    "an account deletion that is not scheduled",
+    decodeAccountDeletionStatus,
+    { scheduledAt: null, blockers: { paidPlans: 1, sharedServers: 0 } } satisfies AccountDeletionStatus,
+  ],
+  [
+    "a scheduled account deletion",
+    decodeAccountDeletionStatus,
+    { scheduledAt: 1_800_000_000_000, blockers: { paidPlans: 0, sharedServers: 0 } } satisfies AccountDeletionStatus,
+  ],
   ["update status", decodeUpdateStatus, updateStatus],
   ["host-managed update status", decodeUpdateStatus, { ...updateStatus, managedByHost: true } satisfies UpdateStatus],
   [
@@ -347,7 +389,11 @@ const valid: [string, (value: unknown) => unknown, unknown][] = [
     decodeUpdateStatus,
     { ...updateStatus, phase: "downloading", requiredVersion: "0.70.0" } satisfies UpdateStatus,
   ],
-  ["update preference", decodeUpdatePreference, { autoDownload: true, allowRemoteUpdates: true, autoInstall: false }],
+  [
+    "update preference",
+    decodeUpdatePreference,
+    { autoDownload: true, allowRemoteUpdates: true, autoInstall: false, earlyAccess: true },
+  ],
   ["notification preference", decodeNotificationPreference, { desktopNotifications: true, messagePreview: false }],
   [
     "opened notification",
@@ -404,6 +450,19 @@ const malformed: [string, (value: unknown) => unknown, unknown][] = [
     decodeAppBehaviorPreference,
     { launchAtLogin: true, keepRunningInBackground: false, keepAwake: null, keepAwakeOnBattery: null },
   ],
+  [
+    "a GPU choice that is not a switch",
+    decodeAppBehaviorPreference,
+    {
+      launchAtLogin: true,
+      keepRunningInBackground: false,
+      keepAwake: null,
+      keepAwakeOnBattery: null,
+      quitGuard: null,
+      useGpu: "off",
+      useGpuAtStart: true,
+    },
+  ],
   ["sent message stats with a negative count", decodeSentMessageStats, { firstSentAt: null, sentCount: -1 }],
   [
     "app info with an install ID that is not text",
@@ -419,6 +478,11 @@ const malformed: [string, (value: unknown) => unknown, unknown][] = [
     "app info with an unknown hour cycle",
     decodeAppInfo,
     { name: "OpenBot", version: "1.0.0", platform: "darwin", variant: "production", hourCycle: "h24" },
+  ],
+  [
+    "app info with an unknown agent dock screen support",
+    decodeAppInfo,
+    { name: "OpenBot", version: "1.0.0", platform: "linux", variant: "production", aboveAppsSupport: "no-composer" },
   ],
   [
     "app info with a Dynamic Island availability that is not a boolean",
@@ -582,6 +646,17 @@ const malformed: [string, (value: unknown) => unknown, unknown][] = [
   ["a custom agent with a two-line usage prompt", decodeCustomAgents, [{ ...customAgent, usagePrompt: "/usage\nrm" }]],
   ["custom agent usage of an invalid id", decodeCustomAgentUsage, [{ id: "Not An Id", text: "42%" }]],
   ["custom agent usage with no text", decodeCustomAgentUsage, [{ id: "devin", text: null }]],
+  ["an account deletion with no blockers", decodeAccountDeletionStatus, { scheduledAt: null }],
+  [
+    "an account deletion with a negative blocker count",
+    decodeAccountDeletionStatus,
+    { scheduledAt: null, blockers: { paidPlans: -1, sharedServers: 0 } },
+  ],
+  [
+    "an account deletion with a text date",
+    decodeAccountDeletionStatus,
+    { scheduledAt: "2027-01-07", blockers: { paidPlans: 0, sharedServers: 0 } },
+  ],
   [
     "an account analytics answer that is not a yes or a no",
     decodeCentralAuthState,
@@ -712,5 +787,96 @@ describe("server storage", () => {
   ])("leaves out a storage that is %s", (_name, storageGb) => {
     expect(decodeHostedServer({ ...server, storageGb })).toEqual(server);
     expect(decodeBillingState(state(storageGb))).toEqual(state());
+  });
+
+  it("keeps the plan options and a scheduled plan, and leaves out the ones it does not know", () => {
+    const options = [
+      { plan: "starter", amount: 900 },
+      { plan: "standard", amount: null },
+      { plan: "mega", amount: 100 },
+      { plan: "pro", amount: -1 },
+    ];
+    expect(
+      decodeBillingState({
+        available: true,
+        hasCustomer: true,
+        servers: [{ ...plan, planOptions: options, scheduledPlan: "pro" }],
+      }),
+    ).toEqual({
+      available: true,
+      hasCustomer: true,
+      servers: [
+        {
+          ...plan,
+          planOptions: [
+            { plan: "starter", amount: 900 },
+            { plan: "standard", amount: null },
+          ],
+          scheduledPlan: "pro",
+        },
+      ],
+    });
+    expect(
+      decodeBillingState({ available: true, hasCustomer: true, servers: [{ ...plan, scheduledPlan: "<b>" }] }),
+    ).toEqual(state());
+  });
+
+  it("keeps a known move state and drops any other", () => {
+    for (const move of ["pending", "requested"]) {
+      expect(decodeBillingState({ available: true, hasCustomer: true, servers: [{ ...plan, move }] })).toEqual({
+        available: true,
+        hasCustomer: true,
+        servers: [{ ...plan, move }],
+      });
+    }
+    for (const move of ["now", true, 1, null]) {
+      expect(decodeBillingState({ available: true, hasCustomer: true, servers: [{ ...plan, move }] })).toEqual(state());
+    }
+  });
+});
+
+describe("plan change preview decoding", () => {
+  const upgrade = {
+    kind: "upgrade",
+    plan: "pro",
+    charge: 4000,
+    credit: 2000,
+    tax: 0,
+    amountDue: 2000,
+    nextAmount: 10000,
+    periodEnd: 1_800_000_000_000,
+    prorationDate: 1_790_000_000,
+  };
+
+  it("keeps an upgrade, a downgrade and a kept plan", () => {
+    expect(decodeBillingPlanChangePreview(upgrade)).toEqual(upgrade);
+    expect(
+      decodeBillingPlanChangePreview({
+        kind: "downgrade",
+        plan: "starter",
+        nextAmount: 3000,
+        periodEnd: null,
+        charge: 9,
+      }),
+    ).toEqual({ kind: "downgrade", plan: "starter", nextAmount: 3000, periodEnd: null });
+    expect(decodeBillingPlanChangePreview({ kind: "keep", plan: "standard", nextAmount: null, periodEnd: 5 })).toEqual({
+      kind: "keep",
+      plan: "standard",
+      nextAmount: null,
+      periodEnd: 5,
+    });
+  });
+
+  it.each([
+    ["an unknown kind", { ...upgrade, kind: "refund" }],
+    ["an unknown plan", { ...upgrade, plan: "mega" }],
+    ["a negative charge", { ...upgrade, charge: -1 }],
+    ["a fraction of a cent", { ...upgrade, amountDue: 10.5 }],
+    ["text for the tax", { ...upgrade, tax: "0" }],
+    ["no proration date", { ...upgrade, prorationDate: undefined }],
+    ["a proration date that is zero", { ...upgrade, prorationDate: 0 }],
+    ["a period end that is text", { ...upgrade, periodEnd: "soon" }],
+  ])("refuses an upgrade with %s", (_name, value) => {
+    expect(() => decodeBillingPlanChangePreview(value)).toThrow("Invalid plan change response.");
   });
 });

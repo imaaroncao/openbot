@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { McpServerConfig } from "@openbot/contracts/ipc";
 import { AcpAgentClient } from "../src/backend/acp-client";
-import { type AcpFlavor, customAgentFlavor, DEFAULT_ACP_FLAVOR } from "../src/backend/acp-flavor";
+import {
+  type AcpFlavor,
+  customAgentFlavor,
+  DEFAULT_ACP_FLAVOR,
+  KIMI_CLI_ACP_FLAVOR,
+  MISTRAL_ACP_FLAVOR,
+} from "../src/backend/acp-flavor";
 import { ANTIGRAVITY_ACP_FLAVOR } from "../src/backend/acp-flavor-antigravity";
 import { openBotTool, toolActivity, toolUsage, toThreadItem } from "../src/backend/agent/thread-items";
 import type { AgentClient } from "../src/backend/agent-client";
@@ -100,6 +107,50 @@ const KIMI_CALLS = [
   { toolCallId: "kimi-other-server", title: "mcp__github__create_issue", kind: "other", idOnlyPermission: true },
 ];
 
+const KIMI_CLI_CARDLESS_CALLS = [
+  { toolCallId: "kimi-cli-shell", title: "Shell: ls -1", idOnlyPermission: true },
+  { toolCallId: "kimi-cli-openbot-tool", title: 'send_message: {"text": "Review done"}', idOnlyPermission: true },
+  {
+    toolCallId: "kimi-cli-tool-call",
+    title: 'tool_call: {"name": "openbot.channel_result", "arguments": {"text": "Done"}}',
+    idOnlyPermission: true,
+  },
+];
+
+const KIMI_CLI_CARD_CALLS = [
+  { toolCallId: "kimi-cli-write", title: "WriteFile: notes.md", idOnlyPermission: true },
+  { toolCallId: "kimi-cli-other-tool", title: 'create_issue: {"title": "Bug"}', idOnlyPermission: true },
+  { toolCallId: "kimi-cli-prefixed", title: "Shellfish: ls", idOnlyPermission: true },
+];
+
+const KIMI_CLI_CALLS = [...KIMI_CLI_CARDLESS_CALLS, ...KIMI_CLI_CARD_CALLS];
+
+const USER_MCP_SERVER: McpServerConfig = {
+  id: "github",
+  name: "GitHub",
+  transport: "stdio",
+  enabled: true,
+  command: "/bin/sh",
+  args: ["-c", "sleep 120"],
+  env: [],
+  envPassthrough: [],
+  workingDirectory: "",
+  url: "",
+  headers: [],
+};
+
+const MISTRAL_BRIDGE_CALLS = [
+  { toolCallId: "vibe-browser", title: "mcp_openbot_browser.open", kind: "other", untitledPermission: true },
+  { toolCallId: "vibe-openbot", title: "mcp_openbot.send_message", kind: "other", untitledPermission: true },
+];
+
+const MISTRAL_OTHER_CALLS = [
+  { toolCallId: "vibe-longer-tool", title: "mcp_openbot_browser.open_extra", kind: "other", untitledPermission: true },
+  { toolCallId: "vibe-other-server", title: "mcp_openbot_browser_other.open", kind: "other", untitledPermission: true },
+  { toolCallId: "vibe-github", title: "mcp_github.create_issue", kind: "other", untitledPermission: true },
+  { toolCallId: "vibe-edit", title: "mcp_openbot.send_message", kind: "edit", untitledPermission: true },
+];
+
 const bridgeIds = new Set(BRIDGE_CALLS.map((call) => call.toolCallId));
 
 const DYNAMIC_TOOLS = [
@@ -136,6 +187,10 @@ interface Report {
   otherFlavor?: Run;
   otherUnconfined?: Run;
   kimi?: Run;
+  kimiCli?: Run;
+  kimiCliWithServer?: Run;
+  kimiCliUnconfined?: Run;
+  mistral?: Run;
   failure?: string;
 }
 
@@ -149,6 +204,7 @@ async function run(
   confined: boolean,
   flavor: AcpFlavor = ANTIGRAVITY_ACP_FLAVOR,
   calls: readonly object[] = ALL_CALLS,
+  mcpServers: readonly McpServerConfig[] = [],
 ): Promise<Run> {
   const executable = join(root, name, "bin", "antigravity");
   const log = join(root, name, "agent.jsonl");
@@ -162,6 +218,7 @@ async function run(
     argv: ["acp"],
     env: {},
     signInMessage: "Sign in to the fake agent.",
+    mcpServers: () => mcpServers,
     ...(confined ? { confine: (target) => target } : {}),
   });
   clients.push(client);
@@ -290,6 +347,50 @@ try {
     ],
     "A Kimi file change takes its kind and path from its tool call, and another MCP server keeps its card.",
   );
+
+  const kimiCli = await run("kimi-cli", true, KIMI_CLI_ACP_FLAVOR, KIMI_CLI_CALLS);
+  report.kimiCli = kimiCli;
+  assert.equal(kimiCli.status, "completed", "The confined Kimi CLI 1.x turn completes.");
+  for (const call of KIMI_CLI_CARDLESS_CALLS)
+    assert.equal(kimiCli.outcomes[call.toolCallId], "allow", `${call.toolCallId} runs without a card.`);
+  for (const call of KIMI_CLI_CARD_CALLS)
+    assert.equal(kimiCli.outcomes[call.toolCallId], "reject", `${call.toolCallId} keeps its card.`);
+  assert.deepEqual(
+    kimiCli.cards,
+    KIMI_CLI_CARD_CALLS.map((call) => call.title),
+    "Only Kimi CLI 1.x file changes and tools that are not OpenBot tools show a card.",
+  );
+
+  const kimiCliWithServer = await run("kimi-cli-server", true, KIMI_CLI_ACP_FLAVOR, KIMI_CLI_CALLS, [USER_MCP_SERVER]);
+  report.kimiCliWithServer = kimiCliWithServer;
+  assert.equal(kimiCliWithServer.status, "completed", "The Kimi CLI 1.x turn with another MCP server completes.");
+  assert.deepEqual(
+    kimiCliWithServer.cards,
+    KIMI_CLI_CALLS.map((call) => call.title),
+    "With another MCP server, a Kimi CLI 1.x tool name can belong to that server, so each call keeps its card.",
+  );
+
+  const kimiCliUnconfined = await run("kimi-cli-unconfined", false, KIMI_CLI_ACP_FLAVOR, KIMI_CLI_CALLS);
+  report.kimiCliUnconfined = kimiCliUnconfined;
+  assert.equal(kimiCliUnconfined.status, "completed", "The unconfined Kimi CLI 1.x turn completes.");
+  assert.deepEqual(
+    kimiCliUnconfined.cards,
+    KIMI_CLI_CALLS.map((call) => call.title),
+    "Without Workspace only, each Kimi CLI 1.x call goes to the approval policy.",
+  );
+
+  const mistral = await run("mistral", true, MISTRAL_ACP_FLAVOR, [...MISTRAL_BRIDGE_CALLS, ...MISTRAL_OTHER_CALLS]);
+  report.mistral = mistral;
+  assert.equal(mistral.status, "completed", "The confined Mistral turn completes.");
+  for (const call of MISTRAL_BRIDGE_CALLS)
+    assert.equal(
+      mistral.outcomes[call.toolCallId],
+      "allow",
+      `${call.toolCallId} runs without a card when its request has only the tool call ID.`,
+    );
+  for (const call of MISTRAL_OTHER_CALLS)
+    assert.equal(mistral.outcomes[call.toolCallId], "reject", `${call.toolCallId} keeps its card.`);
+  assert.equal(mistral.cards.length, MISTRAL_OTHER_CALLS.length, "Only the other Mistral calls show a card.");
 
   report.passed = true;
 } catch (error) {

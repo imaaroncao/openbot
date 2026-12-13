@@ -7,6 +7,7 @@ export const messages = {
   "server.connection.startTimeout": "{name} не запустился вовремя",
   "server.connection.sleeping": "{name} в спящем режиме",
   "server.connection.waking": "Запуск {name}",
+  "server.connection.moving": "Перенос {name} на {plan}",
   "server.connection.startProgress": "{step} · {time}",
   "server.connection.providerLimit":
     "Облачный провайдер сейчас ограничивает новые запуски. OpenBot скоро повторит попытку.",
@@ -14,6 +15,9 @@ export const messages = {
   "server.connection.loading": "Загрузка {name}",
   "server.connection.connecting": "Подключение к {name}",
   "server.connection.reconnecting": "Повторное подключение к {name}",
+  "server.connection.unreachable": "Не удаётся подключиться к {name}",
+  "server.connection.unreachableHint":
+    "Убедитесь, что его компьютер включён, а OpenBot открыт. Если да, попробуйте другую сеть.",
   "server.connection.blocked": "{name} требует вашего внимания",
   "server.connection.nextRetry": "Следующая попытка через {seconds} с.",
   "server.connection.wakeHint":
@@ -176,6 +180,8 @@ export const messages = {
   "server.hosted.detail.create.key": "Добавление одноразового ключа входа",
   "server.hosted.detail.start.boot": "Включение машины",
   "server.hosted.detail.start.restore": "Восстановление данных",
+  "server.hosted.detail.start.moveSave": "Сохранение данных",
+  "server.hosted.detail.start.moveCopy": "Копирование данных на новую машину",
   "server.hosted.detail.start.app": "Запуск OpenBot",
   "server.hosted.detail.start.wait": "Ожидание ответа OpenBot",
   "server.hosted.detail.connect.signIn": "Вход от вашего имени",
@@ -234,6 +240,9 @@ export const messages = {
   "server.rail.delete": "Удалить сервер",
   "server.rail.hide": "Скрыть сервер",
   "server.rail.showLocal": "Показать {name}",
+  "server.rail.hiddenServers": "Скрытые серверы",
+  "server.rail.hideFailed": "Не удалось скрыть {name}",
+  "server.rail.showFailed": "Не удалось показать {name}",
   "server.plan.daysLeft": {
     one: "{count} день",
     few: "{count} дня",
@@ -360,8 +369,16 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Показывать страницу CRM владельцам и администраторам, разрешить агентам читать CRM и синхронизировать Stripe. При выключении данные сохраняются.",
+  "server.settings.experimentalEmail": "Почта",
+  "server.settings.experimentalEmailDescription":
+    "Показывать страницу «Почта» всем участникам и проверять ящики на новые письма. При выключении учётные записи сохраняются.",
+  "server.settings.experimentalEmailDefault": "Почтовый ящик по умолчанию",
+  "server.settings.experimentalEmailDefaultDescription":
+    "Страница почты открывается на этом ящике. Приложения прошлых версий показывают только этот ящик.",
+  "server.settings.experimentalMailboxEmpty": "Сначала подключите почтовый ящик.",
   "server.settings.agentDefaultsTitle": "Настройки агентов по умолчанию",
   "server.settings.threadsCard": "Ветки и часовой пояс",
+  "server.settings.creditsCard": "Кредиты",
   "server.settings.memoryTitle": "Память",
   "server.settings.memoryDescription": "Что агенты на этом сервере запоминают и чему учатся.",
   "server.settings.memoriesCard": "Воспоминания",
@@ -416,9 +433,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "Нет ответа",
   "server.settings.signalHomePlaceHelsinki1": "Хельсинки 1",
   "server.settings.signalHomePlaceHelsinki2": "Хельсинки 2",
-  "server.settings.signalHomePlaceSanJose": "Сан-Хосе",
+  "server.settings.signalHomePlaceSanJose1": "Сан-Хосе 1",
+  "server.settings.signalHomePlaceSanJose2": "Сан-Хосе 2",
   "server.settings.signalHomePlaceSydney": "Сидней",
   "server.settings.signalHomePlaceSingapore": "Сингапур",
+  "server.settings.signalHomePlaceTokyo": "Токио",
+  "server.settings.signalHomePlaceSaoPaulo": "Сан-Паулу",
   "server.settings.voiceModel.section": "Распознавание речи",
   "server.settings.voiceModel.description":
     "Агенты на этом сервере используют эту модель, чтобы расшифровывать звук видео без субтитров.",
@@ -436,6 +456,22 @@ export const messages = {
   "server.settings.agentTaskLimitDescription":
     "Сколько веток одновременно может выполнять каждый агент без собственного ограничения.",
   "server.settings.agentTaskLimitDefault": "По умолчанию ({count})",
+  "server.settings.agentLimit": "Агенты на этом сервере",
+  "server.settings.agentLimitDescription": {
+    one: "Сколько агентов может быть на этом сервере. Сейчас на нём {count} агент.",
+    few: "Сколько агентов может быть на этом сервере. Сейчас на нём {count} агента.",
+    many: "Сколько агентов может быть на этом сервере. Сейчас на нём {count} агентов.",
+    other: "Сколько агентов может быть на этом сервере. Сейчас на нём {count} агента.",
+  },
+  "server.settings.agentLimitDefault": "По умолчанию ({count})",
+  "server.settings.agentLimitOldApps":
+    "Когда на этом сервере больше {count} агентов, устаревшие приложения OpenBot не могут к нему подключиться, пока не обновятся.",
+  "server.settings.agentLimitLoadFailed": "Не удалось загрузить ограничение числа агентов этого сервера.",
+  "server.settings.mediaApprovalCredits": "Спрашивать, если больше",
+  "server.settings.mediaApprovalCreditsUnit": "кредитов",
+  "server.settings.mediaApprovalCreditsLoadFailed": "Не удалось загрузить порог подтверждения кредитов этого сервера.",
+  "server.settings.mediaApprovalAgents": "Агенты могут использовать кредиты",
+  "server.settings.mediaApprovalAsk": "Спрашивать, когда нужны кредиты",
   "server.settings.memoryLimit": "Записей памяти на агента",
   "server.settings.memoryLimitDescription": "Сколько записей памяти может хранить каждый агент на этом сервере.",
   "server.settings.memoryLimitLoadFailed": "Не удалось загрузить лимит памяти этого сервера.",
@@ -460,6 +496,9 @@ export const messages = {
   "server.settings.browsingMemoryDescription":
     "Когда вы управляете браузером агента, агент узнаёт, как работают сайты, по страницам и кнопкам, которые вы используете. Введённый текст не сохраняется.",
   "server.settings.browsingMemoryLoadFailed": "Не удалось загрузить настройку браузинга.",
+  "server.settings.rolesTitle": "Разрешения",
+  "server.settings.rolesDescription":
+    "Выберите агентов, которыми могут пользоваться участники. Участник получает наивысший доступ из роли «Все» и своих ролей. Владельцы и администраторы могут пользоваться всеми агентами.",
   "server.settings.remoteOnline": "Хост в сети. Публикацией управляет его владелец.",
   "server.settings.remoteOffline": "Хост не в сети. Публикацией управляет его владелец.",
   "server.settings.reachable": "Доступен из интернета. Войти могут только приглашённые.",
@@ -540,6 +579,34 @@ export const messages = {
   "server.members.makeMemberTitle": "Сделать {name} участником?",
   "server.members.roleChangeDescription":
     "{name} может быть отключён от этого сервера, и тогда нужно будет подключиться снова.",
+  "server.roles.everyone": "Все",
+  "server.roles.allMembers": "Все участники",
+  "server.roles.title": { other: "Роли – {count}" },
+  "server.roles.create": "Создать роль",
+  "server.roles.newRole": "Новая роль",
+  "server.roles.delete": "Удалить",
+  "server.roles.deleteTitle": "Удалить {name}?",
+  "server.roles.deleteDescription": "Участники с этой ролью потеряют агентов, которых она им даёт.",
+  "server.roles.name": "Название роли",
+  "server.roles.agents": "Агенты",
+  "server.roles.noAgents": "На этом сервере нет агентов.",
+  "server.roles.open": "Открыть {name}",
+  "server.roles.memberCount": {
+    one: "{count} участник",
+    few: "{count} участника",
+    many: "{count} участников",
+    other: "{count} участника",
+  },
+  "server.roles.agentList": "Агенты: {names}",
+  "server.roles.agentLevel": "Доступ роли {role} к агенту {agent}",
+  "server.roles.changeInEveryone": "Изменить в «Все»",
+  "server.roles.setAll": "Задать всем",
+  "server.roles.setAllLabel": "Задать всем: доступ {role} ко всем агентам",
+  "server.roles.loadFailed": "Не удалось загрузить роли этого сервера.",
+  "server.agentAccess.level.none": "Нет доступа",
+  "server.agentAccess.level.view": "Просмотр",
+  "server.agentAccess.level.chat": "Чат",
+  "server.agentAccess.level.manage": "Управление",
   "server.invite.invalidEmail": "Введите корректный адрес почты.",
   "server.invite.title": "Пригласить людей",
   "server.invite.description":
@@ -682,6 +749,10 @@ export const messages = {
   "server.update.autoInstallTitle": "Устанавливать обновления автоматически",
   "server.update.autoInstallDescription":
     "{name} перезапустится со скачанным обновлением, когда его агенты простаивают. Участники ненадолго отключатся и подключатся снова автоматически.",
+  "server.update.earlyAccessTitle": "Ранний доступ",
+  "server.update.earlyAccessDescription":
+    "{name} получает каждый выпуск во время поэтапного выпуска, раньше большинства серверов.",
+  "server.update.earlyAccessUnstable": "Может работать нестабильно",
   "server.update.waitingFor": "Ожидание: {reasons}.",
   "server.update.disabledTitle": "Удалённые обновления отключены",
   "server.update.disabledDescription":
@@ -745,6 +816,7 @@ export const messages = {
   "server.update.reason.browserControl": "управление браузером агентом",
   "server.update.reason.updateOperation": "другой шаг обновления",
   "server.update.reason.initialization": "запуск OpenBot",
+  "server.update.reason.openQuestion": "ответ на вопрос агента",
   "server.update.reason.other": "другая работа",
   "server.restartNotice.waitingTitle": "{name} перезапустится, чтобы установить обновление",
   "server.restartNotice.waitingVersionTitle": "{name} перезапустится, чтобы установить OpenBot {version}",
@@ -760,6 +832,17 @@ export const messages = {
     "Естественный: агенты присылают короткие обновления во время работы, и чат их показывает. Классический: агенты отвечают один раз, когда закончат.",
   "server.settings.responseStyleNatural": "Естественный",
   "server.settings.responseStyleClassic": "Классический",
+  "server.settings.customBehavior": "Своё поведение",
+  "server.settings.customBehaviorDescription":
+    "Расскажите каждому агенту о себе и о том, как себя вести. Агенты используют эти тексты и в чатах каждого участника этого сервера.",
+  "server.settings.aboutUser": "Обо мне",
+  "server.settings.aboutUserResize": "Изменить размер поля «Обо мне»",
+  "server.settings.aboutUserPlaceholder": "Ваше имя, ваша работа и то, что агентам нужно знать о вас.",
+  "server.settings.sharedRules": "Правила для всех агентов",
+  "server.settings.sharedRulesResize": "Изменить размер правил",
+  "server.settings.sharedRulesPlaceholder":
+    "Например: пиши на британском английском. Спроси, прежде чем отправить письмо.",
+  "server.settings.sharedInstructionsLoadFailed": "Не удалось загрузить «Обо мне» и правила.",
   "server.settings.personalityLoadFailed": "Не удалось загрузить характер сервера.",
   "server.ownerTransfer.title": "Владение",
   "server.ownerTransfer.ownerTitle": "Вы владелец этого сервера",
@@ -795,4 +878,8 @@ export const messages = {
   "server.ownerTransfer.accepted": "Теперь вы владелец сервера {server}",
   "server.ownerTransfer.acceptFailed": "Не удалось принять передачу.",
   "server.ownerTransfer.declineFailed": "Не удалось отклонить передачу.",
+  "server.settings.privacyTitle": "Конфиденциальность",
+  "server.settings.remoteChatContent": "Загружать внешний контент в чатах",
+  "server.settings.remoteChatContentDescription":
+    "Показывать в чатах изображения, значки сайтов, диаграммы и страницы, которые загружают контент с других сайтов. Когда это выключено, такой контент загружается только после нажатия, поэтому другие сайты не узнают, когда открывается чат. Это действует для всех на этом сервере.",
 } as const satisfies PartialTranslation<typeof source>;

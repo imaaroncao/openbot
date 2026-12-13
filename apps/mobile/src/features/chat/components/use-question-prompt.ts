@@ -1,6 +1,7 @@
 import type { AgentPromptResolution, RespondToPromptInput } from "@openbot/contracts/ipc";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage } from "@/features/chat/model/chat-messages";
+import { healthRequestOf } from "@/features/chat/model/health-request";
 import { answeredPromptResolution, nextUnansweredQuestion } from "@/features/chat/model/question-prompt";
 import { haptics } from "@/shared/lib/haptics";
 import { currentText } from "@/shared/lib/text";
@@ -54,8 +55,10 @@ export function useQuestionPrompt(
   const prompt = message?.prompt;
   const resolution = prompt?.resolution ?? state.resolution;
   const question = resolution ? undefined : prompt?.questions[state.index];
-  const disabled = !canSend || state.pending || Boolean(resolution) || !prompt;
+  const locked = state.pending || Boolean(resolution) || !prompt;
+  const disabled = !canSend || locked;
   const messageId = message?.id;
+  const buttonsOnly = healthRequestOf(message?.uiBlock) !== null;
 
   return useMemo(() => {
     const picked = question?.multiSelect
@@ -132,13 +135,14 @@ export function useQuestionPrompt(
       messageId,
       index: state.index,
       question,
+      answers: state.answers,
       resolution,
       disabled,
       pending: state.pending,
       failedAnswers: state.failedAnswers,
       draft: question ? (state.drafts[question.id] ?? "") : "",
       setDraft: (text: string) => {
-        if (question && !disabled) update({ drafts: { ...state.drafts, [question.id]: text } });
+        if (question && !locked) update({ drafts: { ...state.drafts, [question.id]: text } });
       },
       setUnsentPreview: (text: string | undefined) => {
         unsentPreview.current = text === undefined ? undefined : { scope, text };
@@ -161,8 +165,22 @@ export function useQuestionPrompt(
       submit,
       send,
       automaticAnswer,
+      buttonsOnly,
     };
-  }, [scope, messageId, state, question, resolution, disabled, prompt, respond, agentId, automaticAnswer]);
+  }, [
+    scope,
+    messageId,
+    state,
+    question,
+    resolution,
+    disabled,
+    locked,
+    prompt,
+    respond,
+    agentId,
+    automaticAnswer,
+    buttonsOnly,
+  ]);
 }
 
 export type QuestionPromptController = ReturnType<typeof useQuestionPrompt>;

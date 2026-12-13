@@ -317,6 +317,7 @@ const fakeAgents: TeamApiAgents = {
   getUsage: unused("getUsage"),
   getAnalytics: unused("getAnalytics"),
   getHostAnalytics: unused("getHostAnalytics"),
+  getServerRecap: unused("getServerRecap"),
   listModels: unused("listModels"),
   listAgents: () => {
     counters.listAgents += 1;
@@ -390,18 +391,25 @@ const fakeAgents: TeamApiAgents = {
   editQueuedMessage: unused("editQueuedMessage"),
   reorderQueue: unused("reorderQueue"),
   interrupt: unused("interrupt"),
+  retryTurn: unused("retryTurn"),
   clearAgentContext: unused("clearAgentContext"),
   deleteAgentHistory: unused("deleteAgentHistory"),
   clearChannelContext: unused("clearChannelContext"),
   compactChannelContext: unused("compactChannelContext"),
+  channelCompactAvailable: unused("channelCompactAvailable"),
   deleteChannelHistory: unused("deleteChannelHistory"),
   compactAgentContext: unused("compactAgentContext"),
   compactTaskContext: unused("compactTaskContext"),
   agentIdForRequest: unused("agentIdForRequest"),
   pendingApproval: unused("pendingApproval"),
+  pendingMediaApproval: unused("pendingMediaApproval"),
+  pendingCreditsHold: unused("pendingCreditsHold"),
   pendingPrompts: unused("pendingPrompts"),
+  attentionQueue: unused("attentionQueue"),
   respondToPrompt: unused("respondToPrompt"),
   respondToApproval: unused("respondToApproval"),
+  respondToMediaApproval: unused("respondToMediaApproval"),
+  respondToCreditsHold: unused("respondToCreditsHold"),
   respondToBrowserSecret: unused("respondToBrowserSecret"),
   respondToBrowserTakeover: unused("respondToBrowserTakeover"),
 };
@@ -414,6 +422,7 @@ const browser: TeamApiBrowser = {
   navigate: unused("navigate"),
   reload: unused("reload"),
   stop: unused("stop"),
+  answerPermission: unused("answerPermission"),
   takeUserControl: unused("takeUserControl"),
   releaseUserControl: unused("releaseUserControl"),
   startTeach: unused("startTeach"),
@@ -429,7 +438,11 @@ const browser: TeamApiBrowser = {
   startView: unused("startView"),
   dispatchViewInput: unused("dispatchViewInput"),
   copyViewSelection: unused("copyViewSelection"),
+  answerViewDialog: unused("answerViewDialog"),
   importSignIn: unused("importSignIn"),
+  answerHttpSignIn: unused("answerHttpSignIn"),
+  changeElementNotes: unused("changeElementNotes"),
+  takeElementNotes: unused("takeElementNotes"),
 };
 
 const mailbox: TeamApiMailbox = { resolveAttachment: () => Effect.succeed(null) };

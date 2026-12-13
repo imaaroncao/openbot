@@ -45,6 +45,14 @@ export const messages = {
   "provider.action.copyDiagnostics": "复制诊断信息",
   "provider.action.cancelRestart": "取消重启",
   "provider.restartPending": "当前任务结束后重启",
+  "provider.endpointWait.title": "端点更改正在等待",
+  "provider.endpointWait.agents":
+    "{agents} 的后台工作停止后，{name} 会读取你的端点更改，最多在该工作安静下来后 30 分钟。",
+  "provider.endpointWait.background":
+    "其智能体的后台工作停止后，{name} 会读取你的端点更改，最多在该工作安静下来后 30 分钟。",
+  "provider.endpointWait.restart": "重启会立即读取，并停止该工作。",
+  "provider.picker.customPendingBackground":
+    "端点的模型尚未加载。服务商会在其智能体的后台工作停止后读取这些模型。服务器设置 > 服务商会显示是哪些智能体。",
   "provider.action.install": "安装",
   "provider.action.signIn": "登录",
   "provider.action.apiKey": "API 密钥",
@@ -64,6 +72,7 @@ export const messages = {
   "provider.aria.install": "安装 {name}",
   "provider.aria.signIn": "登录 {name}",
   "provider.aria.codeFallback": "用验证码登录 {name}",
+  "provider.aria.addressFallback": "粘贴 {name} 的登录地址",
   "provider.aria.moreActions": "{name} 的更多操作",
 
   "provider.aria.use": "在 OpenBot 中使用 {name}",
@@ -91,10 +100,13 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "等待你的操作，本次登录将在 {time} 后终止。",
   "provider.codeLogin.linkTitle": "在另一台设备上登录 {name}",
   "provider.codeLogin.pageTitle": "登录 {name}",
+  "provider.codeLogin.addressDescription": "请在浏览器中完成登录。登录完成后，此窗口会自动关闭。",
   "provider.codeLogin.pageDescription": "该页面已在 {host} 的浏览器中打开，请在这里登录。",
   "provider.codeLogin.relayStarting": "正在 {host} 上启动 {name} 登录…",
   "provider.codeLogin.pageOpening": "正在 {host} 上打开 {name} 登录页面…",
   "provider.codeLogin.linkStep": "登录 {name}，OpenBot 会自动继续。",
+  "provider.codeLogin.thisComputerDescription": "请在这台电脑的浏览器中打开此链接。OpenBot 会在这里等待。",
+  "provider.codeLogin.copyLink": "复制链接",
   "provider.codeLogin.chatgptDeviceSetting":
     "在电脑上的 ChatGPT 中打开安全设置，为 Codex 开启设备代码登录。工作账号由工作区管理员开启。",
 
@@ -178,6 +190,20 @@ export const messages = {
   "provider.geminiKey.descriptionHost":
     "在主机上保存 Gemini API 密钥。保存后会替代 Google 账号登录。若要用 Google 登录，请先移除密钥，再在 Gemini 行上选择“连接”。",
   "provider.geminiKey.label": "Gemini API 密钥",
+  "provider.claudeKey.title": "Anthropic API 密钥",
+  "provider.claudeKey.label": "Anthropic API 密钥",
+  "provider.codexAccountKey.description":
+    "Codex 将密钥保存在这台电脑上，仅供此账号使用。OpenAI 按密钥对每个请求计费，而不是按 ChatGPT 套餐。其他账号不受影响。",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex 将密钥保存在主机上，仅供此账号使用。OpenAI 按密钥对每个请求计费，而不是按 ChatGPT 套餐。其他账号不受影响。",
+  "provider.claudeAccountKey.description":
+    "Claude 将密钥保存在这台电脑上，仅供此账号使用。Anthropic 按密钥对每个请求计费，而不是按 Claude 套餐。其他账号不受影响。",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude 将密钥保存在主机上，仅供此账号使用。Anthropic 按密钥对每个请求计费，而不是按 Claude 套餐。其他账号不受影响。",
+  "provider.geminiAccountKey.description":
+    "Gemini 将密钥保存在这台电脑上，仅供此账号使用。Google 按密钥对每个请求计费，而不是按 Google AI 套餐。其他账号不受影响。",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini 将密钥保存在主机上，仅供此账号使用。Google 按密钥对每个请求计费，而不是按 Google AI 套餐。其他账号不受影响。",
   "provider.cursorKey.title": "Cursor API 密钥",
   "provider.cursorKey.description":
     "第一个之后的每个 Cursor 账号都使用 API 密钥。在 Cursor 控制台的 Integrations 中创建密钥，然后粘贴到这里。密钥保存在这台电脑上。",
@@ -218,10 +244,14 @@ export const messages = {
   "provider.account.add": "添加账号",
   "provider.account.addLabel": "添加另一个 {name} 账号",
   "provider.account.addWithCode": "用验证码添加账号",
+  "provider.account.addWithKey": "用 API 密钥添加账号",
   "provider.account.count": { one: "{count} 个账号", other: "{count} 个账号" },
   "provider.account.numbered": "账号 {number}",
+  "provider.account.apiKeyNumbered": "API 密钥 {number}",
+  "provider.account.apiKey": "API 密钥",
   "provider.account.listLabel": "{name} 的账号",
   "provider.account.usedBy": "被 {agents} 使用",
+  "provider.account.sameEmail": "与 {name} 的邮箱相同",
   "provider.account.failed": "登录失败",
   "provider.account.moreActions": "{name} 的更多操作",
   "provider.account.renameLabel": "{name} 的名称",
@@ -244,6 +274,11 @@ export const messages = {
   "provider.account.resetUsageFailed": "无法重置 {name} 的用量。",
   "provider.account.pool": "账号池",
   "provider.account.poolDescription": "助手先用一个账号，直到接近用量限额，再换到限额最先重置的账号。",
+  "provider.account.poolStrategy": "账号用法",
+  "provider.account.poolFillFirst": "先用满",
+  "provider.account.poolSpread": "分散",
+  "provider.account.poolSpreadDescription":
+    "助手分散到剩余用量最多的账号。只有当另一个账号的余量多很多时，助手才会换账号。",
   "provider.account.inUse": "使用中",
   "provider.account.notInPool": "不在池中",
   "provider.account.leaveOutOfPool": "移出账号池",
@@ -315,7 +350,7 @@ export const messages = {
   "provider.settings.promptCacheLoadFailed": "无法加载该服务器的提示缓存时长。",
   "provider.settings.cacheExpiryCompaction": "在缓存过期前压缩",
   "provider.settings.cacheExpiryCompactionDescription":
-    "当上下文达到 20 万个令牌或更多的聊天在 1 小时缓存下处于空闲状态时，智能体会在缓存过期前压缩上下文。这样下一条消息就不会在没有缓存的情况下重新读取完整上下文。",
+    "当上下文达到 10 万个令牌或更多的聊天在 1 小时缓存下处于空闲状态时，智能体会在缓存过期前压缩上下文。这样下一条消息就不会在没有缓存的情况下重新读取完整上下文。",
   "provider.settings.cacheExpiryCompactionLoadFailed": "无法加载此服务器的压缩设置。",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "使用我的 Claude Code 配置",
@@ -328,7 +363,10 @@ export const messages = {
   "provider.settings.compactWindow": "压缩聊天的大小",
   "provider.settings.compactWindowDescription":
     "当聊天达到此大小时，Claude Code 会总结较早的轮次。较低可使轮次更快、更便宜。较高会保留更多细节。窗口较小的模型会在其自身上限处压缩。",
+  "provider.settings.compactWindowOpenBotDescription":
+    "当聊天达到此大小时，OpenBot 会总结较早的轮次。较低可使轮次更快、更便宜。较高会保留更多细节。窗口较小的模型会在其自身上限处压缩。",
   "provider.settings.compactWindowDefault": "Claude Code 默认",
+  "provider.settings.compactWindowModelLimit": "模型上限",
   "provider.settings.compactWindowTokens": "{size} 个 token",
   "provider.settings.compactWindowLoadFailed": "无法加载该服务器的压缩大小。",
   "provider.settings.environment": "环境",

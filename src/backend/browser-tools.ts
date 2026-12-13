@@ -1,6 +1,9 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   BROWSER_TAKEOVER_REASONS,
+  isNearRecipient,
+  isNearRuleDomain,
+  NEAR_WALLET_LIMITS,
   VAULT_PASSWORD_LIMIT,
   VAULT_TEXT_LIMIT,
   type VaultContactFields,
@@ -207,7 +210,10 @@ export const BROWSER_TOOL_DEFINITIONS = [
   browserTool({
     name: "open",
     description: "Open an HTTP(S) URL in a new persistent private-browser tab; returns its first snapshot.",
-    shape: { url: requiredString(INPUT_LIMITS.browserUrl) },
+    shape: {
+      url: requiredString(INPUT_LIMITS.browserUrl),
+      browser: z.literal("chrome").optional(),
+    },
   }),
   browserTool({
     name: "list_tabs",
@@ -223,13 +229,13 @@ export const BROWSER_TOOL_DEFINITIONS = [
   browserTool({
     name: "snapshot",
     description:
-      'Read the current semantic page and obtain element refs. Refs stay valid until a navigation or the next snapshot. An adaptive image is returned separately when useful. The output is bounded: text in the viewport comes first, and truncated is true when text or elements were left out. Scroll, or wait for text, to read more. Each element is a line: ref, role, "name", then <tag>, value=, description= and states when present. diagnostics and actions list only new entries, without successful requests and plain successful actions.',
-    shape: { tabId, image },
+      'Read the semantic page and get element refs. An adaptive image comes separately when useful. Output is bounded, viewport text first; truncated is true when content was left out. Scroll or wait for text to read more. Element line: ref, role, "name", <tag>, value=, description=, states. diagnostics and actions list only new entries. A repeat read in this turn can return diff instead of elements: added and changed are new lines, removed lists gone refs, other refs stay. Each textChanges item replaces removed with added after before. No text and no textChanges: the text did not change. A ref is valid until a navigation or until it changes. full: true gives a full snapshot.',
+    shape: { tabId, image, full: z.boolean().optional() },
   }),
   browserTool({
     name: "submit_secret",
     description:
-      "Request the secret card for the active authentication step found in a fresh page snapshot. Identify password, email/SMS code, or authenticator-app code from the page. Select any login-method option first. The user authorizes one fill-and-submit action to the shown origin. Never pass a secret as an argument. Use takeover if the method or (without loginId) code length is unclear, for nonnumeric/recovery codes, CAPTCHA, passkeys, or bank app approval. Fill saved cards with fill_card.",
+      "Request the secret card for the active authentication step found in a fresh page snapshot. Identify password, email/SMS code, or authenticator-app code from the page. Select any login-method option first. The user authorizes one fill-and-submit action to the shown origin. Never pass a secret as an argument. Use takeover if the method or (without loginId) code length is unclear, for nonnumeric/recovery codes, passkeys, or bank app approval. Fill saved cards with fill_card.",
     shape: {
       tabId,
       method: z
@@ -395,9 +401,36 @@ export const BROWSER_TOOL_DEFINITIONS = [
     },
   }),
   browserTool({
+    name: "request_near_payment",
+    description:
+      "Pay with the user's NEAR Intents wallet, for a site or service that takes crypto. The owner approves the payment in the chat, unless a rule of the owner allows this recipient for this domain; the call waits for the answer. Call it once per payment. Never call it again after status uncertain: OpenBot finishes that payment.",
+    shape: {
+      domain: z
+        .string()
+        .refine(isNearRuleDomain, { message: "Use the lowercase host name of the site, such as api.example.com." })
+        .describe("The host name of the site or service that asks for the payment."),
+      recipient: z
+        .string()
+        .refine(isNearRecipient, { message: "Use a NEAR account id, or chain:address." })
+        .describe("The NEAR account that the site gives, or chain:address for another chain, such as base:0xab…"),
+      asset: requiredString(NEAR_WALLET_LIMITS.asset).describe("The token symbol, such as USDC, or its asset id."),
+      amount: z
+        .string()
+        .max(NEAR_WALLET_LIMITS.amount)
+        .regex(/^(0|[1-9]\d*)(\.\d+)?$/u)
+        .describe("The amount in whole tokens, as decimal text, such as 1.5."),
+      reason: z
+        .string()
+        .trim()
+        .min(10)
+        .max(NEAR_WALLET_LIMITS.reason)
+        .describe("What the payment buys. The owner reads it."),
+    },
+  }),
+  browserTool({
     name: "request_takeover",
     description:
-      "Ask the user to take over a tab for unclear OAuth account selection, CAPTCHA, passkeys, a payment step that you cannot complete, or when secure password/code handoff or card fill is unavailable.",
+      "Ask the user to take over a tab for unclear OAuth account selection, unsolved CAPTCHA, passkeys, a payment step that you cannot complete, or when secure password/code handoff or card fill is unavailable.",
     shape: {
       tabId,
       reason: z

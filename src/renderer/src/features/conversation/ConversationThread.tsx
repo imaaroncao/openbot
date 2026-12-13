@@ -1,4 +1,4 @@
-import { canPreviewAttachment } from "@openbot/contracts/ipc";
+import { canPreviewAttachment, LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import { classifyFailure } from "@openbot/telemetry";
 import { Input } from "@openbot/ui";
@@ -18,7 +18,9 @@ import { useCompactMessageActions } from "../../compact-message-actions-preferen
 import { usePlatform } from "../../platform";
 import { deviceQuoteShortcut, deviceSendShortcut } from "../../send-shortcut-preference";
 import { remoteAgentError } from "../agents/agent-error-text";
+import { useRemoteChatContent } from "../servers/remote-chat-content";
 import { useThreadVisualReplyCard } from "./ChatVisualReply";
+import { ConversationBrowserLocation } from "./ConversationBrowserLocation";
 import { ConversationBrowserTakeover } from "./ConversationBrowserTakeover";
 import { ConversationQuestionPrompt } from "./ConversationQuestionPrompt";
 import { chatSearchOpensMessage } from "./chat-search";
@@ -29,9 +31,12 @@ import type { ConversationThreads } from "./conversation-types";
 import { useThreadMarketplaceSuggestionCard } from "./MarketplaceSuggestionChatCard";
 import { useThreadMcpSignInCard } from "./McpSignInChatCard";
 import { useMessageBackdropAction } from "./message-backdrop";
-import { narrationRows, naturalThreadRows } from "./narration-rows";
+import { useThreadNearPaymentCard } from "./NearPaymentThreadCard";
+import { classicThreadRows, naturalThreadRows, questionContextRows } from "./narration-rows";
+import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { withQuestionContext } from "./stores/scroll-store";
+import { createThreadQuestionCard } from "./ThreadQuestionCard";
 import { createTurnSteps } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
 import { useTurnTrace } from "./turn-trace";
@@ -43,6 +48,7 @@ export function ConversationThread() {
     previewAttachment,
     attachmentAction,
     attachmentDownloads,
+    imageCopies,
     openThreadFile,
     browserTakeoverResolution,
     installedSkills,
@@ -66,17 +72,21 @@ export function ConversationThread() {
     activeThreadSearchIndex,
     setThreadSearchQuery,
     setThreadScrollElement,
+    threadSearchReveal,
     copyMessage,
     copiedMessageId,
     branchThread,
     changeMarkerActions,
     shownSubagentId,
     toggleSubagentPanel,
+    browserTabs,
   } = useConversationViewScope();
+  const remoteChatContent = useRemoteChatContent();
   const backdropAction = useMessageBackdropAction(conversationRuntime(props));
   const threadBackgroundWorkSince = (taskId: string | undefined) =>
     taskId === undefined ? undefined : props.backgroundWorkSince?.(taskId);
   const { t, errorMessage } = useText();
+  const { card: nearPaymentCard } = useNearPaymentApproval(() => nearWalletApi(props.server, props.runtime));
   const [picker, setPicker] = createSignal<HTMLInputElement>();
   const failureToast = (fallback: AppTextKey) => ({
     onError: (error: unknown) => {
@@ -86,7 +96,8 @@ export function ConversationThread() {
     },
   });
   const takeoverShown = () => props.browserTakeover !== undefined || browserTakeoverResolution() !== null;
-  const hasAttention = createMemo(() => takeoverShown() || props.prompt !== undefined);
+  const locationAsked = () => browserTabs().some((tab) => tab.permissionRequest !== undefined);
+  const hasAttention = createMemo(() => takeoverShown() || locationAsked() || props.prompt !== undefined);
   const messages = createProjection<AgentMessage[]>(
     () => {
       const conversation = props.threads?.conversation;
@@ -99,10 +110,12 @@ export function ConversationThread() {
   const streamHeld = createTurnStreamHold(() => props.threads?.open?.activeTurnId);
   const shownMessages = createMemo(() =>
     withQuestionContext(
-      props.responseStyle === "natural" ? naturalThreadRows(messages, props.agent?.provider, streamHeld) : messages,
+      props.responseStyle === "natural"
+        ? naturalThreadRows(messages, props.agent?.provider, streamHeld)
+        : classicThreadRows(messages, props.agent?.provider),
       messages,
       props.prompt?.turnId,
-      (thinking) => narrationRows(thinking, props.agent?.provider),
+      (thinking) => questionContextRows(thinking, props.agent?.provider),
     ),
   );
   const turnSteps = createTurnSteps({
@@ -148,6 +161,11 @@ export function ConversationThread() {
     if (!input) return;
     input.value = "";
     input.click();
+  };
+  const attachPickedFiles = (files: File[]) => {
+    if (!files.length) return;
+    const end = (draft()?.text ?? "").length;
+    void threadComposer.pasteFiles(files, { start: end, end });
   };
   const askSideQuestion = () => {
     if (!sideQuestionAvailable()) return undefined;
@@ -211,7 +229,13 @@ export function ConversationThread() {
   );
   const marketplaceCard = useThreadMarketplaceSuggestionCard();
   const settingLinkCard = useThreadSettingLinkCard();
+  const paymentRecordCard = useThreadNearPaymentCard();
   const visualReplyCard = useThreadVisualReplyCard(threadComposer.openDraftKey, requestThreadFocus);
+  const questionCard = createThreadQuestionCard({
+    agents: () => props.agents,
+    onSelectAgent: (agentId) => props.onSelectAgent(agentId),
+    onOpenLink: (url) => void openExternalMessageUrl(url),
+  });
   const attention = () => {
     if (!hasAttention()) return undefined;
     return (
@@ -222,6 +246,7 @@ export function ConversationThread() {
           }
         />
         <ConversationBrowserTakeover />
+        <ConversationBrowserLocation />
       </>
     );
   };
@@ -230,7 +255,17 @@ export function ConversationThread() {
       {(current) => (
         <>
           <Show when={current().threads.acceptsFiles}>
-            <Input ref={setPicker} type="file" multiple hidden tabindex={-1} data-openbot-attachment-picker="true" />
+            <Input
+              ref={setPicker}
+              type="file"
+              multiple
+              hidden
+              tabindex={-1}
+              data-openbot-attachment-picker={props.runtime ? undefined : "true"}
+              onChange={(event) => {
+                if (props.runtime) attachPickedFiles(Array.from(event.currentTarget.files ?? []));
+              }}
+            />
           </Show>
           <Show when={threadSearchOpen()}>
             <ChatSearch
@@ -246,6 +281,7 @@ export function ConversationThread() {
           </Show>
           <AgentThreadView
             scrollRef={setThreadScrollElement}
+            leaveLatestRequest={threadSearchReveal()}
             failureText={props.server && props.server.kind !== "local" ? remoteAgentError : undefined}
             showFullMessage={(message) =>
               threadSearchOpen() && chatSearchOpensMessage(message.body, threadSearchQuery())
@@ -293,11 +329,21 @@ export function ConversationThread() {
             onPreview={(attachment) => void previewAttachment(attachment)}
             onAttachmentAction={attachmentAction}
             mediaSource={props.runtime?.attachmentMedia}
+            imageCopies={imageCopies()}
             downloads={attachmentDownloads}
             macWindowControls={props.platform === "darwin"}
+            remoteContent={remoteChatContent.enabled(props.server?.id ?? LOCAL_SERVER_ID)}
             approval={current().threads.approval}
+            media={props.mediaApproval}
             onRespondApproval={(decision) =>
               current().threads.onRespondApproval(decision, failureToast("prompt.approval.answerFailed"))
+            }
+            approvalCard={(approval) =>
+              nearPaymentCard(
+                approval,
+                () => current().threads.onRespondApproval("accept", failureToast("prompt.approval.answerFailed")),
+                () => current().threads.onRespondApproval("decline", failureToast("prompt.approval.answerFailed")),
+              )
             }
             context={contextUsageView(current().threads.contextState)}
             onCompactContext={current().threads.onCompactContext}
@@ -307,7 +353,9 @@ export function ConversationThread() {
               visualReplyCard(message, quote) ??
               mcpSignInCard(message) ??
               marketplaceCard(message) ??
-              settingLinkCard(message)
+              settingLinkCard(message) ??
+              paymentRecordCard(message) ??
+              questionCard(message)
             }
             olderMessages={current().threads.olderMessages}
             newerMessages={current().threads.newerMessages}

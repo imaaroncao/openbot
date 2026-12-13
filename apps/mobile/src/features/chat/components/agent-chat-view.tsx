@@ -10,10 +10,12 @@ import { ChatChannelWorkRow } from "@/features/channels/components/chat-channel-
 import { useChannelList } from "@/features/channels/components/use-channels";
 import { appendComposerDraft } from "@/features/chat/model/composer-drafts";
 import { promptAskedByThisPerson } from "@/features/chat/model/location-request";
+import { dismissChatNotifications } from "@/features/push-notifications/use-notification-taps";
 import { useAgentViewOnly } from "@/features/servers/model/use-server-roles";
 import { useChatPullPreference, useChatSwipePreference } from "@/features/settings/model/chat-swipe";
 import { useAgentActivity } from "@/features/workspace/components/use-agent-activity";
 import {
+  useAgentError,
   useAgentFirstUnreadMessageId,
   useApprovalRequests,
   useThreadWaits,
@@ -33,6 +35,7 @@ import {
   keptIdSet,
   latestReadBoundaryMessage,
   projectChatMessages,
+  withCompactionMarker,
   withFailureReasons,
   withQuestionContext,
 } from "../model/chat-messages";
@@ -47,7 +50,7 @@ import { ChatView } from "./chat-view";
 import { useAgentBackdrops } from "./use-agent-backdrops";
 import { useBranchThread } from "./use-branch-thread";
 import { useChatQueue } from "./use-chat-queue";
-import { useComposerContextMeter } from "./use-context-usage";
+import { useComposerContextMeter, useContextCompaction } from "./use-context-usage";
 import { useCoveredByScreen } from "./use-covered-by-screen";
 import { useMessageDelete } from "./use-message-delete";
 import { useMessagePins } from "./use-message-pins";
@@ -85,6 +88,10 @@ export function MobileChatView({
   const respondToPrompt = useCallback(
     (agentId: string, input: RespondToPromptInput) => workspace().respondToPrompt(agentId, input),
     [workspace],
+  );
+  useEffect(
+    () => workspace().syncCollections.conversationLogs.retain(agent.serverId, agent.id),
+    [workspace, agent.serverId, agent.id],
   );
   const covered = useCoveredByScreen();
   const shownConversation = useRef<ReturnType<typeof conversationStore.get>>(undefined);
@@ -205,9 +212,11 @@ export function MobileChatView({
     );
     return live.length > 0 ? [...projected, ...live] : projected;
   }, [online, threadId, projected, threadWaits, agent.id]);
+  const agentError = useAgentError(agent.serverId, agent.id);
+  const compaction = useContextCompaction({ serverId: agent.serverId, agentId: agent.id }, threadId);
   const messages = useMemo(
-    () => withFailureReasons(withLiveQuestions, queue.deliveries),
-    [withLiveQuestions, queue.deliveries],
+    () => withCompactionMarker(withFailureReasons(withLiveQuestions, queue.deliveries, agentError), compaction),
+    [withLiveQuestions, queue.deliveries, agentError, compaction],
   );
   const [historyLoadFailed, setHistoryLoadFailed] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -349,7 +358,8 @@ export function MobileChatView({
     if (!latestId || readHeldFor.current?.agentId === agent.id) return;
     unreadLineSettledFor.current = agent.id;
     markAgentRead(agent.id, latestId, agent.serverId);
-  }, [agent.id, agent.serverId, latestId, markAgentRead]);
+    dismissChatNotifications({ agentId: agent.id, serverId: agent.serverId, threadId });
+  }, [agent.id, agent.serverId, latestId, markAgentRead, threadId]);
   const markUnread = useCallback(
     (messageId: string) => {
       const agentId = agent.id;
@@ -465,12 +475,17 @@ export function MobileChatView({
       workChannel && workActivity ? (
         <>
           {signInProvider ? <ChatProviderSignInRow serverId={agent.serverId} provider={signInProvider} /> : null}
-          <ChatChannelWorkRow channel={workChannel} activity={workActivity} serverId={agent.serverId} />
+          <ChatChannelWorkRow
+            channel={workChannel}
+            activity={workActivity}
+            agentId={agent.id}
+            serverId={agent.serverId}
+          />
         </>
       ) : signInProvider ? (
         <ChatProviderSignInRow serverId={agent.serverId} provider={signInProvider} />
       ) : null,
-    [workChannel, workActivity, agent.serverId, signInProvider],
+    [workChannel, workActivity, agent.id, agent.serverId, signInProvider],
   );
   return (
     <ChatView
@@ -510,6 +525,7 @@ export function MobileChatView({
       markRead={markRead}
       fetchHistory={fetchHistory}
       hasOlder={conversation?.pageInfo.hasOlder ?? false}
+      olderCursor={conversation?.pageInfo.olderCursor ?? null}
       olderLoading={conversation?.olderLoading ?? false}
       olderError={conversation?.olderError ?? false}
       loadOlder={loadOlder}

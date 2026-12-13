@@ -3,6 +3,13 @@ import type { messages as source } from "../../en/error/voice";
 
 export const messages = {
   "error.voice.downloadFailed": "Не удалось загрузить голосовую модель. Повторите попытку.",
+  "error.voice.downloadUnreachable":
+    "OpenBot не удалось подключиться к huggingface.co, чтобы загрузить голосовую модель. Проверьте подключение к интернету и настройки прокси, затем повторите попытку.",
+  "error.voice.downloadDiskSpace":
+    "Недостаточно свободного места на диске для голосовой модели. Освободите место, затем повторите попытку.",
+  "error.voice.downloadDamaged": "Загруженная голосовая модель повреждена. Повторите попытку.",
+  "error.voice.downloadUnavailable":
+    "huggingface.co сейчас не может отправить голосовую модель. Повторите попытку позже.",
   "error.voice.downloadStopped": "Загрузка голосовой модели остановлена.",
   "error.voice.removeBusy": "Дождитесь окончания расшифровки голоса, затем удалите модель.",
   "error.voice.removeFailed": "Не удалось удалить голосовую модель. Повторите попытку.",
@@ -33,8 +40,11 @@ export const messages = {
   "error.voice.live.timedOut": "Живой голос Codex не запустился вовремя. Попробуйте ещё раз.",
   "error.voice.live.failed": "Живой голос остановлен: {reason}",
   "error.voice.live.disconnected": "Живой голос отключён.",
+  "error.voice.live.connectionLost": "Живой голос потерял соединение. Включите микрофон, чтобы запустить его снова.",
+  "error.voice.live.startFailed":
+    "Не удалось запустить живой голос. Повторите попытку позже или выключите живой голос в Настройках, чтобы говорить голосом. Причина: {reason}",
   "error.voice.live.hostFailed":
-    "Codex на сервере не смог запустить живой голос. Попросите владельца обновить Codex на этом компьютере и войти через ChatGPT, затем попробуйте снова.",
+    "Сервер не смог запустить живой голос. Если на нём старая версия OpenBot, попросите владельца обновить OpenBot на этом компьютере, затем попробуйте снова. Или выключите живой голос в Настройках, чтобы говорить голосом.",
   "error.voice.live.signIn": "Войдите в Codex с аккаунтом ChatGPT, чтобы использовать живой голос.",
   "error.voice.live.chooseAccount":
     "Этот аккаунт ChatGPT не может использовать живой голос. В разделе Настройки → Голос выберите аккаунт, тариф которого включает голос.",
@@ -43,4 +53,16 @@ export const messages = {
   "error.voice.live.refused":
     "Запуск живого голоса отклонён на стороне OpenAI. Повторите попытку позже или выключите живой голос в Настройках, чтобы говорить голосом.",
   "error.voice.live.off": "Живой голос Codex выключен. Включите его в Настройки → Голос.",
+  "error.voice.geminiLive.off": "Живой голос Gemini выключен. Включите его в Настройки → Голос.",
+  "error.voice.geminiLive.serverKeyRequired":
+    "На этом сервере нет ключа Gemini API. Владелец или администратор добавляет его в разделе Настройки сервера → Настройки агентов по умолчанию.",
+  "error.voice.geminiLive.serverKeyRejected":
+    "Google не принял ключ Gemini API этого сервера. Владелец или администратор меняет его в разделе Настройки сервера → Настройки агентов по умолчанию.",
+  "error.voice.geminiLive.unavailable": "Этот ключ Gemini API не может использовать Gemini 4 Live.",
+  "error.voice.geminiLive.failed": "Не удалось запустить живой голос Gemini: {reason}",
+  "error.voice.geminiLive.badAnswer": "Google прислал ответ, который OpenBot не может прочитать. Попробуйте ещё раз.",
+  "error.voice.geminiLive.connectionLost":
+    "Живой голос Gemini потерял соединение. Включите микрофон, чтобы запустить его снова.",
+  "error.voice.server.modelUnsupported":
+    "{host} не может распознавать речь с моделью {model}. В Настройки → Голос выберите другую модель диктовки для голосового сервера.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -36,6 +36,8 @@ export default function ServerSettingsLayout() {
       <Stack.Screen name="storage" options={{ title: t("mobile.server.route.storage") }} />
       <Stack.Screen name="storage-files" options={{ title: t("mobile.server.route.storageFiles") }} />
       <Stack.Screen name="sites" options={{ title: t("mobile.server.route.sites") }} />
+      <Stack.Screen name="google-apps" options={{ title: t("mobile.server.route.googleApps") }} />
+      <Stack.Screen name="credits-move" options={{ title: t("mobile.settings.credits.move.title") }} />
       <Stack.Screen name="providers" options={{ title: t("mobile.server.route.providers") }} />
       <Stack.Screen name="provider" options={{ title: t("mobile.server.route.provider") }} />
       <Stack.Screen name="provider-models" options={{ title: t("mobile.server.route.providerModels") }} />
@@ -48,6 +50,7 @@ export default function ServerSettingsLayout() {
       <Stack.Screen name="provider-environment" options={{ title: t("mobile.server.environment.title") }} />
       <Stack.Screen name="mcp-server" options={{ title: t("mobile.server.route.mcpServer") }} />
       <Stack.Screen name="mcp-server-agents" options={{ title: t("mobile.server.mcp.access.agents") }} />
+      <Stack.Screen name="logo" options={{ title: t("mobile.server.settings.logo") }} />
       <Stack.Screen name="crop-logo" options={{ title: t("mobile.server.route.cropLogo") }} />
       <Stack.Screen name="vault" options={{ title: t("mobile.server.route.vault") }} />
       <Stack.Screen name="vault-item" options={{ title: t("mobile.server.route.vault") }} />

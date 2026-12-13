@@ -16,7 +16,13 @@ import { secretElicitationField } from "./agent/prompts";
 import { isContextTooSmallFailure, isPiCompactionNoOp } from "./agent/provider-diagnostics";
 import { waitForSuccessfulProcess } from "./agent/provider-status";
 import { TurnContext } from "./agent/turn-context";
-import { type AgentClient, type DiagnosticOrigin, MissingPiSessionError, RequestTimeoutError } from "./agent-client";
+import {
+  type AgentClient,
+  type DiagnosticOrigin,
+  MissingPiSessionError,
+  ProviderTurnActiveError,
+  RequestTimeoutError,
+} from "./agent-client";
 import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "./cli";
 import { runCauseEffect } from "./effect-boundary";
 import { encodedModelId, providerModelValue } from "./encoded-model-id";
@@ -33,12 +39,12 @@ import {
   mcpAgentParam,
   usableMcpServers,
 } from "./mcp-provider-shapes";
-import { mcpSecretValues, redactMcpRecord, redactMcpValues } from "./mcp-redaction";
+import { mcpSecretValues, redactMcpModelText, redactMcpRecord, redactMcpValues } from "./mcp-redaction";
 import type { CustomProviderSource } from "./opencode-config";
 import { PendingServerRequests } from "./pending-server-requests";
 import { createPiCustomEndpointExtension, piCustomEndpointSecrets } from "./pi-custom-endpoints";
 import { createPiKeyExtension } from "./pi-key-providers";
-import { createPiMcpExtension, type PiMcpExtension } from "./pi-mcp";
+import { createPiMcpExtension, type PiMcpExtension, piMcpServerKeys, piMcpStartFailures } from "./pi-mcp";
 import { piMessageItems, piPrompt, piShellCommand, piText } from "./pi-messages";
 import { PI_REQUEST_TIMEOUT_MS, PiProcessClosedError, PiRpc } from "./pi-rpc";
 import { piWindowsShellArguments } from "./pi-windows-shell";
@@ -57,7 +63,7 @@ import {
   type ThreadItem,
 } from "./protocol";
 import {
-  type ProviderClientOperationError,
+  ProviderClientOperationError,
   providerCall,
   providerFailure,
   providerSync,
@@ -91,6 +97,8 @@ const PI_LONG_CACHE_TTL_MS = 60 * 60_000;
 
 const PI_START_TIMEOUT_MS = 120_000;
 
+const PI_START_TIMEOUT_FACTOR = PI_START_TIMEOUT_MS / PI_REQUEST_TIMEOUT_MS;
+
 const PI_IDLE_THREAD_LIMIT = 1;
 
 const PI_CATALOG_REFRESH_TIMEOUT_MS = 4_000;
@@ -102,6 +110,15 @@ const PI_CATALOG_KEY_VARIABLES: Record<KeyOnlyProviderId, string | null> = {
 };
 
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+function toPiStartTimeout(provider: string) {
+  return (failure: ProviderClientOperationError): ProviderClientOperationError =>
+    failure.cause instanceof RequestTimeoutError
+      ? providerFailure(
+          new RequestTimeoutError("Pi", "get_state", sourceText("error.provider.piStartTimeout", { provider })),
+        )
+      : failure;
+}
 
 function piThinkingLevels(model: unknown): string[] {
   if (!isRecord(model) || model.reasoning !== true) return [];
@@ -125,6 +142,8 @@ const PiSessionUsage = Schema.Struct({
 const PiSessionHeader = Schema.Struct({ type: Schema.Literal("session"), cwd: Schema.optional(Schema.String) });
 
 const PI_SESSION_HEADER_BYTES = 65_536;
+
+const PI_SESSION_WRITE_FAILURE = /^ENOENT: no such file or directory, open\b/u;
 
 const PiSessionCost = Schema.Struct({ cost: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)) });
 
@@ -167,6 +186,7 @@ interface PiTurn {
   waitingOnUser: number;
   compacting: boolean;
   stalled: string | null;
+  unprompted: boolean;
 }
 interface PiThread {
   id: string;
@@ -183,6 +203,7 @@ interface PiThread {
   configured: boolean;
   idleRelease: ReturnType<typeof setTimeout> | null;
   idleSince: number;
+  heldRecords: DynamicRecord[] | null;
 }
 interface ClientEvents {
   notification: [AppServerNotification];
@@ -305,12 +326,16 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     yield* this.#bridge.close().pipe(toProviderClientOperationError);
   }, Effect.uninterruptible);
 
-  readonly #close = Effect.fn("PiAgentClient.closeThread")(function* (this: PiAgentClient, thread: PiThread) {
+  readonly #close = Effect.fn("PiAgentClient.closeThread")(function* (
+    this: PiAgentClient,
+    thread: PiThread,
+    keepSession = true,
+  ) {
     thread.closed = true;
     this.#disarmIdle(thread);
     yield* Effect.gen(function* () {
       yield* thread.rpc.stop();
-      yield* keepEmptySession(thread.id);
+      if (keepSession) yield* keepEmptySession(thread.id);
       thread.mcp.close();
       yield* thread.extension.close();
     }).pipe(Effect.ensuring(thread.keyExtension ? thread.keyExtension.close().pipe(Effect.orDie) : Effect.void));
@@ -411,15 +436,17 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
         response = { marketplaces: [] };
         break;
       case "account/read": {
-        const startMs = Math.max(timeoutMs ?? 0, this.options.requestTimeoutMs ?? PI_REQUEST_TIMEOUT_MS);
-        const models = yield* this.#models(timeoutMs, startMs);
+        const models = yield* this.#models(timeoutMs, Math.max(timeoutMs ?? 0, this.#startTimeoutMs()));
         response = { account: models.length ? { type: this.provider, email: null } : null, requiresOpenaiAuth: false };
         break;
       }
-      case "model/list":
+      case "model/list": {
         yield* this.#refreshCatalog();
-        response = { data: yield* this.#models(timeoutMs) };
+        const fullRead = (timeoutMs ?? PI_REQUEST_TIMEOUT_MS) >= this.#requestTimeoutMs();
+        const startMs = fullRead ? Math.max(timeoutMs ?? 0, this.#startTimeoutMs()) : timeoutMs;
+        response = { data: yield* this.#models(timeoutMs, startMs) };
         break;
+      }
       case "thread/start":
       case "thread/resume": {
         const thread = yield* this.#opening.withPermit(this.#open(params, method === "thread/resume", true));
@@ -493,6 +520,14 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     return yield* providerSync(() => decoder(response));
   });
 
+  #requestTimeoutMs(): number {
+    return this.options.requestTimeoutMs ?? PI_REQUEST_TIMEOUT_MS;
+  }
+
+  #startTimeoutMs(): number {
+    return PI_START_TIMEOUT_FACTOR * this.#requestTimeoutMs();
+  }
+
   readonly #models = Effect.fn("PiAgentClient.models")(function* (
     this: PiAgentClient,
     timeoutMs?: number,
@@ -525,7 +560,9 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       }),
       ({ connection }) =>
         Effect.gen({ self: this }, function* () {
-          const state = yield* connection.request({ type: "get_state" }, startMs);
+          const state = yield* connection
+            .request({ type: "get_state" }, startMs)
+            .pipe(Effect.mapError(toPiStartTimeout(agentProviderName(this.provider))));
           const listed = yield* connection.request({ type: "get_available_models" }, timeoutMs);
           const models = [];
           for (const model of getArray(listed, "models")) {
@@ -679,8 +716,11 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       extension = yield* createPiMcpExtension(handoff.servers, mcp, this.options.providerStateDirectory, relay);
       for (const secret of extension.secrets) this.#secrets.add(secret);
       keyExtension = yield* this.#keyExtension();
+      const mcpServerKeys = piMcpServerKeys(handoff.servers);
       rpc.on("diagnostic", (text) => this.emit("diagnostic", text, { duringStop: thread?.closed ?? false }));
       rpc.on("record", (record) => {
+        if (record.type === "extension_ui_request" && record.method === "notify")
+          this.#reportMcpStartFailures(mcpServerKeys, getString(record, "message") ?? "");
         if (thread && !thread.closed) this.#record(thread, record);
         else if (
           record.type === "extension_ui_request" &&
@@ -756,6 +796,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
         configured,
         idleRelease: null,
         idleSince: 0,
+        heldRecords: null,
       };
       yield* this.#configure(thread, params);
       this.#threads.set(id, thread);
@@ -798,6 +839,24 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     );
   });
 
+  readonly #lostSession = Effect.fn("PiAgentClient.lostSession")(function* (
+    this: PiAgentClient,
+    thread: PiThread,
+    failure: ProviderClientOperationError,
+  ) {
+    const lost =
+      failure.cause instanceof Error &&
+      PI_SESSION_WRITE_FAILURE.test(failure.cause.message) &&
+      (yield* sessionFileMissing(thread.id));
+    if (!lost) return yield* failure;
+    logger.warn("A Pi session file is gone. The chat continues in a new session.", { provider: this.provider });
+    if (this.#threads.get(thread.id) === thread) this.#threads.delete(thread.id);
+    this.#released.delete(thread.id);
+    this.#turnContext.forget(thread.id);
+    yield* this.#close(thread, false);
+    return yield* providerFailure(new MissingPiSessionError());
+  });
+
   readonly #configure = Effect.fn("PiAgentClient.configure")(function* (
     this: PiAgentClient,
     thread: PiThread,
@@ -824,31 +883,20 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     thread: PiThread,
     params: unknown,
   ) {
-    if (thread.turn) return yield* providerFailure(new Error(sourceText("error.provider.piSessionBusy")));
-    yield* this.#configure(thread, params);
+    if (thread.turn) return yield* providerFailure(this.#turnActiveError(thread.turn));
+    yield* this.#configure(thread, params).pipe(Effect.catch((failure) => this.#lostSession(thread, failure)));
     const prompt = yield* piPrompt(params);
     if (this.options.profileGeneration && prompt.images && !(yield* this.#modelReadsImages(thread)))
       return yield* providerFailure(new Error(sourceText("error.workflow.modelImageUnsupported")));
+    if (thread.turn) return yield* providerFailure(this.#turnActiveError(thread.turn));
+    this.#turnContext.noteStop(thread.id, params);
     const context = this.#turnContext.take(thread.id, prompt.message.startsWith("/"));
     const message = context.length > 0 ? [...context, prompt.message].join("\n\n") : prompt.message;
-    const turn: PiTurn = {
-      id: getString(params, "clientTurnId") ?? getString(params, "clientUserMessageId") ?? randomUUID(),
-      startedAt: Date.now() / 1_000,
-      messageIndex: 0,
-      items: new Map(),
-      stopped: false,
-      failure: null,
-      failureCause: null,
-      finishing: false,
-      lastActivityAt: Date.now(),
-      openTools: new Set(),
-      waitingOnUser: 0,
-      compacting: false,
-      stalled: null,
-    };
+    const turn = this.#openTurn(
+      thread,
+      getString(params, "clientTurnId") ?? getString(params, "clientUserMessageId") ?? randomUUID(),
+    );
     this.#addUserMessage(turn, prompt.message);
-    thread.turn = turn;
-    this.#disarmIdle(thread);
     this.#notify("turn/started", thread, { turn: { id: turn.id, status: "inProgress" } });
     const fail = (failure: ProviderClientOperationError) =>
       thread.turn !== turn
@@ -896,6 +944,40 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     yield* Effect.forkIn(this.#watchStall(thread, turn), this.#scope);
     return { turn: { id: turn.id, status: "inProgress" }, turnId: turn.id };
   });
+
+  #turnActiveError(turn: PiTurn): Error {
+    return turn.unprompted
+      ? new ProviderTurnActiveError(agentProviderName(this.provider))
+      : new Error(sourceText("error.provider.piSessionBusy"));
+  }
+
+  #openTurn(thread: PiThread, id: string, unprompted = false): PiTurn {
+    const turn: PiTurn = {
+      id,
+      startedAt: Date.now() / 1_000,
+      messageIndex: 0,
+      items: new Map(),
+      stopped: false,
+      failure: null,
+      failureCause: null,
+      finishing: false,
+      lastActivityAt: Date.now(),
+      openTools: new Set(),
+      waitingOnUser: 0,
+      compacting: false,
+      stalled: null,
+      unprompted,
+    };
+    thread.turn = turn;
+    this.#disarmIdle(thread);
+    return turn;
+  }
+
+  #openSelfStartedTurn(thread: PiThread): void {
+    const turn = this.#openTurn(thread, randomUUID(), true);
+    this.#notify("turn/started", thread, { turn: { id: turn.id, status: "inProgress" }, unprompted: true });
+    this.#background(this.#watchStall(thread, turn));
+  }
 
   readonly #watchStall = Effect.fn("PiAgentClient.watchStall")(function* (
     this: PiAgentClient,
@@ -989,6 +1071,16 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     });
   }
 
+  #completeUnendedText(thread: PiThread, turn: PiTurn): void {
+    const unended = `${turn.id}:message:${turn.messageIndex}:`;
+    for (const [id, item] of turn.items) {
+      if (!id.startsWith(unended) || item.type !== "agentMessage" || !item.text?.trim()) continue;
+      const answer: ThreadItem = { ...item, phase: "final_answer" };
+      turn.items.set(id, answer);
+      this.#notify("item/completed", thread, { item: answer });
+    }
+  }
+
   #notify(method: string, thread: PiThread, params: DynamicRecord): void {
     const safe =
       method === "openbot/usage" ||
@@ -996,7 +1088,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       method === "turn/started" ||
       method === "turn/completed"
         ? params
-        : withOwnIds(redactMcpRecord(params, this.#secretValues()), params);
+        : this.#safeParams(method, params);
     this.emit("notification", {
       method,
       params: {
@@ -1017,17 +1109,37 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     ).catch(() => undefined);
   }
 
+  #reportMcpStartFailures(keys: ReadonlyMap<string, string>, message: string): void {
+    for (const failure of piMcpStartFailures(message, keys))
+      this.emit("notification", {
+        method: "mcpServer/startupStatus/updated",
+        params: { ...failure, error: this.#redact(failure.error) },
+      });
+  }
+
   #record(thread: PiThread, record: DynamicRecord): void {
     if (record.type === "extension_ui_request") {
       this.#background(this.#ui(thread, record));
       return;
     }
-    if (record.type === "compaction_end") this.#turnContext.resend(thread.id);
+    if (thread.heldRecords) {
+      thread.heldRecords.push(record);
+      return;
+    }
+    if (record.type === "compaction_end") this.#turnContext.noteCompaction(thread.id);
+    if (record.type === "agent_start" && !this.options.profileGeneration && this.#threads.get(thread.id) === thread) {
+      if (thread.turn?.finishing) {
+        thread.heldRecords = [record];
+        return;
+      }
+      if (!thread.turn) this.#openSelfStartedTurn(thread);
+    }
     const turn = thread.turn;
     if (!turn || turn.finishing) return;
     turn.lastActivityAt = Date.now();
     if (record.type === "agent_settled") {
       const failure = turn.stalled ?? turn.failure;
+      thread.heldRecords ??= [];
       this.#background(
         this.#finish(
           thread,
@@ -1045,7 +1157,11 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       const delta = getString(update, "delta") ?? "";
       const index = isRecord(update) && typeof update.contentIndex === "number" ? update.contentIndex : 0;
       const id = `${turn.id}:message:${turn.messageIndex}:${kind === "text_delta" ? "text" : "thinking"}:${index}`;
-      const item = turn.items.get(id) ?? { id, type: kind === "text_delta" ? "agentMessage" : "reasoning", text: "" };
+      const item =
+        turn.items.get(id) ??
+        (kind === "text_delta"
+          ? { id, type: "agentMessage", phase: "commentary", text: "" }
+          : { id, type: "reasoning", text: "" });
       if (!turn.items.has(id)) this.#notify("item/started", thread, { item });
       item.text = (item.text ?? "") + delta;
       turn.items.set(id, item);
@@ -1060,11 +1176,13 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       this.#observeCacheWrite(thread.id, getRecord(message, "usage"));
       const id = `${turn.id}:message:${turn.messageIndex++}`;
       for (const key of turn.items.keys()) if (key.startsWith(`${id}:`)) turn.items.delete(key);
+      const stop = getString(message, "stopReason");
+      const toolsWillRun = stop !== "error" && stop !== "aborted";
       for (const item of piMessageItems(message, id)) {
         if (item.id) turn.items.set(item.id, item);
+        if (toolsWillRun && item.type === "dynamicToolCall") continue;
         this.#notify("item/completed", thread, { item });
       }
-      const stop = getString(message, "stopReason");
       turn.failure = stop === "error" ? this.#failureText(getString(message, "errorMessage")) : null;
       turn.failureCause = stop === "error" ? piFailureCause(getString(message, "errorMessage")) : null;
       if (stop === "aborted") turn.stopped = true;
@@ -1105,6 +1223,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     const turn = thread.turn;
     if (!turn || turn.finishing) return;
     turn.finishing = true;
+    this.#completeUnendedText(thread, turn);
     if (status === "failed") this.#turnContext.resend(thread.id);
     if (failure)
       this.#notify("error", thread, {
@@ -1146,13 +1265,23 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
           complete: true,
         }),
       );
-      if (Exit.isFailure(saved)) status = "failed";
+      if (Exit.isFailure(saved)) {
+        const failure = Cause.squash(saved.cause);
+        logger.warn("Pi could not save a finished turn to its history.", {
+          provider: this.provider,
+          status,
+          error: this.#redact(String(failure instanceof ProviderClientOperationError ? failure.cause : failure)),
+        });
+      }
     }
     if (thread.turn === turn) thread.turn = null;
     this.#notify("turn/completed", thread, {
       turn: { id: turn.id, status, ...(handledCommand ? { handledCommand } : {}) },
     });
-    this.#background(this.#markIdle(thread));
+    const held = thread.heldRecords ?? [];
+    thread.heldRecords = null;
+    for (const record of held) this.#record(thread, record);
+    if (!thread.turn) this.#background(this.#markIdle(thread));
   });
 
   readonly #ui = Effect.fn("PiAgentClient.userInput")(function* (
@@ -1307,13 +1436,39 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     );
   });
 
+  #safeParams(method: string, params: DynamicRecord): LogValue {
+    const values = this.#secretValues();
+    const safe = withOwnIds(redactMcpRecord(params, values), params);
+    if (!isRecord(safe)) return safe;
+    const delta = MODEL_TEXT_DELTAS.has(method) && isString(params.delta) ? params.delta : null;
+    return {
+      ...safe,
+      ...(delta === null ? {} : { delta: redactMcpModelText(delta, values) }),
+      ...(isRecord(safe.item) ? { item: withSafeModelText(safe.item, params.item, values) } : {}),
+    };
+  }
+
   #safeItems(items: ThreadItem[]): ThreadItem[] {
     const values = this.#secretValues();
     return items.flatMap((item) => {
-      const value = withOwnIds(redactMcpRecord(item, values), item);
+      const value = withSafeModelText(withOwnIds(redactMcpRecord(item, values), item), item, values);
       return isRecord(value) && isString(value.type) ? [{ ...value, type: value.type }] : [];
     });
   }
+}
+
+const MODEL_TEXT_ITEMS = new Set(["agentMessage", "reasoning"]);
+const MODEL_TEXT_DELTAS = new Set(["item/agentMessage/delta", "item/reasoning/summaryTextDelta"]);
+
+function withSafeModelText(safe: LogValue, original: unknown, values: readonly string[]): LogValue {
+  if (!isRecord(safe) || !isRecord(original) || !isString(original.type) || !MODEL_TEXT_ITEMS.has(original.type))
+    return safe;
+  const text = isString(original.text) ? { text: redactMcpModelText(original.text, values) } : {};
+  const summary =
+    Array.isArray(original.summary) && original.summary.every(isString)
+      ? { summary: original.summary.map((part) => redactMcpModelText(part, values)) }
+      : {};
+  return { ...safe, ...text, ...summary };
 }
 
 function withOwnIds(safe: LogValue, original: DynamicRecord | ThreadItem): LogValue {
@@ -1336,6 +1491,13 @@ function requireSessionFile(sessionFile: string): Effect.Effect<void, ProviderCl
           : new Error(sourceText("error.provider.piSessionMissing")),
       ),
     ),
+  );
+}
+
+function sessionFileMissing(sessionFile: string): Effect.Effect<boolean> {
+  return providerCall(() => access(sessionFile)).pipe(
+    Effect.map(() => false),
+    Effect.catch(({ cause }) => Effect.succeed(isMissingFileError(cause))),
   );
 }
 

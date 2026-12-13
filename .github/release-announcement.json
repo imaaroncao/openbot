@@ -1,10 +1,10 @@
 {
-  "version": "0.76.1",
+  "version": "0.88.0",
   "highlights": [
-    "Update your joined servers to this version too, so that parallel tasks, workflow folders, typed workflow answers and up to 20 provider accounts work there.",
-    "Agents can split unrelated work into tasks that run at the same time and combine the results for you.",
-    "Open the agent browser in its own window and move it to a second monitor.",
-    "Word documents open in the file preview, and the Files panel opens the workspace folder of the agent.",
-    "Change any keyboard shortcut in the new Keyboard tab of Settings."
+    "Update your joined server to 0.88.0 to use the new server features.",
+    "Chat with the workflow builder next to the workflow canvas, and see each step that it changes.",
+    "Talk to any agent with Gemini Live voice: turn it on in Settings > Voice and add your Gemini API key.",
+    "The Usage page shows how much your ChatGPT, Claude, Gemini and Grok plans save compared with API prices.",
+    "A long chat no longer gets slow after you scroll far up and back down."
   ]
 }

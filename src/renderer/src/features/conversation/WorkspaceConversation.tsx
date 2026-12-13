@@ -14,6 +14,7 @@ import { CONVERSATION_UNREAD_FROM_CAPABILITY } from "@openbot/contracts/team-pro
 import { MESSAGE_DELETE_CAPABILITY } from "@openbot/contracts/team-protocol/message-delete-v1";
 import { MESSAGE_PINS_CAPABILITY } from "@openbot/contracts/team-protocol/message-pins-v1";
 import { THREAD_MESSAGE_SEARCH_CAPABILITY } from "@openbot/contracts/team-protocol/thread-message-search-v1";
+import { withWholePromptText } from "@openbot/team-client/runtime-attention";
 import type { AgentMessage } from "@openbot/ui/data";
 import type { UsageLimitAskCardProps } from "@openbot/ui/features/conversation/BackupModels";
 import { unloadedHistory } from "@openbot/ui/features/conversation/ChatScrollRail";
@@ -33,6 +34,7 @@ import { useAuth } from "../account/account-context";
 import { useAgentTasks } from "../agent-tasks/agent-tasks-context";
 import { useAgentThreads } from "../agent-threads/agent-threads-context";
 import { conversationThreads } from "../agent-threads/conversation-threads";
+import { useAgentActions } from "../agents/agent-actions";
 import { attentionKey } from "../agents/agent-runtime-snapshot";
 import { agentTakeoverTabIds, agentThreadAttention } from "../agents/agent-thread-attention";
 import { useAgents } from "../agents/agents-context";
@@ -46,7 +48,12 @@ import { useCustomAgents } from "../custom-agents/custom-agents-context";
 import { useCustomProviders } from "../custom-providers/custom-providers-context";
 import { useRemoteDesktop } from "../remote-desktop/remote-desktop-context";
 import { useServerActions } from "../servers/server-actions";
-import { remoteMcpSignIn, serverCanAdminister, serverSupportsCapability } from "../servers/server-capabilities";
+import {
+  remoteMcpSignIn,
+  serverCanAdminister,
+  serverRoleCanAdminister,
+  serverSupportsCapability,
+} from "../servers/server-capabilities";
 import { createServerResponseStyle } from "../servers/server-personality";
 import { useServerScope } from "../servers/server-scope";
 import { useServerSettings } from "../servers/server-settings";
@@ -64,6 +71,7 @@ import { useConversation } from "./conversation-context";
 import { useConversationController } from "./conversation-controller-context";
 import { messagePromptRequestKey, promptRequestKey } from "./conversation-keys";
 import type { ConversationThreads } from "./conversation-types";
+import { useDesktopMediaApproval } from "./desktop-media-approval";
 import {
   createAgentMessageDeleteAccess,
   desktopAgentMessageDeleteAccess,
@@ -156,6 +164,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     failedModels,
     queues,
   } = useTurns();
+
   const {
     activeMessages,
     conversations,
@@ -166,6 +175,8 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     messagePins,
     loadOlderAgentMessages,
     loadLatestAgentMessages,
+    releaseOlderAgentMessages,
+    readMissingSentMessages,
     searchAgentMessages,
     searchAgentThreadMessages,
     setTeamTyping,
@@ -176,15 +187,19 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     activeBrowserTabId,
     browserVisibilitySuspended,
     browserControlState,
+    noticedBrowserTabIds,
+    noticeBrowserTabs,
     activateBrowserTab,
     closeBrowserTab,
   } = useBrowserTabs();
+  const browserTabNoticeShown = () => !platform.landingPreview && activeServerSupportsCapability("browser-control");
   const { activeRemoteDesktopSession, remoteDesktopWorkspaceVisible, openRemoteDesktopWorkspace } = useRemoteDesktop();
   const remoteLoading = () =>
     activeServer()?.kind === "remote" && (!serverScope.loaded() || !conversations[activeAgent()?.id ?? ""]?.loaded);
   const panelAgentStatus = () => (remoteLoading() ? { ...agentStatus(), phase: "starting" as const } : agentStatus());
   const usage = useUsage();
   const windowPage = useWindowPage();
+  const mediaApproval = useDesktopMediaApproval();
   const auth = useAuth();
   const { teamPresence, readerMemberId } = usePresence();
   const { selectAgent, openAgentMessage, messageFocusRequest, globalSearchOpen } = useNavigation();
@@ -248,6 +263,9 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
       await loadLatestAgentMessages(agent.id);
     };
   });
+
+  const { deleteAgent } = useAgentActions();
+  const deleteAgentAllowed = () => !platform.chatWindow && serverRoleCanAdminister(activeServer());
 
   const compactActiveAgentContext = createMemo(() => {
     const agent = activeAgent();
@@ -427,22 +445,27 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
       ? event.request
       : undefined;
   });
-  const activePrompt = createMemo(() => {
+  const pendingPromptEvent = createMemo(() => {
     const agent = activeAgent();
     const threadId = shownThreadId();
     const event = agent && threadId ? pendingPrompts()[attentionKey(agent.id, threadId)] : undefined;
     return event?.type === "prompt" && event.threadId === threadId ? event : undefined;
   });
-
-  const activePromptUiBlock = createMemo(() => {
+  const activePromptMessage = createMemo(() => {
     const agent = activeAgent();
-    const prompt = activePrompt();
+    const prompt = pendingPromptEvent();
     if (!agent || !prompt) return undefined;
     const requestKey = promptRequestKey(prompt.turnId, prompt.requestId);
     const messages =
       threads()?.open === undefined ? conversations[agent.id]?.messages : threads()?.conversation?.messages;
-    return (messages ?? []).findLast((message) => messagePromptRequestKey(message) === requestKey)?.uiBlock;
+    return (messages ?? []).findLast((message) => messagePromptRequestKey(message) === requestKey);
   });
+  const activePrompt = createMemo(() => {
+    const prompt = pendingPromptEvent();
+    return prompt && withWholePromptText(prompt, activePromptMessage()?.questionPrompt?.questions);
+  });
+
+  const activePromptUiBlock = () => activePromptMessage()?.uiBlock;
   const usageLimitsShown = () => serverSupportsCapability(activeServer(), "agent-usage-limit-v1");
   const usageLimitAskFor = usageLimitAskFrom({
     available: (agentId) =>
@@ -480,7 +503,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
           setSkillsMarketplaceOpen(true);
         }}
         appSettingOpener={appSettingRowOpener(
-          () => ({ platform: platform.appInfo()?.platform, chatWindow: platform.chatWindow !== null }),
+          () => ({ platform: platform.appInfo()?.platform, chatWindow: platform.secondaryWindow }),
           openAppSettingRow,
         )}
         onOpenMcpSignIn={(() => {
@@ -507,6 +530,8 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
           onOpenServer: selectServer,
         }}
         onOpenUsage={(trigger) => usage.openUsage(activeServer()?.id ?? "local", trigger, activeAgent()?.id)}
+        onOpenGoogleAppsSettings={() => openServerSettings(activeServer()?.id ?? "local", null, "google-apps")}
+        googleAppsUsageCalls={window.openbot.hostAdmin}
         agentStatus={panelAgentStatus()}
         agentsConnecting={agentListConnecting() || (remoteLoading() && activeServer()?.state === "online")}
         accountUsage={withHostAccountUsage(auth.accountUsage(), hostAccountLimits())}
@@ -548,6 +573,8 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         olderError={activeAgent() ? (conversations[activeAgent()?.id ?? ""]?.olderError ?? null) : null}
         queue={mainQueue()}
         browserTabs={browserTabs()}
+        noticedBrowserTabIds={browserTabNoticeShown() ? (noticedBrowserTabIds() ?? undefined) : undefined}
+        onNoticeBrowserTabs={noticeBrowserTabs}
         activeBrowserTabId={activeBrowserTabId()}
         browserVisibilitySuspended={browserVisibilitySuspended()}
         workspaceCovered={windowPage.conversationCovered()}
@@ -579,6 +606,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         activityDetail={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.detail : undefined}
         activityRunning={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.running : undefined}
         activityKind={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.activity : undefined}
+        activityRetry={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.retry : undefined}
         backgroundWorkSince={(taskId) => {
           const agentId = activeAgent()?.id;
           return agentId ? backgroundWork()[backgroundWorkKey(agentId, taskId)] : undefined;
@@ -613,10 +641,13 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         }
         onDeleteMessage={deleteMessageAction()}
         canDeleteMessage={canDeleteAgentMessage}
+        retriesOnOtherModel={activeServer()?.kind !== "remote" || deletesAnyAgentMessage(activeAgent()?.id)}
         messagePins={messagePinsAction()}
         sendToChannel={sendToChannel()}
         onLoadOlder={() => void loadOlderAgentMessages()}
         onLoadLatest={() => (activeAgent() ? loadLatestAgentMessages(activeAgent()?.id ?? "") : Promise.resolve())}
+        onRestAtLatest={(stillAtLatest) => void releaseOlderAgentMessages(stillAtLatest)}
+        onSentMessageMissing={readMissingSentMessages}
         onSearchMessages={(query) =>
           activeAgent()
             ? searchAgentMessages(activeAgent()?.id ?? "", query)
@@ -632,6 +663,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         onPromptResolutionPresented={presentPromptResolution}
         onRespondToApproval={respondToApproval}
         onAlwaysAllowApproval={alwaysAllowApproval()}
+        mediaApproval={mediaApproval}
         agentAutoApproves={activeAgentAutoApproves()}
         remoteBackupModelsLoaded={remoteAgentAdmin.backupModels() !== undefined}
         remotePlanCardLoaded={remoteAgentAdmin.quickAcknowledgement() !== undefined}
@@ -649,6 +681,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         agentMemoryLimit={generalSettings().agentMemoryLimit}
         onClearAgentContext={clearActiveAgentContext()}
         onDeleteAgentHistory={deleteActiveAgentHistory()}
+        onDeleteAgent={deleteAgentAllowed() ? (agentId) => deleteAgent(agentId) : undefined}
         onCompactAgentContext={compactActiveAgentContext()}
         onRespondToBrowserTakeover={(decision, options) => respondToBrowserTakeover(decision, openThreadId(), options)}
         onCancelQueuedMessage={cancelQueuedMessage}

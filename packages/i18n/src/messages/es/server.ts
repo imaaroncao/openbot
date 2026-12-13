@@ -7,6 +7,7 @@ export const messages = {
   "server.connection.startTimeout": "{name} no se inició a tiempo",
   "server.connection.sleeping": "{name} está en reposo",
   "server.connection.waking": "Iniciando {name}",
+  "server.connection.moving": "Moviendo {name} a {plan}",
   "server.connection.startProgress": "{step} · {time}",
   "server.connection.providerLimit":
     "El proveedor de la nube limita ahora los nuevos inicios. OpenBot lo intentará de nuevo pronto.",
@@ -14,6 +15,9 @@ export const messages = {
   "server.connection.loading": "Cargando {name}",
   "server.connection.connecting": "Conectando con {name}",
   "server.connection.reconnecting": "Reconectando con {name}",
+  "server.connection.unreachable": "No se puede conectar con {name}",
+  "server.connection.unreachableHint":
+    "Comprueba que su equipo esté encendido y que OpenBot esté abierto. Si es así, prueba otra red.",
   "server.connection.blocked": "{name} necesita tu atención",
   "server.connection.nextRetry": "Próximo intento en {seconds} segundos.",
   "server.connection.wakeHint": "Usa este espacio de trabajo o selecciona Reintentar para iniciar el servidor.",
@@ -171,6 +175,8 @@ export const messages = {
   "server.hosted.detail.create.key": "Añadiendo una clave de inicio de sesión de un solo uso",
   "server.hosted.detail.start.boot": "Encendiendo la máquina",
   "server.hosted.detail.start.restore": "Restaurando datos",
+  "server.hosted.detail.start.moveSave": "Guardando tus datos",
+  "server.hosted.detail.start.moveCopy": "Copiando los datos a la nueva máquina",
   "server.hosted.detail.start.app": "Iniciando OpenBot",
   "server.hosted.detail.start.wait": "Esperando la respuesta de OpenBot",
   "server.hosted.detail.connect.signIn": "Iniciando sesión como tú",
@@ -229,6 +235,9 @@ export const messages = {
   "server.rail.delete": "Eliminar servidor",
   "server.rail.hide": "Ocultar servidor",
   "server.rail.showLocal": "Mostrar {name}",
+  "server.rail.hiddenServers": "Servidores ocultos",
+  "server.rail.hideFailed": "No se pudo ocultar {name}",
+  "server.rail.showFailed": "No se pudo mostrar {name}",
   "server.plan.daysLeft": {
     one: "{count} día",
     other: "{count} días",
@@ -353,8 +362,16 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Muestra la página del CRM a propietarios y administradores, permite que los agentes lean el CRM y sincroniza Stripe. Al desactivarlo, los datos se conservan.",
+  "server.settings.experimentalEmail": "Correo",
+  "server.settings.experimentalEmailDescription":
+    "Muestra la página de Correo a todos los miembros y revisa los buzones en busca de correo nuevo. Al desactivarlo, las cuentas se conservan.",
+  "server.settings.experimentalEmailDefault": "Buzón predeterminado",
+  "server.settings.experimentalEmailDefaultDescription":
+    "La página de correo se abre en este buzón. Las apps de una versión anterior solo muestran este buzón.",
+  "server.settings.experimentalMailboxEmpty": "Conecta primero un buzón.",
   "server.settings.agentDefaultsTitle": "Predeterminados de agentes",
   "server.settings.threadsCard": "Hilos y zona horaria",
+  "server.settings.creditsCard": "Créditos",
   "server.settings.memoryTitle": "Memoria",
   "server.settings.memoryDescription": "Elige qué recuerdan y aprenden los agentes de este servidor.",
   "server.settings.memoriesCard": "Recuerdos",
@@ -410,9 +427,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "Sin respuesta",
   "server.settings.signalHomePlaceHelsinki1": "Helsinki 1",
   "server.settings.signalHomePlaceHelsinki2": "Helsinki 2",
-  "server.settings.signalHomePlaceSanJose": "San José",
+  "server.settings.signalHomePlaceSanJose1": "San José 1",
+  "server.settings.signalHomePlaceSanJose2": "San José 2",
   "server.settings.signalHomePlaceSydney": "Sídney",
   "server.settings.signalHomePlaceSingapore": "Singapur",
+  "server.settings.signalHomePlaceTokyo": "Tokio",
+  "server.settings.signalHomePlaceSaoPaulo": "São Paulo",
   "server.settings.voiceModel.section": "Reconocimiento de voz",
   "server.settings.voiceModel.description":
     "Los agentes de este servidor usan este modelo para transcribir el sonido de los vídeos que no tienen subtítulos.",
@@ -430,6 +450,21 @@ export const messages = {
   "server.settings.agentTaskLimitDescription":
     "Cuántos hilos puede ejecutar a la vez cada agente que no tiene un límite propio.",
   "server.settings.agentTaskLimitDefault": "Predeterminado ({count})",
+  "server.settings.agentLimit": "Agentes en este servidor",
+  "server.settings.agentLimitDescription": {
+    one: "Cuántos agentes puede tener este servidor. Ahora tiene {count} agente.",
+    other: "Cuántos agentes puede tener este servidor. Ahora tiene {count} agentes.",
+  },
+  "server.settings.agentLimitDefault": "Predeterminado ({count})",
+  "server.settings.agentLimitOldApps":
+    "Cuando este servidor tiene más de {count} agentes, las apps de OpenBot que no están actualizadas no pueden conectarse a él hasta que se actualicen.",
+  "server.settings.agentLimitLoadFailed": "No se pudo cargar el límite de agentes de este servidor.",
+  "server.settings.mediaApprovalCredits": "Preguntar antes de gastar más de",
+  "server.settings.mediaApprovalCreditsUnit": "créditos",
+  "server.settings.mediaApprovalCreditsLoadFailed":
+    "No se pudo cargar el límite de aprobación de créditos de este servidor.",
+  "server.settings.mediaApprovalAgents": "Los agentes pueden usar créditos",
+  "server.settings.mediaApprovalAsk": "Preguntar cuando se necesiten créditos",
   "server.settings.memoryLimit": "Recuerdos por agente",
   "server.settings.memoryLimitDescription": "Cuántos recuerdos puede guardar cada agente en este servidor.",
   "server.settings.memoryLimitLoadFailed": "No se pudo cargar el límite de recuerdos de este servidor.",
@@ -450,6 +485,9 @@ export const messages = {
   "server.settings.browsingMemoryDescription":
     "Cuando controlas el navegador de un agente, el agente aprende cómo funcionan los sitios a partir de las páginas y los botones que usas. El texto que escribes no se guarda.",
   "server.settings.browsingMemoryLoadFailed": "No se pudo cargar el ajuste de navegación.",
+  "server.settings.rolesTitle": "Permisos",
+  "server.settings.rolesDescription":
+    "Elige los agentes que pueden usar los miembros. Un miembro tiene el acceso más alto de Todos y de sus roles. Los propietarios y administradores pueden usar todos los agentes.",
   "server.settings.remoteOnline": "El host está en línea. Su propietario controla la publicación.",
   "server.settings.remoteOffline": "El host está sin conexión. Su propietario controla la publicación.",
   "server.settings.reachable": "Accesible en línea. Solo las personas invitadas pueden iniciar sesión.",
@@ -525,6 +563,29 @@ export const messages = {
   "server.members.makeMemberTitle": "¿Convertir a {name} en miembro?",
   "server.members.roleChangeDescription":
     "{name} puede quedar desconectado de este servidor y tendrá que conectarse de nuevo.",
+  "server.roles.everyone": "Todos",
+  "server.roles.allMembers": "Todos los miembros",
+  "server.roles.title": { other: "Roles – {count}" },
+  "server.roles.create": "Crear rol",
+  "server.roles.newRole": "Nuevo rol",
+  "server.roles.delete": "Eliminar",
+  "server.roles.deleteTitle": "¿Eliminar {name}?",
+  "server.roles.deleteDescription": "Los miembros con este rol pierden los agentes que les da.",
+  "server.roles.name": "Nombre del rol",
+  "server.roles.agents": "Agentes",
+  "server.roles.noAgents": "Este servidor no tiene agentes.",
+  "server.roles.open": "Abrir {name}",
+  "server.roles.memberCount": { one: "{count} miembro", other: "{count} miembros" },
+  "server.roles.agentList": "Agentes: {names}",
+  "server.roles.agentLevel": "Acceso de {role} a {agent}",
+  "server.roles.changeInEveryone": "Cambiar en Todos",
+  "server.roles.setAll": "Aplicar a todos",
+  "server.roles.setAllLabel": "Aplicar a todos: acceso de {role} a todos los agentes",
+  "server.roles.loadFailed": "No se pudieron cargar los roles de este servidor.",
+  "server.agentAccess.level.none": "Sin acceso",
+  "server.agentAccess.level.view": "Puede ver",
+  "server.agentAccess.level.chat": "Puede chatear",
+  "server.agentAccess.level.manage": "Puede gestionar",
   "server.invite.invalidEmail": "Introduce una dirección de correo electrónico válida.",
   "server.invite.title": "Invitar personas",
   "server.invite.description":
@@ -662,6 +723,10 @@ export const messages = {
   "server.update.autoInstallTitle": "Instalar actualizaciones automáticamente",
   "server.update.autoInstallDescription":
     "{name} se reinicia con una actualización descargada cuando sus agentes están inactivos. Los miembros se desconectan brevemente y vuelven a conectarse automáticamente.",
+  "server.update.earlyAccessTitle": "Acceso anticipado",
+  "server.update.earlyAccessDescription":
+    "{name} recibe cada versión mientras se distribuye, antes que la mayoría de los servidores.",
+  "server.update.earlyAccessUnstable": "Puede ser inestable",
   "server.update.waitingFor": "Esperando {reasons}.",
   "server.update.disabledTitle": "Las actualizaciones remotas están desactivadas",
   "server.update.disabledDescription":
@@ -726,6 +791,7 @@ export const messages = {
   "server.update.reason.browserControl": "control del navegador por un agente",
   "server.update.reason.updateOperation": "otro paso de actualización",
   "server.update.reason.initialization": "el inicio de OpenBot",
+  "server.update.reason.openQuestion": "una respuesta a la pregunta de un agente",
   "server.update.reason.other": "otro trabajo",
   "server.restartNotice.waitingTitle": "{name} se reinicia para instalar una actualización",
   "server.restartNotice.waitingVersionTitle": "{name} se reinicia para instalar OpenBot {version}",
@@ -742,6 +808,17 @@ export const messages = {
     "Natural: los agentes envían actualizaciones breves mientras trabajan y el chat las muestra. Clásico: los agentes responden una vez, al terminar.",
   "server.settings.responseStyleNatural": "Natural",
   "server.settings.responseStyleClassic": "Clásico",
+  "server.settings.customBehavior": "Comportamiento personalizado",
+  "server.settings.customBehaviorDescription":
+    "Cuéntale a cada agente sobre ti y cómo debe comportarse. Los agentes también usan estos textos en los chats de cada miembro de este servidor.",
+  "server.settings.aboutUser": "Sobre mí",
+  "server.settings.aboutUserResize": "Cambiar el tamaño de Sobre mí",
+  "server.settings.aboutUserPlaceholder": "Tu nombre, tu trabajo y lo que los agentes deben saber de ti.",
+  "server.settings.sharedRules": "Reglas para todos los agentes",
+  "server.settings.sharedRulesResize": "Cambiar el tamaño de las reglas",
+  "server.settings.sharedRulesPlaceholder":
+    "Por ejemplo: escribe en inglés británico. Pregunta antes de enviar un correo.",
+  "server.settings.sharedInstructionsLoadFailed": "No se pudieron cargar Sobre mí y las reglas.",
   "server.settings.personalityLoadFailed": "No se pudo cargar la personalidad del servidor.",
   "server.ownerTransfer.title": "Propiedad",
   "server.ownerTransfer.ownerTitle": "Eres el propietario de este servidor",
@@ -776,4 +853,8 @@ export const messages = {
   "server.ownerTransfer.accepted": "Ahora eres propietario de {server}",
   "server.ownerTransfer.acceptFailed": "No se pudo aceptar la transferencia.",
   "server.ownerTransfer.declineFailed": "No se pudo rechazar la transferencia.",
+  "server.settings.privacyTitle": "Privacidad",
+  "server.settings.remoteChatContent": "Cargar contenido remoto en los chats",
+  "server.settings.remoteChatContentDescription":
+    "Muestra en los chats imágenes, iconos de sitios, diagramas y páginas que cargan contenido de otros sitios web. Si está desactivado, este contenido solo se carga tras un clic, así otros sitios web no saben cuándo se abre un chat. Se aplica a todos en este servidor.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -42,6 +42,14 @@ export const messages = {
   "provider.action.copyDiagnostics": "Diagnose kopiëren",
   "provider.action.cancelRestart": "Herstart annuleren",
   "provider.restartPending": "Herstart nadat de huidige taken stoppen",
+  "provider.endpointWait.title": "Endpointwijzigingen wachten",
+  "provider.endpointWait.agents":
+    "{name} leest je endpointwijzigingen wanneer het achtergrondwerk van {agents} stopt, tot 30 minuten nadat dat werk stil wordt.",
+  "provider.endpointWait.background":
+    "{name} leest je endpointwijzigingen wanneer het achtergrondwerk van zijn agents stopt, tot 30 minuten nadat dat werk stil wordt.",
+  "provider.endpointWait.restart": "Herstarten leest ze nu en stopt dat werk.",
+  "provider.picker.customPendingBackground":
+    "De modellen van je endpoints zijn nog niet geladen. De provider leest ze wanneer het achtergrondwerk van zijn agents stopt. Serverinstellingen > Providers toont welke agents.",
   "provider.action.install": "Installeren",
   "provider.action.signIn": "Inloggen",
   "provider.action.apiKey": "API-sleutel",
@@ -61,6 +69,7 @@ export const messages = {
   "provider.aria.install": "{name} installeren",
   "provider.aria.signIn": "Inloggen bij {name}",
   "provider.aria.codeFallback": "Inloggen bij {name} met een code",
+  "provider.aria.addressFallback": "Plak het aanmeldadres voor {name}",
   "provider.aria.moreActions": "Meer acties voor {name}",
   "provider.aria.use": "{name} gebruiken in OpenBot",
   "provider.use.inUseOne": "{agent} gebruikt {name}. Wijzig het model van deze agent en zet {name} daarna uit.",
@@ -87,10 +96,14 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "Wacht op jou. Deze inlogpoging stopt over {time}.",
   "provider.codeLogin.linkTitle": "Inloggen bij {name} op een ander apparaat",
   "provider.codeLogin.pageTitle": "Inloggen bij {name}",
+  "provider.codeLogin.addressDescription":
+    "Rond de aanmelding af in je browser. Dit venster sluit wanneer de aanmelding klaar is.",
   "provider.codeLogin.pageDescription": "Deze pagina is geopend in de browser op {host}. Log hier in.",
   "provider.codeLogin.relayStarting": "Inloggen bij {name} starten op {host}…",
   "provider.codeLogin.pageOpening": "Inlogpagina van {name} openen op {host}…",
   "provider.codeLogin.linkStep": "Log in bij {name}. OpenBot gaat vanzelf verder.",
+  "provider.codeLogin.thisComputerDescription": "Open deze link in een browser op deze computer. OpenBot wacht hier.",
+  "provider.codeLogin.copyLink": "Link kopiëren",
   "provider.codeLogin.chatgptDeviceSetting":
     "Open in ChatGPT op een computer de beveiligingsinstellingen en zet inloggen met apparaatcode voor Codex aan. Bij een werkaccount zet de beheerder van je workspace dit aan.",
   "provider.useApp.title": "Verbind {name} in de OpenBot-app",
@@ -177,6 +190,18 @@ export const messages = {
   "provider.claudeKey.description":
     "Sla een Anthropic-API-sleutel op de host op. Anthropic brengt elk verzoek in rekening op het API-tegoed van de sleutel, niet op je Claude-abonnement. Om hem voor een agent te gebruiken, kies je het API-sleutelaccount in het modelmenu van de agent. Als Claude niet is ingelogd, gebruiken alle agents de sleutel.",
   "provider.claudeKey.label": "Anthropic-API-sleutel",
+  "provider.codexAccountKey.description":
+    "Codex bewaart de sleutel op deze computer, alleen voor dit account. OpenAI rekent elk verzoek af op de sleutel, niet op een ChatGPT-abonnement. Je andere accounts veranderen niet.",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex bewaart de sleutel op de host, alleen voor dit account. OpenAI rekent elk verzoek af op de sleutel, niet op een ChatGPT-abonnement. Je andere accounts veranderen niet.",
+  "provider.claudeAccountKey.description":
+    "Claude bewaart de sleutel op deze computer, alleen voor dit account. Anthropic rekent elk verzoek af op de sleutel, niet op een Claude-abonnement. Je andere accounts veranderen niet.",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude bewaart de sleutel op de host, alleen voor dit account. Anthropic rekent elk verzoek af op de sleutel, niet op een Claude-abonnement. Je andere accounts veranderen niet.",
+  "provider.geminiAccountKey.description":
+    "Gemini bewaart de sleutel op deze computer, alleen voor dit account. Google rekent elk verzoek af op de sleutel, niet op een Google AI-abonnement. Je andere accounts veranderen niet.",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini bewaart de sleutel op de host, alleen voor dit account. Google rekent elk verzoek af op de sleutel, niet op een Google AI-abonnement. Je andere accounts veranderen niet.",
   "provider.cursorKey.title": "Cursor-API-sleutel",
   "provider.cursorKey.description":
     "Elk Cursor-account na het eerste gebruikt een API-sleutel. Maak een sleutel in het Cursor-dashboard, onder Integrations, en plak die hier. De sleutel wordt op deze computer opgeslagen.",
@@ -217,11 +242,14 @@ export const messages = {
   "provider.account.add": "Account toevoegen",
   "provider.account.addLabel": "Nog een {name}-account toevoegen",
   "provider.account.addWithCode": "Account toevoegen met code",
+  "provider.account.addWithKey": "Account toevoegen met API-sleutel",
   "provider.account.count": { one: "{count} account", other: "{count} accounts" },
   "provider.account.numbered": "Account {number}",
+  "provider.account.apiKeyNumbered": "API-sleutel {number}",
   "provider.account.apiKey": "API-sleutel",
   "provider.account.listLabel": "Accounts van {name}",
   "provider.account.usedBy": "Gebruikt door {agents}",
+  "provider.account.sameEmail": "Zelfde e-mail als {name}",
   "provider.account.failed": "Inloggen mislukt",
   "provider.account.moreActions": "Meer acties voor {name}",
   "provider.account.renameLabel": "Naam van {name}",
@@ -247,6 +275,11 @@ export const messages = {
   "provider.account.pool": "Accounts bundelen",
   "provider.account.poolDescription":
     "Agents gebruiken één account tot het een gebruikslimiet nadert, en dan het account waarvan de limiet het eerst reset.",
+  "provider.account.poolStrategy": "Accounts gebruiken",
+  "provider.account.poolFillFirst": "Eerst vullen",
+  "provider.account.poolSpread": "Spreiden",
+  "provider.account.poolSpreadDescription":
+    "Agents verdelen zich over de accounts met het meeste gebruik over. Een agent wisselt alleen van account als een ander account veel meer ruimte heeft.",
   "provider.account.inUse": "In gebruik",
   "provider.account.notInPool": "Niet in pool",
   "provider.account.leaveOutOfPool": "Uit pool halen",
@@ -327,7 +360,7 @@ export const messages = {
   "provider.settings.promptCacheLoadFailed": "Kan de promptcachetijd van deze server niet laden.",
   "provider.settings.cacheExpiryCompaction": "Comprimeren voordat de cache verloopt",
   "provider.settings.cacheExpiryCompactionDescription":
-    "Als een chat met 200K of meer tokens context inactief is met een cache van 1 uur, comprimeert de agent de context voordat de cache verloopt. Dan leest het volgende bericht niet de hele context opnieuw zonder cache.",
+    "Als een chat met 100K of meer tokens context inactief is met een cache van 1 uur, comprimeert de agent de context voordat de cache verloopt. Dan leest het volgende bericht niet de hele context opnieuw zonder cache.",
   "provider.settings.cacheExpiryCompactionLoadFailed":
     "De compressie-instelling van deze server kon niet worden geladen.",
   "provider.settings.claudeSetup": "Claude Code",
@@ -341,7 +374,10 @@ export const messages = {
   "provider.settings.compactWindow": "Chats comprimeren bij",
   "provider.settings.compactWindowDescription":
     "Claude Code vat de oudere beurten van een chat samen wanneer de chat deze grootte bereikt. Lager houdt beurten snel en goedkoop. Hoger bewaart meer details. Een model met een kleiner venster comprimeert bij zijn eigen limiet.",
+  "provider.settings.compactWindowOpenBotDescription":
+    "OpenBot vat de oudere beurten van een chat samen wanneer de chat deze grootte bereikt. Lager houdt beurten snel en goedkoop. Hoger bewaart meer details. Een model met een kleiner venster comprimeert bij zijn eigen limiet.",
   "provider.settings.compactWindowDefault": "Standaard van Claude Code",
+  "provider.settings.compactWindowModelLimit": "Modellimiet",
   "provider.settings.compactWindowTokens": "{size} tokens",
   "provider.settings.compactWindowLoadFailed": "Kan de compressiegrootte van deze server niet laden.",
   "provider.settings.environment": "Omgeving",

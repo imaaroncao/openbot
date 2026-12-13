@@ -19,7 +19,7 @@ export const messages = {
   "update.provider.updating": "Aggiornamento di {name}",
   "update.provider.downloading": "Download di {name}",
   "update.provider.downloaded": "{name} è stato scaricato",
-  "update.provider.downloadFailed": "Download di {name} non riuscito",
+  "update.provider.setupFailed": "Configurazione di {name} non riuscita",
   "update.provider.downloadFailedRetry": "Il download non è riuscito. Riprova.",
   "update.provider.waiting": "Aggiornamento di {name} in attesa",
   "update.provider.failed": "Aggiornamento di {name} non riuscito",
@@ -42,9 +42,10 @@ export const messages = {
 
   "update.idleRestart.relaunchTitle": "OpenBot si riavvia quando gli agenti sono inattivi",
   "update.idleRestart.updateTitle": "OpenBot installa l'aggiornamento quando gli agenti sono inattivi",
-  "update.idleRestart.description": "Le nuove esecuzioni delle routine attendono il riavvio.",
+  "update.idleRestart.description": "Le routine continuano a essere eseguite fino ad allora.",
   "update.idleRestart.waitingFor": "In attesa di {reasons}.",
   "update.idleRestart.cancel": "Annulla riavvio",
+  "update.idleRestart.openSettings": "Impostazioni aggiornamenti",
   "update.idleRestart.restartNow": "Riavvia ora",
   "update.idleRestart.restartNowTitle": "Riavviare OpenBot ora?",
   "update.idleRestart.restartNowDescription":

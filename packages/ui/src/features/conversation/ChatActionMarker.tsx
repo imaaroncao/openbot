@@ -1,4 +1,5 @@
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
+import { GOOGLE_APP_NAMES } from "@openbot/contracts/google-apps-usage";
 import type { QueueDeliveryStatus, WithdrawFeedbackStatus } from "@openbot/contracts/ipc";
 import type { AppFormat, AppTextKey, AppTranslate } from "@openbot/i18n";
 import {
@@ -61,6 +62,7 @@ interface ChatActionMarkerProps {
   instructions?: AgentInstructionsFileCalls | undefined;
   onOpenInstructions?: ((agentId: string) => void) | undefined;
   onSignInProvider?: ((provider: AgentProviderId) => void) | undefined;
+  onKeepWorking?: (() => void) | undefined;
 }
 
 export type ChangeMarkerActions = Pick<ChatActionMarkerProps, "onOpenSkill" | "instructions" | "onOpenInstructions">;
@@ -141,6 +143,7 @@ export function ChatActionMarker(props: ChatActionMarkerProps) {
                       instructions={props.instructions}
                       onOpenInstructions={props.onOpenInstructions}
                       onSignInProvider={props.onSignInProvider}
+                      onKeepWorking={props.onKeepWorking}
                     />
                   )}
                 </Show>
@@ -559,6 +562,17 @@ function SingleChatActionMarker(
                 name={t("provider.action.signIn")}
                 icon={LogIn}
                 onOpen={() => props.onSignInProvider?.(marker().provider)}
+              />
+            )}
+          </Show>
+          <Show when={props.marker.kind === "plan-continuation" && props.marker.stopped && props.onKeepWorking}>
+            {(keepWorking) => (
+              <ActionTarget
+                available
+                actionLabel={t("chat.marker.keepWorking")}
+                name={t("chat.marker.keepWorking")}
+                icon={Play}
+                onOpen={keepWorking()}
               />
             )}
           </Show>
@@ -1058,6 +1072,7 @@ function markerLabel(
     marker.kind === "channel-change" ||
     marker.kind === "vault-change" ||
     marker.kind === "plan-continuation" ||
+    marker.kind === "no-answer" ||
     marker.kind === "instructions-change" ||
     marker.kind === "sign-in-failure"
   )
@@ -1065,6 +1080,10 @@ function markerLabel(
   if (marker.kind === "context-reset") return t("chat.marker.contextReset");
   if (marker.kind === "marketplace-suggestion") return t("chat.marker.marketplaceSuggestion");
   if (marker.kind === "setting-link") return t("chat.marker.settingLink");
+  if (marker.kind === "google-apps-stop")
+    return marker.stop === "limit"
+      ? t("chat.marker.googleAppsLimit", { app: GOOGLE_APP_NAMES[marker.app] })
+      : t("chat.marker.googleAppsCredits", { app: GOOGLE_APP_NAMES[marker.app] });
   if (marker.kind === "skill-suggestion") return t("chat.marker.skillSuggestion");
   if (marker.kind === "mcp-sign-in") return t("chat.marker.mcpSignIn");
   if (marker.kind === "server-install") return t("chat.marker.serverInstall");
@@ -1144,12 +1163,14 @@ function markerAccessibleLabel(
     marker.kind === "context-reset" ||
     marker.kind === "marketplace-suggestion" ||
     marker.kind === "setting-link" ||
+    marker.kind === "google-apps-stop" ||
     marker.kind === "mcp-sign-in" ||
     marker.kind === "server-install" ||
     marker.kind === "model-switch" ||
     marker.kind === "channel-change" ||
     marker.kind === "vault-change" ||
     marker.kind === "plan-continuation" ||
+    marker.kind === "no-answer" ||
     marker.kind === "instructions-change" ||
     marker.kind === "sign-in-failure"
   )

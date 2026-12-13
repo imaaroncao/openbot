@@ -295,7 +295,8 @@ export const messages = {
   "connector.telegram.chatsTitle": "Чаты",
   "connector.telegram.groupDescription": "Люди упоминают бота или отвечают на его сообщения.",
   "connector.telegram.directDescription": "Каждое сообщение в этом чате получает Оркестратор Telegram.",
-  "connector.telegram.helpRemoved": "Бота OpenBot больше нет в этом чате. Отключите чат, затем снова добавьте бота.",
+  "connector.telegram.helpRemoved":
+    "Бота удалили, или группа стала супергруппой. Привяжите её снова через «Привязать чат».",
   "connector.telegram.helpRelayUnavailable":
     "OpenBot не может получать сообщения Telegram на этом компьютере. Войдите в аккаунт, задайте компьютеру имя в настройках сервера и не закрывайте OpenBot.",
   "connector.telegram.helpRelayUnavailableHost":
@@ -411,7 +412,7 @@ export const messages = {
     "Писать могут только вы в чате «Сообщение себе» и люди, которым вы разрешили. Другие люди не получают ответа. Если выключено, OpenBot отвечает незнакомым людям кодом.",
   "connector.whatsapp.workingMessage": "Сообщение «Уже работаю…»",
   "connector.whatsapp.workingMessageDescription":
-    "OpenBot отправляет его, пока агент работает, а затем заменяет ответом. Запрос, который ждёт предыдущий, тоже получает сообщение об ожидании. Выключите, чтобы отправлять только ответ.",
+    "OpenBot отправляет его, пока агент работает, а затем заменяет ответом. Запрос, который ждёт предыдущий, тоже получает сообщение об ожидании. Эти сообщения получает только чат «Сообщение себе», а не другие чаты и группы. Выключите, чтобы отправлять только ответ.",
   "connector.whatsapp.statusReactions": "Реакции статуса",
   "connector.whatsapp.statusReactionsDescription":
     "OpenBot ставит 👀, когда приходит сообщение, и ✅, когда ответ готов. Выключите, чтобы не отправлять реакции.",
@@ -490,6 +491,8 @@ export const messages = {
   "connector.whatsapp.senderAccess": "Доступ: {name}",
   "connector.whatsapp.senderReplies": "Может давать задачи",
   "connector.whatsapp.senderReadOnly": "Только чтение",
+  "connector.whatsapp.senderMentions": "Только упоминания",
+  "connector.whatsapp.senderEveryMessage": "Каждое сообщение",
   "connector.whatsapp.addContact": "Добавить контакт",
   "connector.whatsapp.addGroup": "Добавить группу",
   "connector.whatsapp.contactTitle": "Добавить контакт",

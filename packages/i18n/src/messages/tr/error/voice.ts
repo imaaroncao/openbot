@@ -3,6 +3,11 @@ import type { messages as source } from "../../en/error/voice";
 
 export const messages = {
   "error.voice.downloadFailed": "Ses modeli indirilemedi. Tekrar deneyin.",
+  "error.voice.downloadUnreachable":
+    "OpenBot, ses modelini indirmek için huggingface.co adresine bağlanamadı. İnternet bağlantısını ve proxy ayarlarını kontrol edin, sonra tekrar deneyin.",
+  "error.voice.downloadDiskSpace": "Ses modeli için yeterli boş disk alanı yok. Yer açın, sonra tekrar deneyin.",
+  "error.voice.downloadDamaged": "İndirilen ses modeli bozuk. Tekrar deneyin.",
+  "error.voice.downloadUnavailable": "huggingface.co şu anda ses modelini gönderemiyor. Daha sonra tekrar deneyin.",
   "error.voice.downloadStopped": "Ses modeli indirmesi durduruldu.",
   "error.voice.removeBusy": "Ses dökümü bitene kadar bekleyin, sonra modeli kaldırın.",
   "error.voice.removeFailed": "Ses modeli kaldırılamadı. Tekrar deneyin.",
@@ -33,8 +38,11 @@ export const messages = {
   "error.voice.live.timedOut": "Codex canlı ses zamanında başlamadı. Tekrar dene.",
   "error.voice.live.failed": "Canlı ses durdu: {reason}",
   "error.voice.live.disconnected": "Canlı ses bağlantısı kesildi.",
+  "error.voice.live.connectionLost": "Canlı ses bağlantısı koptu. Yeniden başlatmak için mikrofonun sesini açın.",
+  "error.voice.live.startFailed":
+    "Canlı ses başlatılamadı. Daha sonra yeniden deneyin veya sesle konuşmak için Ayarlar'dan canlı sesi kapatın. Neden: {reason}",
   "error.voice.live.hostFailed":
-    "Sunucudaki Codex canlı sesi başlatamadı. Sahibinden o bilgisayardaki Codex'i güncellemesini ve ChatGPT ile oturum açmasını isteyin, sonra yeniden deneyin.",
+    "Sunucu canlı sesi başlatamadı. Sunucu eski bir OpenBot sürümü kullanıyorsa, sahibinden o bilgisayardaki OpenBot'u güncellemesini isteyin, sonra yeniden deneyin. Ya da sesle konuşmak için Ayarlar'dan canlı sesi kapatın.",
   "error.voice.live.signIn": "Canlı sesi kullanmak için ChatGPT hesabınızla Codex'e giriş yapın.",
   "error.voice.live.chooseAccount":
     "Bu ChatGPT hesabı canlı sesi kullanamaz. Ayarlar → Ses bölümünde planı sesi içeren bir hesap seçin.",
@@ -42,4 +50,16 @@ export const messages = {
   "error.voice.live.refused":
     "OpenAI canlı sesi başlatmayı reddetti. Daha sonra yeniden deneyin veya sesle konuşmak için Ayarlar'dan canlı sesi kapatın.",
   "error.voice.live.off": "Codex canlı ses kapalı. Ayarlar → Ses bölümünden açın.",
+  "error.voice.geminiLive.off": "Gemini canlı ses kapalı. Ayarlar → Ses bölümünden açın.",
+  "error.voice.geminiLive.serverKeyRequired":
+    "Bu sunucuda Gemini API anahtarı yok. Sahibi veya bir yönetici, Sunucu ayarları → Ajan varsayılanları bölümünden ekler.",
+  "error.voice.geminiLive.serverKeyRejected":
+    "Google bu sunucunun Gemini API anahtarını kabul etmedi. Sahibi veya bir yönetici, Sunucu ayarları → Ajan varsayılanları bölümünden değiştirir.",
+  "error.voice.geminiLive.unavailable": "Bu Gemini API anahtarı Gemini 4 Live'ı kullanamıyor.",
+  "error.voice.geminiLive.failed": "Gemini canlı ses başlatılamadı: {reason}",
+  "error.voice.geminiLive.badAnswer": "Google, OpenBot'un okuyamadığı bir yanıt gönderdi. Tekrar deneyin.",
+  "error.voice.geminiLive.connectionLost":
+    "Gemini canlı ses bağlantısı koptu. Yeniden başlatmak için mikrofonun sesini açın.",
+  "error.voice.server.modelUnsupported":
+    "{host}, {model} ile yazıya dökemiyor. Ayarlar → Ses bölümünde ses sunucusu için başka bir dikte modeli seçin.",
 } as const satisfies PartialTranslation<typeof source>;

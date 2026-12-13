@@ -1,6 +1,6 @@
 import { type CreditsMenu, createCreditsSummary } from "@openbot/ui/features/credits/credits-store";
 import type { SettingsPageBack, SettingsPagePlacement } from "@openbot/ui/features/settings/SettingsDialogShell";
-import { createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { appPort } from "../../app-port";
 import { createSimpleContext } from "../../simple-context";
 import { useAuth } from "../account/account-context";
@@ -17,6 +17,8 @@ export type WindowPage =
   | "usage"
   | "library"
   | "crm"
+  | "email"
+  | "dashboard"
   | "marketplace"
   | "settings"
   | "server-settings"
@@ -49,6 +51,14 @@ const context = createSimpleContext({
     const credits = createCreditsSummary(
       () => appPort().credits,
       () => signedInAccount()?.id ?? null,
+    );
+    const [creditsChanges, setCreditsChanges] = createSignal(0);
+    onCleanup(
+      appPort().agent.onScopedEvent(({ event }) => {
+        if (event.type !== "openbot-credits-changed") return;
+        credits.refresh();
+        setCreditsChanges((count) => count + 1);
+      }),
     );
     const [settingsMounts, setSettingsMounts] = createSignal<SettingsPagePlacement | undefined>();
     const [serverSettingsQuery, setServerSettingsQuery] = createSignal("");
@@ -138,6 +148,7 @@ const context = createSimpleContext({
 
     const [personalBack, setPersonalBack] = createSignal<SettingsPageBack | null>(null);
     const [serverBack, setServerBack] = createSignal<SettingsPageBack | null>(null);
+    const [marketplaceBack, setMarketplaceBack] = createSignal<SettingsPageBack | null>(null);
     const placementFor = (kind: SettingsKind) =>
       createMemo<SettingsPagePlacement | undefined>(() => {
         const mounts = settingsMounts();
@@ -152,6 +163,7 @@ const context = createSimpleContext({
 
     function pageBack(): SettingsPageBack | null {
       if (page() === "settings") return personalBack();
+      if (page() === "marketplace") return marketplaceBack();
       return page() === "server-settings" ? serverBack() : null;
     }
 
@@ -174,12 +186,14 @@ const context = createSimpleContext({
       openFirstServerSectionRequest,
       openFirstServerSection: () => setOpenFirstServerSectionRequest((request) => request + 1),
       pageBack,
+      setMarketplaceBack: (back: SettingsPageBack | null) => setMarketplaceBack(back),
       pricing,
       setPricingMount: (element: HTMLElement | undefined) => setPricingMount(element),
       leavePricing,
       creditsServerId: () => creditsOpen()?.serverId ?? null,
       creditsAvailable: credits.available,
       adoptCredits: credits.adopt,
+      creditsChanges,
       creditsMenu: (): CreditsMenu => ({
         state: credits.state(),
         localServerId: hostStatus().serverId,
@@ -225,6 +239,16 @@ const context = createSimpleContext({
         leavePricing();
         const serverId = activeServerId();
         if (serverId) usage.openCrm(serverId, source, connectors);
+      },
+      openEmail(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openEmail(serverId, source);
+      },
+      openDashboard(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openDashboard(serverId, source);
       },
       openSettings(source: HTMLElement | null) {
         leavePricing();

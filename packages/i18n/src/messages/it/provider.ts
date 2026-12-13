@@ -45,6 +45,14 @@ export const messages = {
   "provider.action.copyDiagnostics": "Copia diagnostica",
   "provider.action.cancelRestart": "Annulla riavvio",
   "provider.restartPending": "Si riavvia quando le attività in corso sono finite",
+  "provider.endpointWait.title": "Modifiche agli endpoint in attesa",
+  "provider.endpointWait.agents":
+    "{name} legge le modifiche ai tuoi endpoint quando il lavoro in background di {agents} si ferma, fino a 30 minuti dopo che quel lavoro diventa inattivo.",
+  "provider.endpointWait.background":
+    "{name} legge le modifiche ai tuoi endpoint quando il lavoro in background dei suoi agenti si ferma, fino a 30 minuti dopo che quel lavoro diventa inattivo.",
+  "provider.endpointWait.restart": "Il riavvio le legge subito e ferma quel lavoro.",
+  "provider.picker.customPendingBackground":
+    "I modelli dei tuoi endpoint non sono ancora caricati. Il provider li legge quando il lavoro in background dei suoi agenti si ferma. Impostazioni server > Provider mostra quali agenti.",
   "provider.action.install": "Installa",
   "provider.action.signIn": "Accedi",
   "provider.action.apiKey": "Chiave API",
@@ -64,6 +72,7 @@ export const messages = {
   "provider.aria.install": "Installa {name}",
   "provider.aria.signIn": "Accedi a {name}",
   "provider.aria.codeFallback": "Accedi a {name} con un codice",
+  "provider.aria.addressFallback": "Incolla l’indirizzo di accesso per {name}",
   "provider.aria.moreActions": "Altre azioni per {name}",
 
   "provider.aria.use": "Usa {name} in OpenBot",
@@ -92,10 +101,15 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "In attesa. Questo accesso si interrompe tra {time}.",
   "provider.codeLogin.linkTitle": "Accedi a {name} su un altro dispositivo",
   "provider.codeLogin.pageTitle": "Accedi a {name}",
+  "provider.codeLogin.addressDescription":
+    "Completa l’accesso nel browser. Questa finestra si chiude quando l’accesso è completato.",
   "provider.codeLogin.pageDescription": "Questa pagina è aperta nel browser su {host}. Accedi da qui.",
   "provider.codeLogin.relayStarting": "Avvio dell'accesso a {name} su {host}…",
   "provider.codeLogin.pageOpening": "Apertura della pagina di accesso di {name} su {host}…",
   "provider.codeLogin.linkStep": "Accedi a {name}. OpenBot continua da solo.",
+  "provider.codeLogin.thisComputerDescription":
+    "Apri questo link in un browser su questo computer. OpenBot attende qui.",
+  "provider.codeLogin.copyLink": "Copia link",
   "provider.codeLogin.chatgptDeviceSetting":
     "In ChatGPT su un computer, apri le impostazioni di sicurezza e attiva l’accesso con codice dispositivo per Codex. Per un account di lavoro, lo attiva l’amministratore del workspace.",
   "provider.useApp.title": "Connetti {name} nell'app OpenBot",
@@ -184,6 +198,18 @@ export const messages = {
   "provider.claudeKey.description":
     "Salva una chiave API di Anthropic sull'host. Anthropic addebita ogni richiesta al credito API della chiave, non al tuo piano Claude. Per usarla per un agente, seleziona l'account «Chiave API» nel menu dei modelli dell'agente. Se Claude non ha un accesso, tutti gli agenti usano la chiave.",
   "provider.claudeKey.label": "Chiave API di Anthropic",
+  "provider.codexAccountKey.description":
+    "Codex salva la chiave su questo computer solo per questo account. OpenAI addebita ogni richiesta alla chiave, non a un piano ChatGPT. Gli altri account non cambiano.",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex salva la chiave sull'host solo per questo account. OpenAI addebita ogni richiesta alla chiave, non a un piano ChatGPT. Gli altri account non cambiano.",
+  "provider.claudeAccountKey.description":
+    "Claude salva la chiave su questo computer solo per questo account. Anthropic addebita ogni richiesta alla chiave, non a un piano Claude. Gli altri account non cambiano.",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude salva la chiave sull'host solo per questo account. Anthropic addebita ogni richiesta alla chiave, non a un piano Claude. Gli altri account non cambiano.",
+  "provider.geminiAccountKey.description":
+    "Gemini salva la chiave su questo computer solo per questo account. Google addebita ogni richiesta alla chiave, non a un piano Google AI. Gli altri account non cambiano.",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini salva la chiave sull'host solo per questo account. Google addebita ogni richiesta alla chiave, non a un piano Google AI. Gli altri account non cambiano.",
   "provider.cursorKey.title": "Chiave API di Cursor",
   "provider.cursorKey.description":
     "Ogni account Cursor dopo il primo usa una chiave API. Crea una chiave nella dashboard di Cursor, in Integrations, e incollala qui. La chiave viene salvata su questo computer.",
@@ -225,11 +251,14 @@ export const messages = {
   "provider.account.add": "Aggiungi account",
   "provider.account.addLabel": "Aggiungi un altro account {name}",
   "provider.account.addWithCode": "Aggiungi account con codice",
+  "provider.account.addWithKey": "Aggiungi account con chiave API",
   "provider.account.count": { one: "{count} account", other: "{count} account" },
   "provider.account.numbered": "Account {number}",
+  "provider.account.apiKeyNumbered": "Chiave API {number}",
   "provider.account.apiKey": "Chiave API",
   "provider.account.listLabel": "Account {name}",
   "provider.account.usedBy": "Usato da {agents}",
+  "provider.account.sameEmail": "Stessa email di {name}",
   "provider.account.failed": "Accesso non riuscito",
   "provider.account.moreActions": "Altre azioni per {name}",
   "provider.account.renameLabel": "Nome di {name}",
@@ -255,6 +284,11 @@ export const messages = {
   "provider.account.pool": "Raggruppa account",
   "provider.account.poolDescription":
     "Gli agenti usano un account finché non si avvicina a un limite di utilizzo, poi l'account il cui limite si azzera per primo.",
+  "provider.account.poolStrategy": "Usa gli account",
+  "provider.account.poolFillFirst": "Riempi prima",
+  "provider.account.poolSpread": "Distribuisci",
+  "provider.account.poolSpreadDescription":
+    "Gli agenti si distribuiscono sugli account con più utilizzo rimasto. Un agente cambia account solo quando un altro account ha molto più margine.",
   "provider.account.inUse": "In uso",
   "provider.account.notInPool": "Fuori dal pool",
   "provider.account.leaveOutOfPool": "Escludi dal pool",
@@ -289,7 +323,7 @@ export const messages = {
   "provider.settings.promptCacheLoadFailed": "Impossibile caricare la durata della cache dei prompt di questo server.",
   "provider.settings.cacheExpiryCompaction": "Compatta prima della scadenza della cache",
   "provider.settings.cacheExpiryCompactionDescription":
-    "Quando una chat con 200K o più token di contesto è inattiva con una cache di 1 ora, l’agente compatta il contesto prima della scadenza della cache. Così il messaggio successivo non rilegge tutto il contesto senza cache.",
+    "Quando una chat con 100K o più token di contesto è inattiva con una cache di 1 ora, l’agente compatta il contesto prima della scadenza della cache. Così il messaggio successivo non rilegge tutto il contesto senza cache.",
   "provider.settings.cacheExpiryCompactionLoadFailed":
     "Impossibile caricare l’impostazione di compattazione di questo server.",
   "provider.settings.claudeSetup": "Claude Code",
@@ -303,7 +337,10 @@ export const messages = {
   "provider.settings.compactWindow": "Compatta le chat a",
   "provider.settings.compactWindowDescription":
     "Claude Code riassume i turni più vecchi di una chat quando la chat raggiunge questa dimensione. Più basso mantiene i turni rapidi ed economici. Più alto conserva più dettagli. Un modello con una finestra più piccola compatta al proprio limite.",
+  "provider.settings.compactWindowOpenBotDescription":
+    "OpenBot riassume i turni più vecchi di una chat quando la chat raggiunge questa dimensione. Più basso mantiene i turni rapidi ed economici. Più alto conserva più dettagli. Un modello con una finestra più piccola compatta al proprio limite.",
   "provider.settings.compactWindowDefault": "Predefinito di Claude Code",
+  "provider.settings.compactWindowModelLimit": "Limite del modello",
   "provider.settings.compactWindowTokens": "{size} token",
   "provider.settings.compactWindowLoadFailed": "Impossibile caricare la dimensione di compattazione di questo server.",
   "provider.settings.environment": "Ambiente",

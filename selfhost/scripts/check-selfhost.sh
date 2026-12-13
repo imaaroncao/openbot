@@ -27,7 +27,7 @@ hook src/main/application-services.ts 'vendorTelemetryEnabled &&' "desktop host 
 hook src/main/account-service-access.ts '"http://127.0.0.1:3100", // self-hosted fork' "no api.openbot.run fallback"
 hook src/renderer/src/analytics.ts 'if (!vendorTelemetryEnabled) return false;' "desktop renderer analytics switch"
 hook src/renderer/src/error-reports.ts 'if (!vendorTelemetryEnabled) return;' "desktop error reports switch"
-hook packages/telemetry/src/transport.ts 'if (!vendorTelemetryEnabled) return true;' "OpenPanel transport switch"
+hook packages/telemetry/src/transport.ts 'if (!vendorTelemetryEnabled) return { accepted: true };' "OpenPanel transport switch"
 hook apps/mobile/src/features/analytics/mobile-analytics.ts '!vendorTelemetryEnabled ||' "mobile analytics switch"
 hook apps/mobile/src/features/analytics/failure-reports.ts '!vendorTelemetryEnabled ||' "mobile error reports switch"
 hook apps/mobile/src/features/auth/api/mobile-auth.ts 'selfHostAccountApiUrl() ?? DISABLED_ACCOUNT_API_URL' "mobile email sign-in server"
@@ -42,7 +42,7 @@ hook src/renderer/src/features/onboarding/onboarding-provider-rows.ts 'isSelfHos
 hook src/renderer/src/features/onboarding/FirstRunChoice.tsx 'isSelfHostRemovedProvider(FREE_PROVIDER)' "no free-models row"
 hook apps/mobile/src/features/servers/model/provider-admin.ts 'isSelfHostRemovedProvider(provider)' "phone hides removed providers"
 hook src/main/provider-runtime-releases.ts 'imaaroncao/openbot/main/provider-runtime-blocklist.json' "provider blocklist from the fork"
-hook src/renderer/src/features/onboarding/FirstRunChoice.tsx '<Show when={vendorTelemetryEnabled}>' "no analytics opt-in (desktop setup)"
+hook src/renderer/src/features/onboarding/FirstRunChoice.tsx 'vendorTelemetryEnabled && props.analyticsAsked' "no analytics opt-in (desktop setup)"
 hook src/renderer/src/features/web-client/WebApp.tsx 'vendorTelemetryEnabled && !analyticsAgreed()' "no analytics opt-in (web sign-in)"
 hook src/renderer/src/features/settings/SettingsGeneralTab.tsx '<Show when={vendorTelemetryEnabled}>' "no analytics switch (desktop settings)"
 hook src/renderer/src/features/web-client/WebAccountSettings.tsx '<Show when={vendorTelemetryEnabled}>' "no analytics switch (web settings)"
@@ -61,18 +61,20 @@ hook "apps/auth-api/src/routes/oauth/mcp-client[.]json.ts" 'client_id: `${origin
 hook packages/telemetry/src/self-host.ts 'export const vendorPromotionsEnabled: boolean = false;' "promotion switch off"
 hook src/renderer/src/features/conversation/social-follow-prompt.tsx 'if (!vendorPromotionsEnabled) return;' "no 'Tell a friend' toast"
 hook src/renderer/src/features/conversation/github-star-prompt.tsx 'if (!vendorPromotionsEnabled) return;' "no GitHub star toast"
-hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx 'vendorPromotionsEnabled &&' "no mobile-app/community sidebar cards"
-hook src/renderer/src/features/web-client/WebWorkspace.tsx 'vendorPromotionsEnabled && !alertCards.shown() && !communityCard.dismissed()' "no community card (web)"
+hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx 'vendorPromotionsEnabled && !mobileAppDismissed()' "no mobile-app sidebar card"
+hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx 'vendorPromotionsEnabled && chromeExtensionCardShown()' "no Chrome extension sidebar card"
+hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx '                vendorPromotionsEnabled &&' "no community sidebar card"
+hook src/renderer/src/features/web-client/WebWorkspace.tsx 'vendorPromotionsEnabled && !alertCards.shown() && !wrapped.promoShown()' "no community card (web)"
 hook src/renderer/src/features/web-client/WebPhoneAppScreen.tsx 'if (!vendorPromotionsEnabled) return false;' "no vendor phone-app screen (web)"
 hook src/main/application-services.ts 'registerMacBridgeDriver(() => cuaDriver.mcpServerConfig());' "Mac bridge gets the Computer Use driver"
 hook src/main/main-window.ts 'setMacBridge(item.checked)' "Mac bridge menu switch"
-hook src/main/application-services.ts 'startWorkflowMcp({ workflows: () => workflowRuntime, agents: service })' "workflow MCP server gets the workflows and the agents"
-hook apps/auth-api/src/server/smtp-email-delivery.ts 'Cloudflare Email Service SMTP' "SMTP username may be api_token (Cloudflare)"
+hook src/main/application-services.ts 'timezone: () => serverTimezone.get().timezone,' "workflow MCP server gets the workflows and the agents"
 
 # A second `onBeforeRequest` on a session replaces the guard's listener.
-# start-recovery-window.ts cancels every request but data: URLs on its own session, which is stricter than the guard.
+# locked-data-page.ts (the start recovery window and other locked pages) cancels every request but data: URLs
+# on its own session, which is stricter than the guard.
 others="$(grep -rn 'webRequest.onBeforeRequest' src/main src/backend --include='*.ts' | grep -v '\.test\.' | grep -v 'src/main/self-host/' |
-  grep -v 'src/main/start-recovery-window.ts:.*recoverySession.webRequest.onBeforeRequest')"
+  grep -v 'src/main/locked-data-page.ts:.*pageSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith("data:") }))')"
 if [[ -n "$others" ]]; then
   echo "✗ upstream registers its own webRequest.onBeforeRequest; it replaces the vendor guard on that session:"
   echo "$others"; status=1

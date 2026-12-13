@@ -4,6 +4,7 @@ apps/mobile/src/features/analytics/mobile-analytics.ts: openpanel
 apps/mobile/src/features/app-update/model/app-update.ts: https://openbot.run/changelog?platform=mobile
 apps/mobile/src/features/app-update/model/app-update.ts: https://openbot.run/download/android
 apps/mobile/src/features/links/model/incoming-links.ts: https://openbot.run
+apps/mobile/src/features/marketplace/model/plugin-catalog.generated.ts: openpanel
 apps/mobile/src/features/quick-actions/model/share-app.ts: https://openbot.run/download
 apps/mobile/src/features/servers/screens/add-server-screen.tsx: https://openbot.run/join?…
 apps/mobile/src/features/settings/screens/about-settings-screen.tsx: https://openbot.run
@@ -11,6 +12,7 @@ apps/mobile/src/features/settings/screens/about-settings-screen.tsx: https://ope
 apps/mobile/src/features/settings/screens/support-settings-screen.tsx: https://discord.openbot.run
 apps/mobile/src/self-host/network-guard.ts: openpanel
 packages/contracts/src/agent-template-links.ts: https://openbot.run
+packages/contracts/src/credits.ts: https://openbot.run/credits
 packages/contracts/src/feedback.ts: nightly-labs/openbot
 packages/contracts/src/feedback.ts: nightly-labs/openbot/issues/new
 packages/contracts/src/hosted-servers.ts: nightly-labs/openbot/main/scripts/install-server.sh
@@ -19,6 +21,7 @@ packages/contracts/src/invite-links.ts: https://openbot.run
 packages/contracts/src/ipc-agent-import.ts: nightly-labs/openbot/resources/agent-import/hermes-agent
 packages/contracts/src/marketplace-links.ts: https://openbot.run
 packages/contracts/src/plugin-links.ts: https://openbot.run
+packages/contracts/src/team-protocol/near-wallet-v1.ts: https://nearintents.openbot.run
 packages/team-client/src/remote-directory.ts: https://api.openbot.run
 packages/team-client/src/remote-directory.ts: https://openbot.run
 packages/telemetry/src/transport.ts: https://analytics.openbot.run/api/track
@@ -97,6 +100,7 @@ src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbo
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/browserless
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/buffer
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/buildkite
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/bulkpublish
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/calendly
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/canva
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/cartesia
@@ -113,6 +117,7 @@ src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbo
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/coda
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/coinbase
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/coingecko
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/coinmarketcap
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/composio
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/context7
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/convex
@@ -152,8 +157,14 @@ src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbo
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/futu
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/gitbook
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/gitlab
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/gmail
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/godaddy
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/gojiberry
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/google-calendar
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/google-docs
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/google-drive
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/google-sheets
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/google-slides
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/grafana
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/granola
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/greenhouse
@@ -161,6 +172,7 @@ src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbo
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/harmonic
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/helium10
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/helpscout
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/hevy
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/hex
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/heyreach
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/higgsfield
@@ -219,8 +231,10 @@ src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbo
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/omneky
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/omnisend
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/openart
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/openpanel
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/opusclip
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/otter
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/outer
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/pandadoc
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/paper
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/parallel
@@ -313,6 +327,7 @@ src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbo
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/you
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/zapier
 src/renderer/src/features/settings/marketplace-plugin-catalog.ts: https://openbot.run/plugins/zoominfo
+src/renderer/src/features/settings/marketplace-plugin-catalog.ts: openpanel
 src/renderer/src/features/updates/WhatsNewOverlay.tsx: https://openbot.run/changelog
 src/renderer/src/features/web-client/web-provider-admin.ts: https://discord.openbot.run
 src/renderer/src/features/web-client/web-provider-admin.ts: https://openbot.run/changelog

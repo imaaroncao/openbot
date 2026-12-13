@@ -61,6 +61,8 @@ const TOKEN_WAIT_MS = 10_000;
 export interface WorkflowMcpSources {
   workflows: () => WorkflowTools & Pick<WorkflowsHandle, "decide">;
   agents: AgentService;
+  /** The server's chosen time zone: a new schedule runs in it, as from an agent's chat. */
+  timezone: () => string | null;
 }
 
 /** The upstream workflow tools without the delete, which loses the run history: it stays on the page. */
@@ -238,7 +240,7 @@ async function agentTool(name: string, args: unknown, service: AgentService): Pr
   if (name === "create_agent") {
     const request = CREATE_AGENT_SCHEMA.parse(args);
     // An unknown model, or an effort that the model does not have, is refused before the agent exists.
-    const model = requestedToolModel(request, service.listModels());
+    const model = requestedToolModel(request, service.listModels(), service.getStatus().providers ?? []);
     if (!model && request.reasoningEffort)
       return text("Name a provider or a model from list_models with reasoningEffort.", true);
     const input: Omit<CreateAgentInput, "initialMessage"> = {
@@ -271,7 +273,12 @@ async function agentTool(name: string, args: unknown, service: AgentService): Pr
   // JSON arguments leave a value out rather than pass undefined, so each key here is a change.
   const change = {
     ...profile,
-    ...requestedRuntime(target, { provider, model, reasoningEffort }, service.listModels()),
+    ...requestedRuntime(
+      target,
+      { provider, model, reasoningEffort },
+      service.listModels(),
+      service.getStatus().providers ?? [],
+    ),
   };
   if (Object.keys(change).length === 0) return text("Pass at least one value to change.", true);
   return text(JSON.stringify(agentRow(await runCauseEffect(service.updateAgent({ ...change, agentId })))));
@@ -291,6 +298,7 @@ async function callTool(name: string, args: unknown, sources: WorkflowMcpSources
         // A run takes this as its request id.
         `workflow-mcp-${randomUUID()}`,
         new Set(sources.agents.listAgents().map((agent) => agent.id)),
+        sources.timezone() ?? undefined,
         () => Effect.succeed(false),
       ),
     );

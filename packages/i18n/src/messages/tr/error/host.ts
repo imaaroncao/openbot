@@ -25,6 +25,7 @@ export const messages = {
   "error.host.timezoneInvalid": "Bu saat dilimi bilinmiyor.",
   "error.host.signalHomeUnknown": "Bu Signal sunucusu kullanılamıyor.",
   "error.host.turnLimitInvalid": "Bu iş parçacığı sınırı geçerli değil.",
+  "error.host.agentLimitInvalid": "Bu ajan sınırı geçerli değil.",
   "error.host.maintenanceInterrupted":
     "Ana makine bakımı kesintiye uğradı. Tekrar denemeden önce uygulamayı doğrulayın ve ana makine durumunu sıfırlayın.",
   "error.host.updateFailed":
@@ -33,5 +34,6 @@ export const messages = {
   "error.host.tenantShutdownTimeout": "Kiracı kapatması zaman aşımına uğradı. Hiçbir uygulama değişimi başlatılmadı.",
   "error.host.tenantHealthMissing":
     "Yeniden başlatmanın ardından kiracı sağlık raporları eksik veya sağlıksız. Başka bir güncellemeden önce kiracı oturumlarını inceleyin.",
+  "error.host.sharedInstructionsInvalid": "Bu metin geçersiz veya çok uzun.",
   "error.host.personalityInvalid": "Bu yanıt stili bilinmiyor.",
 } as const satisfies PartialTranslation<typeof source>;

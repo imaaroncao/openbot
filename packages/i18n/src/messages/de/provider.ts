@@ -51,6 +51,14 @@ export const messages = {
   "provider.action.copyDiagnostics": "Diagnosedaten kopieren",
   "provider.action.cancelRestart": "Neustart abbrechen",
   "provider.restartPending": "Startet neu, sobald die aktuellen Aufgaben beendet sind",
+  "provider.endpointWait.title": "Endpunkt-Änderungen warten",
+  "provider.endpointWait.agents":
+    "{name} liest deine Endpunkt-Änderungen, wenn die Hintergrundarbeit von {agents} endet, bis zu 30 Minuten nachdem diese Arbeit ruhig wird.",
+  "provider.endpointWait.background":
+    "{name} liest deine Endpunkt-Änderungen, wenn die Hintergrundarbeit seiner Agenten endet, bis zu 30 Minuten nachdem diese Arbeit ruhig wird.",
+  "provider.endpointWait.restart": "Ein Neustart liest sie sofort und beendet diese Arbeit.",
+  "provider.picker.customPendingBackground":
+    "Die Modelle deiner Endpunkte sind noch nicht geladen. Der Anbieter liest sie, wenn die Hintergrundarbeit seiner Agenten endet. Servereinstellungen > Anbieter zeigt, welche Agenten.",
   "provider.action.install": "Installieren",
   "provider.action.signIn": "Anmelden",
   "provider.action.apiKey": "API-Schlüssel",
@@ -70,6 +78,7 @@ export const messages = {
   "provider.aria.install": "{name} installieren",
   "provider.aria.signIn": "Bei {name} anmelden",
   "provider.aria.codeFallback": "Mit Code bei {name} anmelden",
+  "provider.aria.addressFallback": "Anmeldeadresse für {name} einfügen",
   "provider.aria.moreActions": "Weitere Aktionen für {name}",
   "provider.aria.use": "{name} in OpenBot verwenden",
   "provider.use.inUseOne": "{agent} verwendet {name}. Ändere das Modell dieses Agenten und deaktiviere dann {name}.",
@@ -97,10 +106,15 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "Warten auf dich. Diese Anmeldung endet in {time}.",
   "provider.codeLogin.linkTitle": "Auf einem anderen Gerät bei {name} anmelden",
   "provider.codeLogin.pageTitle": "Bei {name} anmelden",
+  "provider.codeLogin.addressDescription":
+    "Schließe die Anmeldung im Browser ab. Dieses Fenster schließt sich, wenn die Anmeldung fertig ist.",
   "provider.codeLogin.pageDescription": "Diese Seite ist im Browser auf {host} geöffnet. Melde dich hier an.",
   "provider.codeLogin.relayStarting": "Die Anmeldung bei {name} wird auf {host} gestartet…",
   "provider.codeLogin.pageOpening": "Die Anmeldeseite von {name} wird auf {host} geöffnet…",
   "provider.codeLogin.linkStep": "Melde dich bei {name} an. OpenBot fährt automatisch fort.",
+  "provider.codeLogin.thisComputerDescription":
+    "Öffne diesen Link in einem Browser auf diesem Computer. OpenBot wartet hier.",
+  "provider.codeLogin.copyLink": "Link kopieren",
   "provider.codeLogin.chatgptDeviceSetting":
     "Öffne ChatGPT auf einem Computer, gehe zu den Sicherheitseinstellungen und aktiviere die Anmeldung per Gerätecode für Codex. Bei einem Arbeitskonto aktiviert sie der Admin deines Workspace.",
   "provider.useApp.title": "{name} in der OpenBot-App verbinden",
@@ -189,6 +203,18 @@ export const messages = {
   "provider.claudeKey.description":
     "Speichere einen Anthropic-API-Schlüssel auf dem Host. Anthropic berechnet jede Anfrage über das API-Guthaben des Schlüssels, nicht über dein Claude-Abo. Um ihn für einen Agenten zu verwenden, wähle das Konto „API-Schlüssel“ im Modellmenü des Agenten. Wenn Claude nicht angemeldet ist, verwenden alle Agenten den Schlüssel.",
   "provider.claudeKey.label": "Anthropic-API-Schlüssel",
+  "provider.codexAccountKey.description":
+    "Codex speichert den Schlüssel auf diesem Computer nur für dieses Konto. OpenAI berechnet jede Anfrage über den Schlüssel, nicht über einen ChatGPT-Plan. Deine anderen Konten ändern sich nicht.",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex speichert den Schlüssel auf dem Host nur für dieses Konto. OpenAI berechnet jede Anfrage über den Schlüssel, nicht über einen ChatGPT-Plan. Deine anderen Konten ändern sich nicht.",
+  "provider.claudeAccountKey.description":
+    "Claude speichert den Schlüssel auf diesem Computer nur für dieses Konto. Anthropic berechnet jede Anfrage über den Schlüssel, nicht über einen Claude-Plan. Deine anderen Konten ändern sich nicht.",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude speichert den Schlüssel auf dem Host nur für dieses Konto. Anthropic berechnet jede Anfrage über den Schlüssel, nicht über einen Claude-Plan. Deine anderen Konten ändern sich nicht.",
+  "provider.geminiAccountKey.description":
+    "Gemini speichert den Schlüssel auf diesem Computer nur für dieses Konto. Google berechnet jede Anfrage über den Schlüssel, nicht über einen Google-AI-Plan. Deine anderen Konten ändern sich nicht.",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini speichert den Schlüssel auf dem Host nur für dieses Konto. Google berechnet jede Anfrage über den Schlüssel, nicht über einen Google-AI-Plan. Deine anderen Konten ändern sich nicht.",
   "provider.cursorKey.title": "Cursor-API-Schlüssel",
   "provider.cursorKey.description":
     "Jedes Cursor-Konto nach dem ersten verwendet einen API-Schlüssel. Erstelle einen Schlüssel im Cursor-Dashboard unter Integrations und füge ihn hier ein. Der Schlüssel wird auf diesem Computer gespeichert.",
@@ -230,11 +256,14 @@ export const messages = {
   "provider.account.add": "Konto hinzufügen",
   "provider.account.addLabel": "Weiteres {name}-Konto hinzufügen",
   "provider.account.addWithCode": "Konto mit Code hinzufügen",
+  "provider.account.addWithKey": "Konto mit API-Schlüssel hinzufügen",
   "provider.account.count": { one: "{count} Konto", other: "{count} Konten" },
   "provider.account.numbered": "Konto {number}",
+  "provider.account.apiKeyNumbered": "API-Schlüssel {number}",
   "provider.account.apiKey": "API-Schlüssel",
   "provider.account.listLabel": "{name}-Konten",
   "provider.account.usedBy": "Verwendet von {agents}",
+  "provider.account.sameEmail": "Gleiche E-Mail wie {name}",
   "provider.account.failed": "Anmeldung fehlgeschlagen",
   "provider.account.moreActions": "Weitere Aktionen für {name}",
   "provider.account.renameLabel": "Name von {name}",
@@ -261,6 +290,11 @@ export const messages = {
   "provider.account.pool": "Konten bündeln",
   "provider.account.poolDescription":
     "Agenten nutzen ein Konto, bis es fast ein Nutzungslimit erreicht, dann das Konto, dessen Limit zuerst zurückgesetzt wird.",
+  "provider.account.poolStrategy": "Konten nutzen",
+  "provider.account.poolFillFirst": "Erst auffüllen",
+  "provider.account.poolSpread": "Verteilen",
+  "provider.account.poolSpreadDescription":
+    "Agenten verteilen sich auf die Konten mit der meisten verbleibenden Nutzung. Ein Agent wechselt das Konto nur, wenn ein anderes Konto deutlich mehr Spielraum hat.",
   "provider.account.inUse": "Aktiv",
   "provider.account.notInPool": "Nicht im Pool",
   "provider.account.leaveOutOfPool": "Aus Pool nehmen",
@@ -295,7 +329,7 @@ export const messages = {
   "provider.settings.promptCacheLoadFailed": "Die Prompt-Cache-Dauer dieses Servers konnte nicht geladen werden.",
   "provider.settings.cacheExpiryCompaction": "Vor Ablauf des Caches komprimieren",
   "provider.settings.cacheExpiryCompactionDescription":
-    "Wenn ein Chat mit 200K oder mehr Tokens Kontext mit einem 1-Stunden-Cache inaktiv ist, komprimiert der Agent den Kontext, bevor der Cache abläuft. Dann liest die nächste Nachricht nicht den ganzen Kontext erneut ohne Cache.",
+    "Wenn ein Chat mit 100K oder mehr Tokens Kontext mit einem 1-Stunden-Cache inaktiv ist, komprimiert der Agent den Kontext, bevor der Cache abläuft. Dann liest die nächste Nachricht nicht den ganzen Kontext erneut ohne Cache.",
   "provider.settings.cacheExpiryCompactionLoadFailed":
     "Die Komprimierungseinstellung dieses Servers konnte nicht geladen werden.",
   "provider.settings.claudeSetup": "Claude Code",
@@ -309,7 +343,10 @@ export const messages = {
   "provider.settings.compactWindow": "Chats komprimieren bei",
   "provider.settings.compactWindowDescription":
     "Claude Code fasst die älteren Runden eines Chats zusammen, wenn der Chat diese Größe erreicht. Weniger hält Runden schnell und günstig. Mehr behält mehr Details. Ein Modell mit kleinerem Fenster komprimiert an seiner eigenen Grenze.",
+  "provider.settings.compactWindowOpenBotDescription":
+    "OpenBot fasst die älteren Runden eines Chats zusammen, wenn der Chat diese Größe erreicht. Weniger hält Runden schnell und günstig. Mehr behält mehr Details. Ein Modell mit kleinerem Fenster komprimiert an seiner eigenen Grenze.",
   "provider.settings.compactWindowDefault": "Claude Code-Standard",
+  "provider.settings.compactWindowModelLimit": "Modellgrenze",
   "provider.settings.compactWindowTokens": "{size} Tokens",
   "provider.settings.compactWindowLoadFailed": "Die Komprimierungsgröße dieses Servers konnte nicht geladen werden.",
   "provider.settings.environment": "Umgebung",

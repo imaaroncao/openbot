@@ -45,6 +45,14 @@ export const messages = {
   "provider.action.copyDiagnostics": "Tanılamayı kopyala",
   "provider.action.cancelRestart": "Yeniden başlatmayı iptal et",
   "provider.restartPending": "Mevcut görevler durduktan sonra yeniden başlatılır",
+  "provider.endpointWait.title": "Uç nokta değişiklikleri bekliyor",
+  "provider.endpointWait.agents":
+    "{name}, {agents} adlı ajanların arka plan işi durduğunda uç nokta değişikliklerinizi okur; bu, iş sessizleştikten sonra en fazla 30 dakika sürer.",
+  "provider.endpointWait.background":
+    "{name}, ajanlarının arka plan işi durduğunda uç nokta değişikliklerinizi okur; bu, iş sessizleştikten sonra en fazla 30 dakika sürer.",
+  "provider.endpointWait.restart": "Yeniden başlatma onları şimdi okur ve bu işi durdurur.",
+  "provider.picker.customPendingBackground":
+    "Uç noktalarınızın modelleri henüz yüklenmedi. Sağlayıcı, ajanlarının arka plan işi durduğunda onları okur. Sunucu ayarları > Sağlayıcılar hangi ajanlar olduğunu gösterir.",
   "provider.action.install": "Yükle",
   "provider.action.signIn": "Oturum aç",
   "provider.action.apiKey": "API anahtarı",
@@ -64,6 +72,7 @@ export const messages = {
   "provider.aria.install": "{name} sağlayıcısını yükle",
   "provider.aria.signIn": "{name} sağlayıcısında oturum aç",
   "provider.aria.codeFallback": "{name} için kodla oturum aç",
+  "provider.aria.addressFallback": "{name} için oturum açma adresini yapıştır",
   "provider.aria.moreActions": "{name} için diğer eylemler",
 
   "provider.aria.use": "OpenBot'ta {name} kullan",
@@ -92,10 +101,15 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "Sizi bekliyor. Bu oturum açma işlemi {time} içinde sona erecek.",
   "provider.codeLogin.linkTitle": "Başka bir cihazda {name} hesabında oturum açın",
   "provider.codeLogin.pageTitle": "{name} hesabında oturum açın",
+  "provider.codeLogin.addressDescription":
+    "Oturum açmayı tarayıcınızda tamamlayın. Oturum açma bitince bu pencere kapanır.",
   "provider.codeLogin.pageDescription": "Bu sayfa {host} üzerindeki tarayıcıda açık. Burada oturum açın.",
   "provider.codeLogin.relayStarting": "{name} oturum açma işlemi {host} üzerinde başlatılıyor…",
   "provider.codeLogin.pageOpening": "{name} oturum açma sayfası {host} üzerinde açılıyor…",
   "provider.codeLogin.linkStep": "{name} hesabında oturum açın. OpenBot kendiliğinden devam eder.",
+  "provider.codeLogin.thisComputerDescription":
+    "Bu bağlantıyı bu bilgisayardaki bir tarayıcıda açın. OpenBot burada bekler.",
+  "provider.codeLogin.copyLink": "Bağlantıyı kopyala",
   "provider.codeLogin.chatgptDeviceSetting":
     "Bir bilgisayarda ChatGPT'de güvenlik ayarlarını açın ve Codex için cihaz koduyla oturum açmayı açın. İş hesabında bunu çalışma alanı yöneticiniz açar.",
   "provider.useApp.title": "{name} bağlantısını OpenBot uygulamasında yapın",
@@ -184,6 +198,18 @@ export const messages = {
   "provider.claudeKey.description":
     'Ana bilgisayara bir Anthropic API anahtarı kaydedin. Anthropic her isteği Claude planınıza değil, anahtarın API kredisine faturalar. Bir ajan için kullanmak üzere ajanın model menüsünde "API anahtarı" hesabını seçin. Claude\'da oturum açık değilse tüm ajanlar anahtarı kullanır.',
   "provider.claudeKey.label": "Anthropic API anahtarı",
+  "provider.codexAccountKey.description":
+    "Codex anahtarı yalnızca bu hesap için bu bilgisayara kaydeder. OpenAI her isteği bir ChatGPT planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex anahtarı yalnızca bu hesap için ana makineye kaydeder. OpenAI her isteği bir ChatGPT planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
+  "provider.claudeAccountKey.description":
+    "Claude anahtarı yalnızca bu hesap için bu bilgisayara kaydeder. Anthropic her isteği bir Claude planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude anahtarı yalnızca bu hesap için ana makineye kaydeder. Anthropic her isteği bir Claude planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
+  "provider.geminiAccountKey.description":
+    "Gemini anahtarı yalnızca bu hesap için bu bilgisayara kaydeder. Google her isteği bir Google AI planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini anahtarı yalnızca bu hesap için ana makineye kaydeder. Google her isteği bir Google AI planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
   "provider.cursorKey.title": "Cursor API anahtarı",
   "provider.cursorKey.description":
     "İlkinden sonraki her Cursor hesabı bir API anahtarı kullanır. Cursor panelinde, Integrations bölümünde bir anahtar oluşturun ve buraya yapıştırın. Anahtar bu bilgisayara kaydedilir.",
@@ -224,11 +250,14 @@ export const messages = {
   "provider.account.add": "Hesap ekle",
   "provider.account.addLabel": "Başka bir {name} hesabı ekle",
   "provider.account.addWithCode": "Kodla hesap ekle",
+  "provider.account.addWithKey": "API anahtarıyla hesap ekle",
   "provider.account.count": { one: "{count} hesap", other: "{count} hesap" },
   "provider.account.numbered": "Hesap {number}",
+  "provider.account.apiKeyNumbered": "API anahtarı {number}",
   "provider.account.apiKey": "API anahtarı",
   "provider.account.listLabel": "{name} hesapları",
   "provider.account.usedBy": "Kullanan: {agents}",
+  "provider.account.sameEmail": "{name} ile aynı e-posta",
   "provider.account.failed": "Oturum açılamadı",
   "provider.account.moreActions": "{name} için diğer eylemler",
   "provider.account.renameLabel": "{name} adı",
@@ -254,6 +283,11 @@ export const messages = {
   "provider.account.pool": "Hesapları havuzla",
   "provider.account.poolDescription":
     "Ajanlar bir hesabı kullanım sınırına yaklaşana kadar kullanır, sonra sınırı ilk sıfırlanan hesaba geçer.",
+  "provider.account.poolStrategy": "Hesap kullanımı",
+  "provider.account.poolFillFirst": "Önce doldur",
+  "provider.account.poolSpread": "Dağıt",
+  "provider.account.poolSpreadDescription":
+    "Ajanlar en çok kullanım hakkı kalan hesaplara dağılır. Bir ajan yalnızca başka bir hesapta çok daha fazla yer olduğunda hesap değiştirir.",
   "provider.account.inUse": "Kullanımda",
   "provider.account.notInPool": "Havuz dışı",
   "provider.account.leaveOutOfPool": "Havuzdan çıkar",
@@ -288,7 +322,7 @@ export const messages = {
   "provider.settings.promptCacheLoadFailed": "Bu sunucunun istem önbelleği süresi yüklenemedi.",
   "provider.settings.cacheExpiryCompaction": "Önbelleğin süresi dolmadan sıkıştır",
   "provider.settings.cacheExpiryCompactionDescription":
-    "200K veya daha fazla token bağlamı olan bir sohbet 1 saatlik önbellekle boşta olduğunda, ajan önbelleğin süresi dolmadan bağlamı sıkıştırır. Böylece sonraki mesaj tüm bağlamı önbelleksiz yeniden okumaz.",
+    "100K veya daha fazla token bağlamı olan bir sohbet 1 saatlik önbellekle boşta olduğunda, ajan önbelleğin süresi dolmadan bağlamı sıkıştırır. Böylece sonraki mesaj tüm bağlamı önbelleksiz yeniden okumaz.",
   "provider.settings.cacheExpiryCompactionLoadFailed": "Bu sunucunun sıkıştırma ayarı yüklenemedi.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "Kendi Claude Code kurulumumu kullan",
@@ -301,7 +335,10 @@ export const messages = {
   "provider.settings.compactWindow": "Sohbetleri sıkıştırma boyutu",
   "provider.settings.compactWindowDescription":
     "Sohbet bu boyuta ulaştığında Claude Code eski turları özetler. Düşük değer turları hızlı ve ucuz tutar. Yüksek değer daha fazla ayrıntı tutar. Daha küçük pencereli bir model kendi sınırında sıkıştırır.",
+  "provider.settings.compactWindowOpenBotDescription":
+    "Sohbet bu boyuta ulaştığında OpenBot eski turları özetler. Düşük değer turları hızlı ve ucuz tutar. Yüksek değer daha fazla ayrıntı tutar. Daha küçük pencereli bir model kendi sınırında sıkıştırır.",
   "provider.settings.compactWindowDefault": "Claude Code varsayılanı",
+  "provider.settings.compactWindowModelLimit": "Model sınırı",
   "provider.settings.compactWindowTokens": "{size} token",
   "provider.settings.compactWindowLoadFailed": "Bu sunucunun sıkıştırma boyutu yüklenemedi.",
   "provider.settings.environment": "Ortam",

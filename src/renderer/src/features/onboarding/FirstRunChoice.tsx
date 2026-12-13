@@ -17,6 +17,7 @@ export interface FirstRunChoiceProps {
   onStartFree: () => void;
   onUsePlan: () => void;
   analytics: boolean;
+  analyticsAsked: boolean;
   onAnalyticsChange: (enabled: boolean) => void;
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
@@ -82,7 +83,7 @@ export function FirstRunChoice(props: FirstRunChoiceProps) {
           <ChevronRight class="first-run-choice-row-chevron" aria-hidden="true" />
         </Button>
         {/* Self-hosted fork: no product analytics are sent, so the opt-in is not shown. */}
-        <Show when={vendorTelemetryEnabled}>
+        <Show when={vendorTelemetryEnabled && props.analyticsAsked}>
           <AnalyticsConsentRow
             checked={props.analytics}
             disabled={props.disabled}

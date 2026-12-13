@@ -5,6 +5,7 @@ import {
   WORKFLOW_TRIGGER_TYPES,
   type WorkflowRunPage,
   type WorkflowVersion,
+  workflowAssetType,
 } from "@openbot/contracts/ipc";
 import { accountUsageProviderRows } from "@openbot/ui/features/account/account-usage-view";
 import { Sidebar } from "@openbot/ui/features/sidebar/Sidebar";
@@ -53,7 +54,7 @@ function mergeRuns(fixture: WorkflowRunView | undefined, live: WorkflowRunPage):
   };
 }
 
-function storyWorkflowHost(workflows: readonly StoryWorkflow[]): WorkflowHost {
+export function storyWorkflowHost(workflows: readonly StoryWorkflow[]): WorkflowHost {
   const fixtures = new Map(workflows.map((workflow) => [workflow.id, workflow]));
   const fixtureRuns = new Set(workflows.flatMap((workflow) => workflow.runs?.runs ?? []).map((entry) => entry.run.id));
   const fixtureSteps = new Map(
@@ -138,6 +139,16 @@ function storyWorkflowHost(workflows: readonly StoryWorkflow[]): WorkflowHost {
         return { deliveries: [...live.deliveries, ...fixture.deliveries], runs: [...live.runs, ...fixture.runs] };
       },
     },
+    builderSupported: () => false,
+    builder: {
+      read: async () => {
+        throw new Error("unsupported");
+      },
+      stop: async () => undefined,
+      onEvent: () => () => undefined,
+      importFiles: async () => [],
+      discardFile: async () => undefined,
+    },
     onChanged(changed) {
       listeners.add(changed);
       return () => listeners.delete(changed);
@@ -150,6 +161,7 @@ function storyWorkflowHost(workflows: readonly StoryWorkflow[]): WorkflowHost {
     agentLevels: async () => null,
     githubSupported: () => true,
     mediaSupported: () => true,
+    clipsSupported: () => true,
     mediaAccountSupported: () => true,
     mediaTransparentSupported: () => true,
     mediaSizeSupported: () => true,
@@ -165,12 +177,17 @@ function storyWorkflowHost(workflows: readonly StoryWorkflow[]): WorkflowHost {
       folderListeners.add(changed);
       return () => folderListeners.delete(changed);
     },
+    presenceSupported: () => false,
+    setSpot: () => undefined,
+    onSpot: () => () => undefined,
     pictures: async () => [],
-    uploadPicture: async (file) => keptPicture(crypto.randomUUID(), file, URL.createObjectURL(file)),
+    uploadPicture: async (file) =>
+      keptPicture(crypto.randomUUID(), file, workflowAssetType(file, true) ?? file.type, URL.createObjectURL(file)),
     mediaUrl: () => null,
     mediaPreviewUrl: () => null,
     githubConnector: createMockGitHubConnector(),
     hostName: () => undefined,
+    remote: () => false,
     openUrl: async () => undefined,
   };
 }
@@ -201,7 +218,7 @@ export function WorkflowStory(props: {
 
 const usageRows = accountUsageProviderRows(null);
 
-function WorkflowAppWindow(props: { children: JSX.Element }) {
+export function WorkflowAppWindow(props: { children: JSX.Element }) {
   const [page, setPage] = createSignal<PageRailPage | null>("workflows");
   return (
     <div class="app-window wfn-app">
@@ -278,8 +295,11 @@ export function WorkflowInAppStory(props: {
   workflows: readonly StoryWorkflow[];
   features?: WorkflowFeatures;
   opening?: boolean;
+  host?: WorkflowHost;
+  catalogs?: WorkflowCatalogs;
+  children?: JSX.Element;
 }) {
-  const story = createWorkflowsController(storyWorkflowHost(untrack(() => props.workflows)));
+  const story = createWorkflowsController(untrack(() => props.host ?? storyWorkflowHost(props.workflows)));
   const features = () => props.features ?? WORKFLOW_FEATURES_V1;
   return (
     <WorkflowAppWindow>
@@ -288,7 +308,7 @@ export function WorkflowInAppStory(props: {
           <WorkflowCanvas
             workflow={workflow()}
             features={features()}
-            catalogs={STORY_CATALOGS}
+            catalogs={props.catalogs ?? STORY_CATALOGS}
             github={story.github}
             frame="window"
             {...story.props}
@@ -296,6 +316,7 @@ export function WorkflowInAppStory(props: {
           />
         )}
       </Show>
+      {props.children}
     </WorkflowAppWindow>
   );
 }
