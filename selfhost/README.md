@@ -295,14 +295,14 @@ selfhost/scripts/sync-upstream.sh --tag   # 或者只合并最新的正式版本
 
 | 位置 | 作用 |
 | --- | --- |
-| `src/main/self-host/*`（新增） | 读取服务器配置、网络拦截、"自托管服务器"窗口 |
+| `src/main/self-host/*`（新增） | 读取服务器配置、网络拦截（含官方 GitHub 组织 `nightly-labs` 和改名后的 `openbot-hub` 的发布和更新文件）、"自托管服务器"窗口 |
 | `src/main/index.ts` 第一行 | 最先加载 `self-host/bootstrap` |
 | `src/main/main-window.ts` | 菜单项"自托管服务器…" |
-| `src/main/application-services.ts` | 关闭主进程分析/错误上报；不回退到 `api.openbot.run` |
-| `src/main/provider-runtime-releases.ts` | provider 版本黑名单改从你的 fork 读取 |
+| `src/main/application-services.ts` | 关闭主进程分析/错误上报；不回退到 `api.openbot.run`；网页端和手机端发起的 MCP 登录回到你的账号服务 |
+| `src/main/provider-runtime-releases.ts` | provider 版本黑名单和锁定版本改从你的 fork 的 `selfhost` 分支读取 |
 | `src/renderer/src/analytics.ts`、`error-reports.ts` | 关闭界面分析/错误上报 |
 | `packages/telemetry/src/self-host.ts`（新增）、`transport.ts` | 总开关 `vendorTelemetryEnabled = false`；上报通道变成空操作 |
-| `packages/contracts/src/self-host-providers.ts`（新增）+ 5 处一行改动 | 移除 OpenCode：始终关闭、不下载不更新、新手引导/设置/手机端都不显示（要移除别的 provider，把 ID 加进这个列表） |
+| `packages/contracts/src/self-host-providers.ts`（新增）+ 5 处一行改动 | 移除 OpenCode：始终关闭、不下载不更新、新手引导/设置/手机端都不显示（要移除别的 provider，把 ID 加进这个列表）。自定义 AI provider 原本由 OpenCode 运行，现在改由 Pi 运行（`ipc-custom-providers.ts`、`ProviderSettingsPage.tsx`、`ProviderSettingsSection.tsx`、`opencode-config.ts`） |
 | `apps/mobile/src/self-host/*`（新增） | 手机端服务器配置、登录页服务器入口、网络拦截 |
 | `apps/mobile/src/app/_layout.tsx` 第一行 | 最先加载网络拦截 |
 | `apps/mobile/src/features/auth/api/mobile-auth.ts` | 邮箱登录用你的服务器 |
@@ -319,7 +319,8 @@ selfhost/scripts/sync-upstream.sh --tag   # 或者只合并最新的正式版本
 
 ## 已知限制
 
-- **官方专属功能不可用**：托管服务器（hosted servers）、OpenBot GitHub App、Slack / Discord / Telegram 官方机器人、`openbot.run` 网站上的插件市场链接。这些需要只有官方才有的密钥。
+- **官方专属功能不可用**：托管服务器（hosted servers）、OpenBot GitHub App、Slack / Discord / Telegram 官方机器人、`openbot.run` 网站上的插件市场链接、发布网页和看板（托管在官方的 `*.openbot.site`）。这些需要只有官方才有的密钥或域名。
+- **Outlook 邮件/日历**：在 OpenBot 里运行，直接连接微软，不经过 openbot.run（地址里的 `openbot.run/builtin-mcp/...` 只是标识，请求在本机处理）。登录时用的是 OpenBot 在微软注册的公开应用 ID，授权页显示 OpenBot；要换成自己的应用，设置环境变量 `OPENBOT_MICROSOFT_CLIENT_ID`。
 - coturn 在 VPS 上的中继地址由 `deploy.sh` 自动设置（`relay-ip` = 出口网卡 IP，`external-ip` = 公网 IP/私网 IP），适用于 Oracle、AWS 这类 1:1 NAT 的云主机。
 - **TURN 只开了 3478（UDP/TCP）**，没有开 5349 的 TLS。绝大多数网络够用；如果某个网络只放行 443，就连不上中继。
 - **账号是独立的**：你服务器上的账号和 openbot.run 上的账号没有关系，需要重新登录。
