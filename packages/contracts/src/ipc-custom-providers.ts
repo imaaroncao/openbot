@@ -4,6 +4,7 @@ import { type AgentReasoningEffort, isAgentModel } from "./ipc-agent-identity";
 import { integerInRange, isBoundedString } from "./ipc-bounded-values";
 import { ENCODED_MODEL_PREFIX } from "./model-id-encoding";
 import { isDynamicRecord, isOneOf, isString } from "./runtime-values";
+import { isSelfHostRemovedProvider } from "./self-host-providers";
 
 export const CUSTOM_PROVIDER_LIMITS = {
   apiKey: 4_096,
@@ -22,7 +23,10 @@ export const CUSTOM_PROVIDER_HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+
 
 export const CUSTOM_PROVIDER_HARNESSES = ["opencode", "pi"] as const satisfies readonly AgentProviderId[];
 export type CustomProviderHarness = (typeof CUSTOM_PROVIDER_HARNESSES)[number];
-export const DEFAULT_CUSTOM_PROVIDER_HARNESS: CustomProviderHarness = "opencode";
+// Self-hosted fork: OpenCode is removed, so an endpoint that names no harness runs on Pi.
+export const DEFAULT_CUSTOM_PROVIDER_HARNESS: CustomProviderHarness = isSelfHostRemovedProvider("opencode")
+  ? "pi"
+  : "opencode";
 
 export function isCustomProviderHarness(value: unknown): value is CustomProviderHarness {
   return isOneOf(CUSTOM_PROVIDER_HARNESSES, value);

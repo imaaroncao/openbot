@@ -32,6 +32,7 @@ import {
   type ProviderUsageResets,
   providerEnvironmentProblem,
 } from "@openbot/contracts/ipc";
+import { isSelfHostRemovedProvider } from "@openbot/contracts/self-host-providers";
 import type { AppFormat, AppMessages, AppTextKey, AppTranslate } from "@openbot/i18n";
 import {
   Badge,
@@ -2793,14 +2794,19 @@ function servesCustomEndpoints(props: ProviderSettingsPageProps): boolean {
   const option = (id: AgentProviderId) => props.options.find((candidate) => candidate.id === id);
   return (
     servesCustomProvider(option("opencode")) ||
-    Boolean(props.customProviderHarnesses && servesCustomProvider(option("pi")))
+    Boolean(
+      (props.customProviderHarnesses || DEFAULT_CUSTOM_PROVIDER_HARNESS === "pi") && servesCustomProvider(option("pi")),
+    )
   );
 }
+
+// Self-hosted fork: OpenCode is removed, so Pi runs the endpoints and this page downloads and turns on Pi.
+const CUSTOM_ENDPOINT_ENGINE: AgentProviderId = isSelfHostRemovedProvider("opencode") ? "pi" : "opencode";
 
 function CustomEndpointsPage(props: ProviderSettingsPageProps) {
   const { t, format, errorMessage } = useText();
   const endpoints = () => props.customProviders ?? [];
-  const engine = () => props.options.find((option) => option.id === "opencode");
+  const engine = () => props.options.find((option) => option.id === CUSTOM_ENDPOINT_ENGINE);
   const ready = () => servesCustomEndpoints(props);
   const engineOff = () => !ready() && Boolean(engine()?.off);
   const turnOnOffered = () => engineOff() && Boolean(props.onSetProviderOn);
@@ -2808,7 +2814,7 @@ function CustomEndpointsPage(props: ProviderSettingsPageProps) {
   async function turnEngineOn() {
     setTurningOn(true);
     try {
-      await props.onSetProviderOn?.("opencode", true);
+      await props.onSetProviderOn?.(CUSTOM_ENDPOINT_ENGINE, true);
     } catch (error) {
       toast.error(errorMessage(error, t("error.provider.useChangeFailed")));
     } finally {
@@ -2887,8 +2893,8 @@ function CustomEndpointsPage(props: ProviderSettingsPageProps) {
                 disabled={props.disabled}
                 onClick={() =>
                   void (action() === "cancel"
-                    ? props.onCancelProviderDownload?.("opencode")
-                    : props.onDownloadProvider?.("opencode"))
+                    ? props.onCancelProviderDownload?.(CUSTOM_ENDPOINT_ENGINE)
+                    : props.onDownloadProvider?.(CUSTOM_ENDPOINT_ENGINE))
                 }
               >
                 {t(PROVIDER_ACTION_TEXT[action()])}

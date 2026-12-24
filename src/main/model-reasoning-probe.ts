@@ -1,3 +1,4 @@
+import { DEFAULT_CUSTOM_PROVIDER_HARNESS } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { Effect, Schema } from "effect";
 import { readLimitedBody } from "../backend/limited-body";
@@ -98,7 +99,7 @@ export function createModelReasoningSupport(
       const run = latest;
       let unreachable = false;
       const answers = yield* Effect.forEach(
-        source().filter((provider) => (provider.harness ?? "opencode") === "opencode"),
+        source().filter((provider) => (provider.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS) === "opencode"),
         (provider) => {
           const models = provider.models.filter((model) => model.reasoningEfforts === undefined).map(({ id }) => id);
           const answer = models.length > 0 ? probe(provider, models) : Effect.succeed<readonly string[]>([]);

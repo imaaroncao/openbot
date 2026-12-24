@@ -3,6 +3,7 @@ import {
   type CustomProviderHeader,
   type CustomProviderModel,
   customModelKey,
+  DEFAULT_CUSTOM_PROVIDER_HARNESS,
 } from "@openbot/contracts/ipc";
 import type { Schema } from "effect";
 
@@ -20,7 +21,7 @@ export interface CustomProviderConfig {
 export type CustomProviderSource = () => readonly CustomProviderConfig[];
 
 export function customProvidersOn(source: CustomProviderSource, harness: CustomProviderHarness): CustomProviderSource {
-  return () => source().filter((provider) => (provider.harness ?? "opencode") === harness);
+  return () => source().filter((provider) => (provider.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS) === harness);
 }
 
 const PUBLIC_HEADER_NAMES = new Set([

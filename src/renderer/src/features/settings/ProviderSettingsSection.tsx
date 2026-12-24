@@ -18,6 +18,7 @@ import {
   savedCustomModelId,
   type UpdateCustomProviderInput,
 } from "@openbot/contracts/ipc";
+import { isSelfHostRemovedProvider } from "@openbot/contracts/self-host-providers";
 import { Text } from "@openbot/ui";
 import type { ProviderAccountActions } from "@openbot/ui/components/provider-accounts";
 import { servesCustomProvider } from "@openbot/ui/components/provider-row";
@@ -143,9 +144,10 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
     const endpoint = customProviderOfModel(choice?.preferredModel, customProviders());
     return endpoint && choice?.preferredProvider === harnessOf(endpoint) ? (choice.preferredModel ?? null) : null;
   };
+  // Self-hosted fork: a removed provider (OpenCode) is not offered as a harness.
   const harnesses = () =>
     props.localEndpoints || props.customProviderHarnessChoice
-      ? CUSTOM_PROVIDER_HARNESSES.map((id) => {
+      ? CUSTOM_PROVIDER_HARNESSES.filter((id) => !isSelfHostRemovedProvider(id)).map((id) => {
           const option = props.store.providerOptions().find((item) => item.id === id);
           return { id, ready: servesCustomProvider(option), runtime: option?.runtimeStatus };
         })
