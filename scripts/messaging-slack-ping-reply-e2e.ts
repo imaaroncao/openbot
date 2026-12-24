@@ -4,7 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
-import { Effect } from "effect";
+import { sourceText, sourceTranslateFor } from "@openbot/i18n/source";
+import { Effect, Scope } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { AgentService } from "../src/backend/agent-service";
 import { AgentStore } from "../src/backend/agent-store";
@@ -20,6 +21,11 @@ import type {
 import { slackInboundMessage } from "../src/backend/messaging/slack/slack-events";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
 import { SidebarLayoutStore } from "../src/backend/sidebar-layout-store";
+import { WorkflowGitHubStore } from "../src/backend/workflows/workflow-github-store";
+import { WorkflowRunStore } from "../src/backend/workflows/workflow-run-store";
+import { WorkflowStore } from "../src/backend/workflows/workflow-store";
+import { workflowScheduleDueAt } from "../src/backend/workflows/workflow-triggers";
+import { createWorkflows } from "../src/backend/workflows/workflows";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/messaging-slack-ping-reply-e2e");
 const REPORT = join(OUT, "report.json");
@@ -138,7 +144,8 @@ const adapter: MessagingAdapter = {
     }),
   remove: () => Effect.sync(() => void calls.push({ method: "remove" })),
   postPrivate: unused,
-  react: () => Effect.sync(() => void calls.push({ method: "react" })),
+  react: (_target, messageId, reaction, on) =>
+    Effect.sync(() => void calls.push({ method: "react", text: `${messageId}:${reaction}:${on}` })),
   postAnswer: (_target, markdown) => Effect.sync(() => posted("postAnswer", markdown)),
   upload: unused,
   history: () => Effect.succeed([]),
@@ -212,6 +219,7 @@ const record = agents.messaging.store.ensureConnection("slack", WORKSPACE, "Acme
 agents.messaging.store.updateConnection(record.connectionId, { enabled: true });
 await runCauseEffect(credentials.set(record.connectionId, { botToken: "fake-bot-token-for-ping-e2e" }));
 const messaging = new MessagingService({
+  locale: () => "pt",
   threads: agents.messaging,
   agents: {
     listAgents: () => agents.listAgents(),
@@ -264,6 +272,38 @@ try {
   );
   let thread = "";
   let dropped = "";
+
+  await step("Slack translates the status and keeps a matching answer unchanged", async () => {
+    const input = event("app_mention", MENTIONER, undefined, `<@${BOT}> status test`);
+    assert.ok(input);
+    const key = deliver(input);
+    const request = await waitFor("a Slack request", () => delivery(key));
+    const link = agents.messaging.store.linkByKey(record.connectionId, CHANNEL, input.threadKey);
+    assert.ok(link);
+    const turn = { agentId: link.agentId, threadId: link.threadId, turnId: "status-test" };
+    const scope = Effect.runSync(Scope.make());
+    await runCauseEffect(mailbox.markStarting(request.delivery.id));
+    agents.messaging.event({ type: "turn-started", ...turn }, scope);
+    const working = sourceTranslateFor("pt")("status.messaging.working");
+    await waitFor("the Portuguese status", () => calls.find((call) => call.text === working));
+    const answer = sourceText("status.messaging.working");
+    const snapshot = database.readConversation(link.agentId, link.threadId);
+    snapshot.messages.push({
+      id: "status-answer",
+      turnId: turn.turnId,
+      author: "assistant",
+      text: answer,
+      createdAt: new Date().toISOString(),
+      status: "completed",
+    });
+    database.persistStreamingMessage({ snapshot, messageId: "status-answer", eventType: "item.completed" });
+    await runCauseEffect(mailbox.markTerminal(request.delivery.id, "completed", null));
+    agents.messaging.event({ type: "turn-completed", ...turn, status: "completed" }, scope);
+    await waitFor("the original answer", () =>
+      calls.find((call) => call.method === "postAnswer" && call.text === answer),
+    );
+    return { working, answer };
+  });
 
   await step("a post with a live mention records the person; other posts record nobody", async () => {
     await post(research.id, "Weekly report, no question. Ask `<@UCODE>` or see [<@ULINK>](https://e.x).");
@@ -390,6 +430,132 @@ try {
     assert.equal(event("message", MENTIONER, undefined, `<@${OTHER_APP_BOT_ID}> summarize this channel`), null);
     assert.equal(event("message", PINGED, thread, `<@${OTHER_APP_BOT_ID}> what do you think?`), null);
     return { topLevel: "delivered", threadReply: "mention", bothForms: "left to app_mention", otherApp: null };
+  });
+
+  await step("only explicit mentions with a text filter start workflows in a linked Slack thread", async () => {
+    const first = event("app_mention", "UOWNER", undefined, `<@${BOT}> start a conversation`);
+    assert.ok(first);
+    const firstKey = deliver(first);
+    await waitFor("the linked conversation", () => delivery(firstKey));
+    const link = agents.messaging.store.linkByKey(record.connectionId, CHANNEL, first.threadKey);
+    assert.ok(link);
+    const workflows = await Effect.runPromise(
+      createWorkflows({
+        store: new WorkflowStore({ database, nextDueAt: workflowScheduleDueAt(() => "UTC") }),
+        runs: new WorkflowRunStore({ database }),
+        github: new WorkflowGitHubStore({ database }),
+        githubApp: () => null,
+        delivery: () => null,
+        turnAnswer: () => null,
+        sendHandoff: unused,
+        stopDelivery: unused,
+        generateText: () => Effect.never,
+        notify: () => {},
+        connectionOn: (id) => id === record.connectionId,
+        post: unused,
+        changed: () => {},
+        rearm: () => {},
+        timezone: () => "UTC",
+      }),
+    );
+    const results: string[] = [];
+    agents.messaging.setSlackMentionHandler((mention) =>
+      workflows.receiveSlack(mention).pipe(
+        Effect.orDie,
+        Effect.tap((result) => Effect.sync(() => results.push(result))),
+      ),
+    );
+    async function addTrigger(text: string) {
+      const created = await runCauseEffect(workflows.create({ title: `Slack ${text}` }));
+      const workflowId = created.summary.id;
+      const saved = await runCauseEffect(
+        workflows.saveGraph({
+          workflowId,
+          baseRevision: created.revision,
+          graph: {
+            nodes: [
+              {
+                id: "trigger",
+                kind: "trigger",
+                at: { x: 0, y: 0 },
+                fields: {
+                  trigger: "slack",
+                  event: "mention",
+                  connectionId: record.connectionId,
+                  placeId: CHANNEL,
+                  text,
+                },
+              },
+              { id: "answer", kind: "llm", at: { x: 300, y: 0 }, fields: { text: "Answer the mention." } },
+            ],
+            edges: [{ id: "answer-edge", from: "trigger", to: "answer", type: "text" }],
+            strokes: [],
+          },
+        }),
+      );
+      assert.ok(saved.ok);
+      return workflowId;
+    }
+    const mention = (text: string) => event("app_mention", "URELEASE", first.threadKey, `<@${BOT}> ${text}`);
+    async function expectConversation(message: ReturnType<typeof event>) {
+      const key = deliver(message);
+      const queued = await waitFor("a reply in the linked conversation", () => delivery(key));
+      assert.equal(mailbox.messagingOrigin(queued.delivery.id)?.linkId, link?.linkId);
+    }
+    try {
+      const filtered = await addTrigger("  release to beta  ");
+      const matching = mention("Release to beta");
+      assert.ok(matching);
+      const key = deliver(matching);
+      deliver(matching);
+      await waitFor("the first route", () => results[0] ?? delivery(key));
+      assert.deepEqual(results, ["started"]);
+      assert.equal(delivery(key), null);
+      await expectConversation(event("message", "UOWNER", first.threadKey, "release to beta"));
+      await expectConversation(mention("any news?"));
+      const skipped = mention("release to beta again");
+      assert.ok(skipped);
+      await expectConversation(skipped);
+      assert.ok(!calls.some((call) => call.text === `${skipped.platformMessageId}:failed:true`));
+      assert.deepEqual(results, ["started", "none", "skipped"]);
+      assert.equal((await runCauseEffect(workflows.runs({ workflowId: filtered, limit: 10 }))).runs.length, 1);
+      const unlinked = event("app_mention", OTHER, undefined, `<@${BOT}> release to beta`);
+      assert.ok(unlinked);
+      const unlinkedKey = deliver(unlinked);
+      await waitFor("a failed reaction outside the linked thread", () =>
+        calls.find((call) => call.text === `${unlinked.platformMessageId}:failed:true`),
+      );
+      assert.equal(delivery(unlinkedKey), null);
+      await runCauseEffect(workflows.setConcurrency({ workflowId: filtered, mode: "queue" }));
+      const queuedKey = deliver(mention("release to beta next"));
+      await waitFor("the queued mention", () => results[4]);
+      assert.equal((await runCauseEffect(workflows.runs({ workflowId: filtered, limit: 10 }))).queuedTotal, 1);
+      assert.equal(delivery(queuedKey), null);
+      const stop = mention("stop");
+      assert.ok(stop);
+      deliver(stop);
+      await waitFor("the stop reaction", () =>
+        calls.find((call) => call.text === `${stop.platformMessageId}:stopped:true`),
+      );
+      await expectConversation(mention("cancel"));
+      const anyText = await addTrigger("   ");
+      await expectConversation(mention("continue"));
+      assert.equal((await runCauseEffect(workflows.runs({ workflowId: anyText, limit: 1 }))).runs.length, 0);
+      const asked = await post(research.id, "<@UREVIEW> can you check this?");
+      for (const text of ["review", "release to beta"]) {
+        const ping = deliver(event("app_mention", "UREVIEW", asked.messageId, `<@${BOT}> ${text}`));
+        await waitFor("the pinged user's reply", () => delivery(ping));
+      }
+      assert.deepEqual(results, ["started", "none", "skipped", "skipped", "started", "none"]);
+      const freshKey = deliver(event("app_mention", OTHER, undefined, `<@${BOT}> continue`));
+      await waitFor("the unfiltered trigger in a new thread", () => results[6]);
+      assert.equal((await runCauseEffect(workflows.runs({ workflowId: anyText, limit: 1 }))).runs.length, 1);
+      assert.equal(delivery(freshKey), null);
+      return { results, linkedRuns: 1, queued: 1, unfilteredRuns: 1 };
+    } finally {
+      agents.messaging.setSlackMentionHandler(null);
+      await Effect.runPromise(workflows.close());
+    }
   });
 
   report.passed = true;

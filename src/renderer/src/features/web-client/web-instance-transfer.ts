@@ -1,6 +1,5 @@
 import {
   type ClientAgentSummary,
-  INSTANCE_TRANSFER_LIMITS,
   type InstanceTransferUploadProgress,
   resolveRemoteInstanceTransferResult,
 } from "@openbot/contracts/ipc";
@@ -14,6 +13,7 @@ import {
   discardInstanceTransfer,
   downloadInstanceTransfer,
   finishInstanceTransferExport,
+  instanceTransferSizeRefusal,
   loadInstanceTransferSummary,
   readInstanceTransferExportPart,
   sha256Hex,
@@ -34,19 +34,29 @@ export function createWebInstanceTransferCalls(options: {
   saveFile: (file: { name: string; base64: string } | { name: string; blob: Blob }) => void;
   fullCopy: (serverId: string) => boolean;
   sendsParts: (serverId: string) => boolean;
+  large: (serverId: string) => boolean;
 }): ServerTransferCalls {
   const progressListeners = new Set<(progress: InstanceTransferUploadProgress) => void>();
+  const downloadListeners = new Set<(progress: InstanceTransferUploadProgress) => void>();
+  const reportDownload = (progress: InstanceTransferUploadProgress) => {
+    for (const listener of downloadListeners) listener(progress);
+  };
   return {
     onUploadProgress(listener) {
       progressListeners.add(listener);
       return () => progressListeners.delete(listener);
+    },
+    onDownloadProgress(listener) {
+      downloadListeners.add(listener);
+      return () => downloadListeners.delete(listener);
     },
     summary: (serverId) =>
       runTeamEffect(
         loadInstanceTransferSummary(options.request(serverId)).pipe(Effect.mapError((error) => error.cause)),
       ),
     async export(input, serverId) {
-      if (options.fullCopy(serverId)) return exportInParts(options, input, serverId);
+      reportDownload({ serverId, sent: 0, total: 0 });
+      if (options.fullCopy(serverId)) return exportInParts(options, input, serverId, reportDownload);
       const file = await runTeamEffect(
         downloadInstanceTransfer(options.download(serverId), input).pipe(Effect.mapError((error) => error.cause)),
       );
@@ -60,8 +70,9 @@ export function createWebInstanceTransferCalls(options: {
       if (!file) return null;
       if (file.size === 0) throw new Error(currentText().t("error.import.chooseZip"));
       if (options.sendsParts(serverId)) {
-        if (file.size > INSTANCE_TRANSFER_LIMITS.archiveBytes)
-          throw new Error(currentText().t("error.import.transferTooLarge"));
+        const large = options.large(serverId);
+        const refusal = instanceTransferSizeRefusal(file.size, large);
+        if (refusal) throw new Error(currentText().t(refusal));
         return runTeamEffect(
           stageInstanceTransferInParts(
             request,
@@ -74,6 +85,7 @@ export function createWebInstanceTransferCalls(options: {
             (sent, total) => {
               for (const listener of progressListeners) listener({ serverId, sent, total });
             },
+            large,
           ).pipe(Effect.mapError((error) => error.cause)),
         );
       }
@@ -109,13 +121,17 @@ async function exportInParts(
   options: Parameters<typeof createWebInstanceTransferCalls>[0],
   input: Parameters<ServerTransferCalls["export"]>[0],
   serverId: string,
+  report: (progress: InstanceTransferUploadProgress) => void,
 ) {
   const request = options.request(serverId);
   const file = await runTeamEffect(
-    beginInstanceTransferFullCopy(request, input).pipe(Effect.mapError((error) => error.cause)),
+    beginInstanceTransferFullCopy(request, input, options.large(serverId)).pipe(
+      Effect.mapError((error) => error.cause),
+    ),
   );
   try {
     const parts: Blob[] = [];
+    report({ serverId, sent: 0, total: file.size });
     for (const [index, expected] of file.chunks.entries()) {
       const part = await runTeamEffect(
         readInstanceTransferExportPart(options.download(serverId), { exportId: file.exportId, index }).pipe(
@@ -127,6 +143,7 @@ async function exportInParts(
       if (bytes.length !== length || sha256Hex(bytes) !== expected)
         throw new Error(currentText().t("error.import.transferPartInvalid"));
       parts.push(new Blob([bytes]));
+      report({ serverId, sent: index * file.chunkBytes + bytes.length, total: file.size });
     }
     const fileName = `openbot-transfer-${new Date().toISOString().slice(0, 10)}.zip`;
     options.saveFile({ name: fileName, blob: new Blob(parts, { type: "application/zip" }) });

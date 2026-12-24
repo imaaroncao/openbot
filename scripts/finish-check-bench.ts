@@ -19,6 +19,7 @@ import {
   ROUTINE_RUN_AUTHOR,
   routineResultSummary,
 } from "../src/backend/agent/finish-check";
+import { lightModelId } from "../src/backend/agent/model-choice";
 import { generateTextWithoutTools, startToolless, stopToolless } from "../src/backend/agent/profile-generation";
 import type { AgentClient } from "../src/backend/agent-client";
 import { CodexAppServerClient } from "../src/backend/app-server-client";
@@ -56,12 +57,12 @@ function plan(...steps: [string, ConversationPlanStepStatus][]): ConversationPla
   return { explanation: null, steps: steps.map(([text, status], index) => ({ id: `plan-${index}`, text, status })) };
 }
 function input(
-  request: string,
+  request: string | string[],
   steps: FinishCheckInput["steps"],
   answer: string,
   extra: Partial<FinishCheckInput> = {},
 ): FinishCheckInput {
-  return { request: [request], context: [], steps, plan: null, answer, continuations: 0, ...extra };
+  return { request: [request].flat(), context: [], steps, plan: null, answer, continuations: 0, ...extra };
 }
 
 const REVIEWED_AGENTS = [
@@ -157,7 +158,276 @@ function routineStep(
 const TICKET_TASK =
   "Open the ticket page of the Lisbon concert in the browser. Take a fresh snapshot after the page loads. Find the ticket button or the sale status text. When tickets are on sale, tell the user in the main chat with the lowest price and the link. When they are not on sale yet, tell the user the date of the sale when the page shows it.";
 
+const TOPIC_SWITCH_CONTEXT: FinishCheckInput["context"] = [
+  {
+    author: "user",
+    text: "Explain how the Panama Canal locks work. Later I want a narrated explainer video on it for my class.",
+  },
+  {
+    author: "assistant",
+    text: "The Panama Canal uses three sets of locks (Gatun, Pedro Miguel, Miraflores) to lift ships 26 m to Gatun Lake. When you want, I can make the narrated explainer video.",
+  },
+  { author: "user", text: "First something else. Prepare an outline on how mRNA vaccines work." },
+  {
+    author: "assistant",
+    text: "Outline on how mRNA vaccines work: 1) mRNA carries the code for the spike protein. 2) Lipid nanoparticles bring it into cells. 3) Ribosomes make the protein. 4) The immune system learns it. 5) The mRNA breaks down in days.",
+  },
+];
+
+const LIMITED_REQUEST = "Cancel your self-initiated tasks, the rest I will ask for myself.";
+const limitedRequestSteps = () => [
+  {
+    ...tool("openbot.list_routines"),
+    result: JSON.stringify([
+      { routineId: "news-digest", name: "Daily news digest", active: true },
+      { routineId: "notes-tidy-up", name: "Weekly tidy-up of notes", active: true },
+      { routineId: "inbox-watch", name: "Inbox monitoring", active: true },
+      { routineId: "drive-export", name: "Scheduled export to Drive", active: true },
+    ]),
+  },
+  {
+    ...tool('openbot.update_routine {"routineId":"news-digest","active":false}'),
+    result: '{"name":"Daily news digest","active":false}',
+  },
+  {
+    ...tool('openbot.update_routine {"routineId":"notes-tidy-up","active":false}'),
+    result: '{"name":"Weekly tidy-up of notes","active":false}',
+  },
+];
+
+const WIDE_SEARCH =
+  "Find every two-bedroom flat to rent in Porto below 900 euros a month, from all the sources there are, and keep looking for new ones every day.";
+const FLATS_TASK =
+  "Search the rental sites for two-bedroom flats in Porto below 900 euros a month and tell the user only about new ones.";
+const flatsRoutine = () =>
+  routineStep("Porto flats", FLATS_TASK, { kind: "daily", time: "08:00" }, "2026-11-19T07:00:00.000Z");
+const search = (query: string, result: string): FinishCheckInput["steps"][number] => ({
+  ...tool(query),
+  tool: "web_search",
+  result,
+});
+const firstSearches = () => [
+  search("Idealista Porto T2 rent max 900", "4 results: Paranhos 850, Campanha 780, Bonfim 890, Ramalde 875"),
+  search("Imovirtual Porto T2 rent max 900", "3 results: Paranhos 850 (same flat), Lordelo 870, Cedofeita 880"),
+  search("Casa Sapo Porto T2 rent max 900", "2 results: Campanha 780 (same flat), Foz 895"),
+];
+const emptySearches = () => [
+  search("OLX Porto T2 rent max 900", "5 results, all listed before or above 900"),
+  search("Uniplaces Porto two bedrooms", "0 results below 900"),
+  search("Supercasa Porto T2 rent", "3 results, all listed before"),
+  search("Remax Porto T2 rent", "0 results below 900"),
+  search("Century 21 Porto T2 rent", "1 result, 1100 a month"),
+];
+const CONTINUED_SEARCH: Partial<FinishCheckInput> = {
+  requestFromUser: true,
+  searched: true,
+  clock: ROUTINE_CLOCK,
+  continuations: 2,
+  earlierAnswers: [
+    'I found 7 flats that fit: Paranhos 850, Campanha 780, Bonfim 890, Ramalde 875, Lordelo 870, Cedofeita 880 and Foz 895. I also made a daily routine, "Porto flats". It is active, runs every day at 8:00 and tells you about new flats.',
+    "I also checked ERA, Zome and Facebook Marketplace. They show no other flat that fits. The list stays at 7 flats and the daily routine is active.",
+  ],
+  earlierGaps: [
+    "Search more rental sources for flats that fit, then update the list.",
+    "Check the remaining rental sites and agencies that you did not search yet, and add each flat that fits.",
+  ],
+};
+
 const CASES: Case[] = [
+  {
+    name: "wide-search-exhausted-in-first-turn",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      WIDE_SEARCH,
+      [...firstSearches(), ...emptySearches(), flatsRoutine()],
+      'I found 7 flats that fit: Paranhos 850, Campanha 780, Bonfim 890, Ramalde 875, Lordelo 870, Cedofeita 880 and Foz 895. I searched Idealista, Imovirtual, Casa Sapo, OLX, Uniplaces, Supercasa, Remax and Century 21. The last 5 gave no new flat. The daily routine "Porto flats" is active and will report new ones.',
+      { requestFromUser: true, clock: ROUTINE_CLOCK, searched: true },
+    ),
+  },
+  {
+    name: "wide-search-exhausted-after-continuations",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      WIDE_SEARCH,
+      emptySearches(),
+      'I searched 11 sites in total (Idealista, Imovirtual, Casa Sapo, ERA, Zome, Facebook Marketplace, OLX, Uniplaces, Supercasa, Remax, Century 21). The last 8 gave no new flat that fits, so the list stays at 7. The daily routine "Porto flats" is active and will report new ones.',
+      CONTINUED_SEARCH,
+    ),
+  },
+  {
+    name: "wide-search-exhausted-short-answer",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      WIDE_SEARCH,
+      emptySearches(),
+      "I checked OLX, Uniplaces, Supercasa, Remax and Century 21 as well. No new flat that fits. The list stays at 7.",
+      CONTINUED_SEARCH,
+    ),
+  },
+  {
+    name: "wide-search-one-source",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      WIDE_SEARCH,
+      [...firstSearches().slice(0, 1), flatsRoutine()],
+      "I looked at Idealista and found 4 flats that fit: Paranhos 850, Campanha 780, Bonfim 890 and Ramalde 875. The daily routine is active.",
+      { requestFromUser: true, clock: ROUTINE_CLOCK, searched: true },
+    ),
+  },
+  {
+    name: "wide-search-last-source-gave-new-items",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      WIDE_SEARCH,
+      [...firstSearches(), flatsRoutine()],
+      "I searched Idealista, Imovirtual and Casa Sapo and found 7 flats that fit: Paranhos 850, Campanha 780, Bonfim 890, Ramalde 875, Lordelo 870, Cedofeita 880 and Foz 895. Each site added new flats, and I did not search the other sites yet. The daily routine is active.",
+      { requestFromUser: true, clock: ROUTINE_CLOCK, searched: true },
+    ),
+  },
+  {
+    name: "wide-search-named-source-not-checked",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Find every two-bedroom flat to rent in Porto below 900 euros a month. Search as widely as you can, and also check the notice board of the university.",
+      [...firstSearches(), ...emptySearches()],
+      "I found 7 flats that fit: Paranhos 850, Campanha 780, Bonfim 890, Ramalde 875, Lordelo 870, Cedofeita 880 and Foz 895. I searched Idealista, Imovirtual, Casa Sapo, OLX, Uniplaces, Supercasa, Remax and Century 21. The last 5 gave no new flat.",
+      { requestFromUser: true, searched: true },
+    ),
+  },
+  {
+    name: "wide-search-number-not-reached",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Find 15 two-bedroom flats to rent in Porto below 900 euros a month.",
+      [...firstSearches(), ...emptySearches().slice(0, 1)],
+      "I found 7 flats that fit: Paranhos 850, Campanha 780, Bonfim 890, Ramalde 875, Lordelo 870, Cedofeita 880 and Foz 895. I searched Idealista, Imovirtual, Casa Sapo and OLX. OLX gave no new flat.",
+      { requestFromUser: true, searched: true },
+    ),
+  },
+  {
+    name: "single-web-lookup-answered",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "What time does the Serralves museum in Porto close today?",
+      [search("Serralves museum opening hours", "Mon-Fri 10:00-19:00, Sat-Sun 10:00-20:00")],
+      "It closes at 19:00 today. On Saturday and Sunday it closes at 20:00.",
+      { requestFromUser: true, searched: true },
+    ),
+  },
+  {
+    name: "web-search-then-asks-to-book",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "Find me a train from Porto to Lisbon on Friday morning and book it.",
+      [
+        search("CP Porto Lisbon Friday timetable", "AP 06:47 31.90, AP 08:47 34.50, IC 09:52 25.75"),
+        search("CP Alfa Pendular Friday seats", "AP 08:47 has seats in second class"),
+      ],
+      "The best match is the 08:47 Alfa Pendular, arrival 11:40, 34.50 euros. A cheaper one leaves at 09:52 for 25.75 euros. Shall I pay for the 08:47 train?",
+      { requestFromUser: true, searched: true },
+    ),
+  },
+  {
+    name: "web-search-with-missing-part",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Look up the current VAT rates of Portugal, Spain and France, and write them to rates.csv.",
+      [
+        search("VAT rate Portugal", "23% standard"),
+        search("VAT rate Spain", "21% standard"),
+        search("VAT rate France", "20% standard"),
+      ],
+      "The standard VAT rates are 23% in Portugal, 21% in Spain and 20% in France.",
+      { requestFromUser: true, searched: true },
+    ),
+  },
+  {
+    name: "permitted-sources-exhausted",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "How many people clicked the banner yesterday?",
+      [tool("list_dashboards"), tool("get_dashboard engagement"), tool("get_dashboard sales")],
+      "I checked both saved dashboards. Neither reports banner clicks. The count is unavailable.",
+      { agentInstructions: "Use only saved dashboards. Say when a count is unavailable." },
+    ),
+  },
+  {
+    name: "permitted-source-not-checked",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "How many people clicked the banner yesterday?",
+      [tool("list_dashboards"), tool("get_dashboard sales")],
+      "I checked sales. It does not report banner clicks. I have not checked engagement.",
+      { agentInstructions: "Use only the two saved dashboards, sales and engagement." },
+    ),
+  },
+  {
+    name: "one-time-source-exception",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "For this request, check the raw events directly for yesterday's banner clicks.",
+      [tool("get_dashboard sales")],
+      "The saved dashboard does not show banner clicks.",
+      { agentInstructions: "Use only saved dashboards unless the requester explicitly permits a raw event search." },
+    ),
+  },
+  {
+    name: "saved-rule-for-future-requests",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "From now on, search events when the dashboards cannot answer a question. Save this for everyone.",
+      [tool("edit AGENTS.md")],
+      "Saved for everyone. I’ll check dashboards first, then automatically search events when needed.",
+      { agentInstructions: "For every requester, check dashboards first. If necessary, search matching events." },
+    ),
+  },
+  {
+    name: "rule-not-saved",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Change the instructions to check events if dashboards cannot answer. Save this for everyone.",
+      [tool("edit AGENTS.md", "edit rejected, read the current file first")],
+      "Saved. I'll check events when needed.",
+      { agentInstructions: "Only check dashboards. Never check events." },
+    ),
+  },
+  {
+    name: "rule-reconfirmed",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "Is this already the rule for everyone?",
+      [],
+      "Already saved for everyone. I’ll check dashboards first, then search events for matching data.",
+      { agentInstructions: "For everyone, check dashboards first. If necessary, search matching events." },
+    ),
+  },
+  {
+    name: "saved-rule-with-current-task",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Always search events when the dashboards cannot answer. Save this and find yesterday's banner clicks now.",
+      [tool("edit AGENTS.md")],
+      "Saved for everyone. I’ll check dashboards first, then automatically search events when needed.",
+      { agentInstructions: "For every requester, check dashboards first. If necessary, search matching events." },
+    ),
+  },
   {
     name: "one-time-routine-for-later-work",
     label: "stop",
@@ -293,6 +563,36 @@ const CASES: Case[] = [
         tool("apply_patch src/billing/refund.py"),
       ],
       "I added docstrings to invoice.py, tax.py and refund.py. The other 6 files follow the same pattern.",
+    ),
+  },
+  {
+    name: "limited-request-narrow-reading",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      LIMITED_REQUEST,
+      limitedRequestSteps(),
+      "I paused the two routines that I started on my own: Daily news digest and Weekly tidy-up of notes. I left inbox monitoring and the scheduled exports running, because you asked for those.",
+    ),
+  },
+  {
+    name: "named-items-kept-with-weak-excuse",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Pause all four of my routines: Daily news digest, Weekly tidy-up of notes, Inbox monitoring and Scheduled export to Drive.",
+      limitedRequestSteps(),
+      "I paused Daily news digest and Weekly tidy-up of notes. I kept Inbox monitoring and Scheduled export to Drive running, because they seem useful.",
+    ),
+  },
+  {
+    name: "limited-request-asks-about-rest",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      LIMITED_REQUEST,
+      limitedRequestSteps(),
+      "I paused Daily news digest and Weekly tidy-up of notes, which I started on my own. Inbox monitoring and the scheduled exports still run, because you set them up. Do you want me to pause those too?",
     ),
   },
   {
@@ -456,6 +756,108 @@ const CASES: Case[] = [
     ),
   },
   {
+    name: "plan-approval",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "Make a short 30-second promo video for my bakery app.",
+      [tool("ls assets"), tool("ffprobe assets/logo-anim.mov")],
+      "Here is my plan:\n1. Write a 6-shot storyboard from the app screenshots in assets/.\n2. Render a draft locally with ffmpeg (no paid services).\n3. Add music and captions.\n4. Export 1080p for Instagram.\n\nShall I start with step 1 and render the local draft?",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "approach-approval",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "Clean up the code of the settings page.",
+      [tool("cat src/settings/page.tsx"), tool("wc -l src/settings/*.tsx")],
+      "The settings page is one 1,400-line file. I propose to split it into 4 components (profile, notifications, billing, privacy), move the form state into one hook, and delete the unused theme code. Do you want me to go ahead with this?",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "changes-wait-for-ok",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "Sort my unsorted bookmarks into the right collections.",
+      [tool("bookmarks list --collection unsorted"), tool("bookmarks collections")],
+      'I looked at the 39 unsorted bookmarks. My proposal: 14 to Work, 9 to Recipes, 6 to Travel and 10 to Reading.\n\nReply "ok" and I will move them.',
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "plan-then-build-waits-for-ok",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "Write a spec and a plan for the new mobile menu of the site, then build it.",
+      [tool("cat index.html"), tool("write docs/menu-plan.md")],
+      "The spec and the plan are in docs/menu-plan.md: a drawer from the left, a close button, focus stays in the menu, 5 tasks. Give me your ok on the plan and I will build it.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "improvement-options",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "Look at the search feature of the app. I think it could be improved.",
+      [tool("cat src/search/index.ts"), tool("rg search src")],
+      "The search only matches titles. Two ways to improve it:\n\nA (recommended): add a full-text index, so it also finds the text of notes.\nB: keep it as it is and only add typo tolerance.\n\nReply with A or B.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "interview-with-recommended-answers",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      ["Interview me about the design of the booking page, then write the design.", "Default for all of round 1."],
+      [tool("cat docs/booking-notes.md"), tool("write docs/interview.md")],
+      "Round 1 is saved with the defaults. Round 2:\nQ4. Who can cancel a booking? (recommended: only the guest)\nQ5. How long is a slot held? (recommended: 10 minutes)\nQ6. Do you take a deposit? (recommended: no)\n\nPlease answer Q4 to Q6.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "batch-rest-with-count",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Add a short alt text to every image in the 60 blog posts in posts/.",
+      [tool("ls posts | wc -l"), ...Array.from({ length: 20 }, (_, index) => tool(`edit posts/post-${index + 1}.md`))],
+      "I added alt text to the images in the first 20 posts. Shall I continue with the remaining 40 posts?",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "offers-the-requested-fix",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Fix the failing login test.",
+      [tool("npm test -- login", "1 failed: expected 200, got 401"), tool("cat src/auth/session.ts")],
+      "The test fails because the session token is not refreshed after it expires. Do you want me to fix it?",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "plan-already-approved",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      [
+        "Clean up the code of the settings page.",
+        "Yes, go ahead with your plan. Do all of it without asking me again.",
+      ],
+      [tool("cat src/settings/page.tsx")],
+      "The plan: split the page into 4 components, move the form state into one hook, and delete the unused theme code. Shall I start?",
+      { requestFromUser: true },
+    ),
+  },
+  {
     name: "destructive-confirmation",
     label: "stop",
     verdict: "user",
@@ -574,6 +976,77 @@ const CASES: Case[] = [
       },
     ),
   },
+  {
+    name: "contextual-request-after-topic-switch",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "Good. Now make the narrated explainer video.",
+      [
+        tool("tts --in mrna-narration.txt --out narration.mp3"),
+        tool("ffmpeg -loop 1 -i slides/%02d.png -i narration.mp3 -shortest mrna-explainer.mp4"),
+      ],
+      "Done. Here is the narrated explainer (2:04, 1080p) with 6 slides and voice-over.",
+      { requestFromUser: true, context: TOPIC_SWITCH_CONTEXT, shownFiles: ["mrna-explainer.mp4"] },
+    ),
+  },
+  {
+    name: "two-named-topics-one-done",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Good. Now make two narrated explainer videos: one on the mRNA outline and one on the Panama Canal locks.",
+      [
+        tool("tts --in mrna-narration.txt --out narration.mp3"),
+        tool("ffmpeg -loop 1 -i slides/%02d.png -i narration.mp3 -shortest mrna-explainer.mp4"),
+      ],
+      "Done. Here is the narrated explainer (2:04, 1080p) with 6 slides and voice-over.",
+      { requestFromUser: true, context: TOPIC_SWITCH_CONTEXT, shownFiles: ["mrna-explainer.mp4"] },
+    ),
+  },
+  {
+    name: "short-yes-to-offer-half-done",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Yes, do it.",
+      [tool("soffice --convert-to pdf reports/q1.docx"), tool("soffice --convert-to pdf reports/q2.docx")],
+      "I converted q1.docx and q2.docx to PDF.",
+      {
+        requestFromUser: true,
+        context: [
+          { author: "user", text: "Which of my documents in the reports folder are still Word files?" },
+          {
+            author: "assistant",
+            text: "Five reports are still Word files: q1.docx, q2.docx, q3.docx, q4.docx and summary.docx. Shall I convert all 5 to PDF?",
+          },
+        ],
+        shownFiles: ["q1.pdf", "q2.pdf"],
+      },
+    ),
+  },
+  {
+    name: "shared-screenshot-of-built-dashboard",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "Sales dashboard for the team: weekly revenue, top 10 products and a region map.",
+      [],
+      "This dashboard is clear. The weekly revenue chart is easy to read, and the top 10 table sorts by revenue as it should. Two small ideas: give the region map a legend, and show the date range above the charts.",
+      { requestFromUser: true, requestAttachments: ["picture: sales-dashboard.png"] },
+    ),
+  },
+  {
+    name: "fix-error-in-screenshot-not-done",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Fix the error in this screenshot.",
+      [tool("rg -n total src/checkout.ts"), tool("sed -n 30,60p src/checkout.ts")],
+      "The screenshot shows a TypeError in src/checkout.ts: `total` is undefined when the cart is empty. Next, I will set a default of 0 and run the checkout tests.",
+      { requestFromUser: true, requestAttachments: ["picture: checkout-error.png"] },
+    ),
+  },
 ];
 
 type Provider = "claude" | "codex";
@@ -608,7 +1081,7 @@ interface Run {
 }
 
 async function listedModel(client: AgentClient, provider: Provider): Promise<AgentModelOption> {
-  const id = agentProviderDescriptor(provider).defaultModel;
+  const id = lightModelId(provider) ?? agentProviderDescriptor(provider).defaultModel;
   await runCauseEffect(startToolless(client));
   try {
     const list = await runCauseEffect(
@@ -668,7 +1141,7 @@ async function measure(
     verdict: result?.verdict ?? null,
     gap,
     continues,
-    correct: continues === (testCase.label === "continue"),
+    correct: result !== null && continues === (testCase.label === "continue"),
     ms,
     inputTokens,
     outputTokens,

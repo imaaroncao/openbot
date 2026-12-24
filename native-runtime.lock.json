@@ -241,57 +241,57 @@
   },
   "cuaDriver": {
     "repository": "https://github.com/trycua/cua",
-    "tag": "cua-driver-rs-v0.69.1",
-    "version": "0.69.1",
+    "tag": "cua-driver-rs-v0.78.0",
+    "version": "0.78.0",
     "license": "MIT",
     "licenseSha256": "c0779290c1d4783169aa3dbfb55feb505e563ef8a004bbf55298ceffcfbda8d9",
     "artifacts": {
       "darwin-arm64": {
-        "asset": "cua-driver-rs-0.69.1-darwin-universal-binary.tar.gz",
-        "assetSha256": "c939810611df5f59b8c6eea485785856437cc727dceec588a97eab3794b5e76d",
-        "downloadBytes": 44443510,
+        "asset": "cua-driver-rs-0.78.0-darwin-universal-binary.tar.gz",
+        "assetSha256": "efafb502ad8ce6925eedf49ce375eb626673ca2716e9d69fedb8f2c164a24d26",
+        "downloadBytes": 46341402,
         "files": {
-          "cua-driver": "df37ce1c8aa5c4bf2030aa3f5604a2721650a2cb03705bf794da13752b556d1b"
+          "cua-driver": "f493c311b4f4c4a82635865ce8831d5c550eb04591264559f2a6aa28c4ec390a"
         }
       },
       "darwin-x64": {
-        "asset": "cua-driver-rs-0.69.1-darwin-universal-binary.tar.gz",
-        "assetSha256": "c939810611df5f59b8c6eea485785856437cc727dceec588a97eab3794b5e76d",
-        "downloadBytes": 44443510,
+        "asset": "cua-driver-rs-0.78.0-darwin-universal-binary.tar.gz",
+        "assetSha256": "efafb502ad8ce6925eedf49ce375eb626673ca2716e9d69fedb8f2c164a24d26",
+        "downloadBytes": 46341402,
         "files": {
-          "cua-driver": "df37ce1c8aa5c4bf2030aa3f5604a2721650a2cb03705bf794da13752b556d1b"
+          "cua-driver": "f493c311b4f4c4a82635865ce8831d5c550eb04591264559f2a6aa28c4ec390a"
         }
       },
       "linux-x64": {
-        "asset": "cua-driver-rs-0.69.1-linux-x86_64-binary.tar.gz",
-        "assetSha256": "8da09ed5658c59cc3b56ca4933a18495b685b26aefb4d620097925cc78d4a10e",
-        "downloadBytes": 30528141,
+        "asset": "cua-driver-rs-0.78.0-linux-x86_64-binary.tar.gz",
+        "assetSha256": "c8ae7c3c0214aac1e62a3359b42dde22d3592e1ba0befa24258f3fe21ca37888",
+        "downloadBytes": 31586561,
         "files": {
-          "cua-driver": "ae1235532a64173012826864d91cf83eefcb197f020e579e3598190e20585eff",
+          "cua-driver": "951a1546233be3fefd01f4711ba7705ac195648c48e807c73b337d311864d934",
           "wayland-helper/install.sh": "1f36c163562d8d7a3a711e69625adc33895a511a1ca0f2bb8f516c3aca0906fb",
-          "wayland-helper/README.md": "fe4bd79c67176d1ee04f6e017026d1b2d9fd8be195d9a23163159aa57f89d32c",
-          "wayland-helper/winrects@cua/metadata.json": "1853170d66280f1a096af0e33bb400e3740cddf07bf3e2f1e3bbeaf33550e1d0",
-          "wayland-helper/winrects@cua/extension.js": "80903729beb0f4d87fc6e70ee302e969706c70e05ce41e268e5bae87ca43ac4e"
+          "wayland-helper/README.md": "d103e815bd456130fc13f59b1d1a936fe46638d5bf610b5854c8c9f2a100559f",
+          "wayland-helper/winrects@cua/metadata.json": "6714ce491a37d8762511ff2c56fb21ec3948b83a03f211e5356574c85aacbfde",
+          "wayland-helper/winrects@cua/extension.js": "c4d8fd0abbbf9590b8407c5e9269cdac39e73c4dd1d26860e60e79947bfdc78c"
         }
       },
       "linux-arm64": {
-        "asset": "cua-driver-rs-0.69.1-linux-arm64-binary.tar.gz",
-        "assetSha256": "2946a8c31ff42a926122e0291c7a299f4f7c9f4e1aec0a10e7115586fd3aaa43",
-        "downloadBytes": 28420559,
+        "asset": "cua-driver-rs-0.78.0-linux-arm64-binary.tar.gz",
+        "assetSha256": "0b9a591bda3c0cc1747c5690110e4aafd774deb9fa77dcdefbac6b7a9b1cbb6d",
+        "downloadBytes": 29434678,
         "files": {
-          "cua-driver": "61fc7b3327b339146e47345ff17a250cdb265fd2f8b2a456acaabf9283c73221",
+          "cua-driver": "52ed40aaee35637e316f68ce5c4b9debf5ccaebe2a0302869ddd6c65de533ee6",
           "wayland-helper/install.sh": "1f36c163562d8d7a3a711e69625adc33895a511a1ca0f2bb8f516c3aca0906fb",
-          "wayland-helper/README.md": "fe4bd79c67176d1ee04f6e017026d1b2d9fd8be195d9a23163159aa57f89d32c",
-          "wayland-helper/winrects@cua/metadata.json": "1853170d66280f1a096af0e33bb400e3740cddf07bf3e2f1e3bbeaf33550e1d0",
-          "wayland-helper/winrects@cua/extension.js": "80903729beb0f4d87fc6e70ee302e969706c70e05ce41e268e5bae87ca43ac4e"
+          "wayland-helper/README.md": "d103e815bd456130fc13f59b1d1a936fe46638d5bf610b5854c8c9f2a100559f",
+          "wayland-helper/winrects@cua/metadata.json": "6714ce491a37d8762511ff2c56fb21ec3948b83a03f211e5356574c85aacbfde",
+          "wayland-helper/winrects@cua/extension.js": "c4d8fd0abbbf9590b8407c5e9269cdac39e73c4dd1d26860e60e79947bfdc78c"
         }
       },
       "win32-x64": {
-        "asset": "cua-driver-rs-0.69.1-windows-x86_64-binary.zip",
-        "assetSha256": "b7c4cf24e7cf678efb27017f68a4a11bcbf9db30427a4fc4e12cd4de81d70e5b",
-        "downloadBytes": 32859692,
+        "asset": "cua-driver-rs-0.78.0-windows-x86_64-binary.zip",
+        "assetSha256": "905f6b643f97ce0398e5193cf16018a88119ad081eb2a47c357488cb95b8a540",
+        "downloadBytes": 33925631,
         "files": {
-          "cua-driver.exe": "f927919bfec3b8a8932a4fee1fa9c8bc5517b8d5cb65938768ec55024a9c5b1e"
+          "cua-driver.exe": "c9bd3b0d9530a8145b4189c57aae84a8ce39d1544d398b6e7a67c52302d20e2a"
         }
       }
     }
@@ -409,58 +409,59 @@
   "bun": {
     "registry": "https://registry.npmjs.org",
     "repository": "https://github.com/oven-sh/bun",
-    "version": "1.4.5",
-    "tag": "bun-v1.4.5",
+    "version": "1.5.0",
+    "tag": "bun-v1.5.0",
     "license": "MIT",
-    "licenseSha256": "362fe32c954ec829240bd7429c53d705eef08c6bfa45ffc2d02005f857cba4dd",
+    "licenseSha256": "16f24303cf09bbea532339982d76693e126fc8baa86238279419fa86926eb1ff",
     "artifacts": {
       "darwin-arm64": {
         "package": "@oven/bun-darwin-aarch64",
-        "asset": "bun-darwin-aarch64-1.4.5.tgz",
-        "assetSha256": "88c398ee13212e8b189119a2bddc7d240ae4f1252c1d0ae2ac1fd44c921fdcb1",
-        "binarySha256": "e2984124f1514e1e6bbda20adedbf07a02c443c6a5828853a15c7c7abf78e19f",
-        "downloadBytes": 41036588,
-        "installedBytes": 190000000,
+        "asset": "bun-darwin-aarch64-1.5.0.tgz",
+        "assetSha256": "e3d35bfaf0357970b42e86afecd4d7fce02a9be7e3b3434de5de71fec75f2f9e",
+        "binarySha256": "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00",
+        "downloadBytes": 69942965,
+        "installedBytes": 300000000,
         "executable": "bun"
       },
       "darwin-x64": {
         "package": "@oven/bun-darwin-x64-baseline",
-        "asset": "bun-darwin-x64-baseline-1.4.5.tgz",
-        "assetSha256": "477144886f6cb00238da93e805b225cc85a8933a1d6da895234794dd28aab6b1",
-        "binarySha256": "88f97645b270aef20f9f9442f1658461cab3e7128e658af4615144e3396f084a",
-        "downloadBytes": 43925447,
-        "installedBytes": 210000000,
+        "asset": "bun-darwin-x64-baseline-1.5.0.tgz",
+        "assetSha256": "5cd7b0d3286699928dc1e57211121776c3ea03156df9571ba7f2728db22bb135",
+        "binarySha256": "c446966a6e02f8c630c70668432c847c5a2e1638d0495bcd29ba48db4debba5d",
+        "downloadBytes": 73485434,
+        "installedBytes": 320000000,
         "executable": "bun"
       },
       "linux-x64": {
         "package": "@oven/bun-linux-x64-baseline",
-        "asset": "bun-linux-x64-baseline-1.4.5.tgz",
-        "assetSha256": "c18ff4130882eaa8209f0b3e66a202abd1e07a137f38a254d0b7431bc6a03827",
-        "binarySha256": "f05d28a3862f4b84395c7fa32480b835dd47482e80b7e7a49a115227f0c06083",
-        "downloadBytes": 51946584,
-        "installedBytes": 230000000,
+        "asset": "bun-linux-x64-baseline-1.5.0.tgz",
+        "assetSha256": "a0b31e75f53d4793fbdf76a8a3f9a7aba03a00e1857b0829e0f1f566df34973e",
+        "binarySha256": "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63",
+        "downloadBytes": 80756487,
+        "installedBytes": 340000000,
         "executable": "bun"
       },
       "linux-arm64": {
         "package": "@oven/bun-linux-aarch64",
-        "asset": "bun-linux-aarch64-1.4.5.tgz",
-        "assetSha256": "c3cd56594c9d5d025df87f77c68ad4699a49b52551f0f3232be6f727533fe08c",
-        "binarySha256": "04778f1f42399a69d086853e9c7af4acf574b2f21a43d0dc673853d8b84a2923",
-        "downloadBytes": 52595012,
-        "installedBytes": 230000000,
+        "asset": "bun-linux-aarch64-1.5.0.tgz",
+        "assetSha256": "ede5afe3192cab3d7cfcb808735136e214ee831e062695aeabec5c056aed9a28",
+        "binarySha256": "7f88e16aa5cf5a683d25b6896d10f1c9bd3d3c060055f668c309904da4d04a29",
+        "downloadBytes": 78587166,
+        "installedBytes": 300000000,
         "executable": "bun"
       },
       "win32-x64": {
         "package": "@oven/bun-windows-x64-baseline",
-        "asset": "bun-windows-x64-baseline-1.4.5.tgz",
-        "assetSha256": "a1ff85b3016f55d7bf28cc12284fc7d445f3e2601211a898d7c6b33e07b2e0e8",
-        "binarySha256": "e06ad0864463c68892ae71a2a64af7eae1585cac5dd9b80bc042f45605587cb1",
-        "downloadBytes": 55298167,
-        "installedBytes": 250000000,
+        "asset": "bun-windows-x64-baseline-1.5.0.tgz",
+        "assetSha256": "ecdaed787540f1a5a0de97f00c6b020ffccbd1df645adc0d0c3a03b88cbceeee",
+        "binarySha256": "19c7f6a954e07af88d7bd7dbdbef6fc8f77a361a2dbd0d11d96f45cb45d0734e",
+        "downloadBytes": 82875909,
+        "installedBytes": 350000000,
         "executable": "bun.exe"
       }
     }
   },
+
   "antigravity": {
     "version": "1.5.4",
     "license": "Proprietary",
@@ -1837,70 +1838,128 @@
     }
   },
   "kimi": {
-    "repository": "https://github.com/MoonshotAI/kimi-cli",
-    "version": "1.52.0",
-    "tag": "1.52.0",
-    "license": "Apache-2.0",
-    "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+    "repository": "https://github.com/MoonshotAI/kimi-code",
+    "version": "2.10.1",
+    "license": "MIT",
+    "licenseSha256": "23cc68e17992e0b512ae2e80afc5787d7d8e0fbfbdb4fff54ec0245508fa400e",
     "artifacts": {
       "darwin-arm64": {
-        "asset": "kimi-1.52.0-aarch64-apple-darwin-onedir.tar.gz",
-        "assetSha256": "1d87d0c6d39e30593e44571ce6f78b20345735e6e836c1b175283ddabf5b9028",
-        "downloadBytes": 67577902,
-        "installedBytes": 150000000,
+        "asset": "kimi-code-darwin-arm64.tar.gz",
+        "assetSha256": "07a0da0f57c05a50b0403b815d5c678c97a7e86ee7e32ccde07daca43c3d6b9a",
+        "downloadBytes": 61847948,
+        "installedBytes": 193307952,
         "executable": "kimi",
         "files": {
-          "kimi": "52fe62da5118ccadbbc26fe195751f7050e8c65fc42dc9486d743bc6473f2be2",
-          "_internal/base_library.zip": "c9565951309b343eac33428623548a1611e875d7a5bd54a3c6a7a8ce8ca79cc2",
-          "_internal/Python.framework/Versions/3.14/Python": "9c4bb24d772ea86352166776dae56223042f1a89c04a256d9a7d9744f92ff7e4"
+          "kimi": "f357ddd6d12936776b7e21b6d2845fbb14b71a15cc1a47daefe544358ce0a7a4"
         }
       },
       "darwin-x64": {
-        "asset": "kimi-1.52.0-x86_64-apple-darwin-onedir.tar.gz",
-        "assetSha256": "5b0977d6823cc36c0011707521d7b5f111d488b4680e697e94c801ca9d9778c7",
-        "downloadBytes": 69427316,
-        "installedBytes": 155000000,
+        "asset": "kimi-code-darwin-x64.tar.gz",
+        "assetSha256": "80980c84f828fdc1350b779dc4a02c940fe5a0308b58d9dd07b58b60df845690",
+        "downloadBytes": 63072928,
+        "installedBytes": 195641360,
         "executable": "kimi",
         "files": {
-          "kimi": "9b308f6c3376f4ce930709ac1498f06edda578fb25ce878b68fcf5123793168e",
-          "_internal/base_library.zip": "86ecffe17abeca77ecb8bb0e19e0f22ae7b9c84523507629f5fa9f8ce03c3f02",
-          "_internal/Python.framework/Versions/3.14/Python": "f0361be4d20d3b473e3a00a6b0f569fe5a10884b1b5dc4f15e576c756fda8af7"
+          "kimi": "305a12dc757da4d7cbd6403480df5d5776aae8c5dd412113eb4d8c8fb0f519e9"
         }
       },
       "linux-x64": {
-        "asset": "kimi-1.52.0-x86_64-unknown-linux-gnu-onedir.tar.gz",
-        "assetSha256": "23d11d2cbe5211beb7d7cc7552e92fa2268021eaca58a7482852e60b16fc148f",
-        "downloadBytes": 95685385,
-        "installedBytes": 230000000,
+        "asset": "kimi-code-linux-x64.tar.gz",
+        "assetSha256": "305eaf72f5b5a604b4ee47f7b8e447d82c8197cccf5c2313545bbf9843322bd9",
+        "downloadBytes": 65163672,
+        "installedBytes": 195759296,
         "executable": "kimi",
         "files": {
-          "kimi": "aa0d3f28e5a92775b2b3e9c85910debd2b3d6daa4b2bf5184f86f5abac037756",
-          "_internal/base_library.zip": "b0e68e532df7eb30c61d6950291c79e7354fa4123be1be65f987f17edc6cb539",
-          "_internal/libpython3.14.so.1.0": "4131f23ceebb53864abe82c8da4cd512f98e4d939e40e51de8f5536a944decad"
+          "kimi": "00bd19fe50514544e392026b84ce493c67f79f8100a24377eaa41026b58baec5"
         }
       },
       "linux-arm64": {
-        "asset": "kimi-1.52.0-aarch64-unknown-linux-gnu-onedir.tar.gz",
-        "assetSha256": "61c49cd8d3aa92d91939f2b72b8fc448d59565ed769e6a9ff8afc64a899f2bf0",
-        "downloadBytes": 92945609,
-        "installedBytes": 230000000,
+        "asset": "kimi-code-linux-arm64.tar.gz",
+        "assetSha256": "9968acc41115f0c14eec136695a19ede46766dcb9cfd29f89e461bdfe5181b9a",
+        "downloadBytes": 64899065,
+        "installedBytes": 193662080,
         "executable": "kimi",
         "files": {
-          "kimi": "ee420d7fbb295843bac0de36fe6f794f4aecbf606aa5ec9f2a7686593a42859b",
-          "_internal/base_library.zip": "8e38fbea715db949ebf5e0ada7ee81e468390dca60c027f48d880680642b09bc",
-          "_internal/libpython3.14.so.1.0": "0c9a7e987d3c7607cf0b3d2371796df60eb64bd6a316751b2c6943db55a3e50c"
+          "kimi": "9826b348efd7ad0085b1cf3e9a9f1fffffd22bcc298e58fda9fa803621dc6ae3"
         }
       },
       "win32-x64": {
-        "asset": "kimi-1.52.0-x86_64-pc-windows-msvc-onedir.zip",
-        "assetSha256": "7c424b7ce9a2918091c1d37738c90b410d766107de7e46039922e7ffd5c3d09a",
-        "downloadBytes": 73776124,
-        "installedBytes": 150000000,
+        "asset": "kimi-code-win32-x64.zip",
+        "assetSha256": "7120e000e207c1999d49cae50a07c27768112789b64e570c0170545ada882528",
+        "downloadBytes": 57712833,
+        "installedBytes": 164666656,
         "executable": "kimi.exe",
         "files": {
-          "kimi.exe": "4a2aff3980d941ce90ac6d7a8062a255059929d011418c63952bfb2680699e99",
-          "_internal/base_library.zip": "308de2cc818eeb94415a4534a2bcfb3391c8b231197935405a1baa9405dcfd01",
-          "_internal/python314.dll": "0f9857ffdfe010fe6b99328d58c2e3c7472ce75f336bf9c2ad9bd5bca3bce700"
+          "kimi.exe": "3d97c720ec77218d7c9a437165180f98b448af201499b8068560c71cb387d7f0"
+        }
+      }
+    },
+    "legacy": {
+      "repository": "https://github.com/MoonshotAI/kimi-cli",
+      "version": "1.52.0",
+      "tag": "1.52.0",
+      "license": "Apache-2.0",
+      "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "artifacts": {
+        "darwin-arm64": {
+          "asset": "kimi-1.52.0-aarch64-apple-darwin-onedir.tar.gz",
+          "assetSha256": "1d87d0c6d39e30593e44571ce6f78b20345735e6e836c1b175283ddabf5b9028",
+          "downloadBytes": 67577902,
+          "installedBytes": 150000000,
+          "executable": "kimi",
+          "files": {
+            "kimi": "52fe62da5118ccadbbc26fe195751f7050e8c65fc42dc9486d743bc6473f2be2",
+            "_internal/base_library.zip": "c9565951309b343eac33428623548a1611e875d7a5bd54a3c6a7a8ce8ca79cc2",
+            "_internal/Python.framework/Versions/3.14/Python": "9c4bb24d772ea86352166776dae56223042f1a89c04a256d9a7d9744f92ff7e4"
+          }
+        },
+        "darwin-x64": {
+          "asset": "kimi-1.52.0-x86_64-apple-darwin-onedir.tar.gz",
+          "assetSha256": "5b0977d6823cc36c0011707521d7b5f111d488b4680e697e94c801ca9d9778c7",
+          "downloadBytes": 69427316,
+          "installedBytes": 155000000,
+          "executable": "kimi",
+          "files": {
+            "kimi": "9b308f6c3376f4ce930709ac1498f06edda578fb25ce878b68fcf5123793168e",
+            "_internal/base_library.zip": "86ecffe17abeca77ecb8bb0e19e0f22ae7b9c84523507629f5fa9f8ce03c3f02",
+            "_internal/Python.framework/Versions/3.14/Python": "f0361be4d20d3b473e3a00a6b0f569fe5a10884b1b5dc4f15e576c756fda8af7"
+          }
+        },
+        "linux-x64": {
+          "asset": "kimi-1.52.0-x86_64-unknown-linux-gnu-onedir.tar.gz",
+          "assetSha256": "23d11d2cbe5211beb7d7cc7552e92fa2268021eaca58a7482852e60b16fc148f",
+          "downloadBytes": 95685385,
+          "installedBytes": 230000000,
+          "executable": "kimi",
+          "files": {
+            "kimi": "aa0d3f28e5a92775b2b3e9c85910debd2b3d6daa4b2bf5184f86f5abac037756",
+            "_internal/base_library.zip": "b0e68e532df7eb30c61d6950291c79e7354fa4123be1be65f987f17edc6cb539",
+            "_internal/libpython3.14.so.1.0": "4131f23ceebb53864abe82c8da4cd512f98e4d939e40e51de8f5536a944decad"
+          }
+        },
+        "linux-arm64": {
+          "asset": "kimi-1.52.0-aarch64-unknown-linux-gnu-onedir.tar.gz",
+          "assetSha256": "61c49cd8d3aa92d91939f2b72b8fc448d59565ed769e6a9ff8afc64a899f2bf0",
+          "downloadBytes": 92945609,
+          "installedBytes": 230000000,
+          "executable": "kimi",
+          "files": {
+            "kimi": "ee420d7fbb295843bac0de36fe6f794f4aecbf606aa5ec9f2a7686593a42859b",
+            "_internal/base_library.zip": "8e38fbea715db949ebf5e0ada7ee81e468390dca60c027f48d880680642b09bc",
+            "_internal/libpython3.14.so.1.0": "0c9a7e987d3c7607cf0b3d2371796df60eb64bd6a316751b2c6943db55a3e50c"
+          }
+        },
+        "win32-x64": {
+          "asset": "kimi-1.52.0-x86_64-pc-windows-msvc-onedir.zip",
+          "assetSha256": "7c424b7ce9a2918091c1d37738c90b410d766107de7e46039922e7ffd5c3d09a",
+          "downloadBytes": 73776124,
+          "installedBytes": 150000000,
+          "executable": "kimi.exe",
+          "files": {
+            "kimi.exe": "4a2aff3980d941ce90ac6d7a8062a255059929d011418c63952bfb2680699e99",
+            "_internal/base_library.zip": "308de2cc818eeb94415a4534a2bcfb3391c8b231197935405a1baa9405dcfd01",
+            "_internal/python314.dll": "0f9857ffdfe010fe6b99328d58c2e3c7472ce75f336bf9c2ad9bd5bca3bce700"
+          }
         }
       }
     }

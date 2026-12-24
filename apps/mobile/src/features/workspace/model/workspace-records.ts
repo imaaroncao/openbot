@@ -18,6 +18,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import type { TeamProtocolV2Json } from "@openbot/contracts/team-protocol/v2";
+import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 import type { MobileAgent } from "@/features/workspace/model/workspace-types";
 import { formatUpdatedAt } from "@/shared/lib/format-updated-at";
 import { currentText } from "@/shared/lib/text";
@@ -30,6 +31,7 @@ export type RemoteAgent = Pick<
     Pick<
       AgentSummary,
       | "provider"
+      | "setupGuide"
       | "model"
       | "reasoningEffort"
       | "pendingRuntime"
@@ -44,10 +46,11 @@ export function projectAgent(serverId: string, agent: RemoteAgent, avatarColor: 
   return {
     id: agent.id,
     serverId,
+    ...(agent.setupGuide ? { setupGuide: true } : {}),
     name: agent.name,
     title: agent.title,
     description: agent.description,
-    preview: agent.preview,
+    preview: cleanAgentMessageText(agent.preview),
     updatedLabel: formatUpdatedAt(agent.updatedAt),
     updatedAt: agent.updatedAt,
     provider: agent.provider,
@@ -120,6 +123,7 @@ export function decodeAgent(value: unknown): RemoteAgent {
   if (
     !isDynamicRecord(value) ||
     !isString(value.id) ||
+    (value.setupGuide !== undefined && value.setupGuide !== true) ||
     !isString(value.name) ||
     !isString(value.title) ||
     !isString(value.description) ||
@@ -132,6 +136,7 @@ export function decodeAgent(value: unknown): RemoteAgent {
   }
   return {
     id: value.id,
+    ...(value.setupGuide === true ? { setupGuide: true } : {}),
     name: value.name,
     title: value.title,
     description: value.description,

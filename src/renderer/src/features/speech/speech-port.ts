@@ -1,6 +1,7 @@
 import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
 
 export interface SpeechPort {
+  selectionSpeech: OpenBotDesktopApi["selectionSpeech"];
   voice: Pick<
     OpenBotDesktopApi["voice"],
     | "getSpeechSettings"
@@ -12,6 +13,7 @@ export interface SpeechPort {
     | "onSpeechModelStatus"
     | "speak"
     | "warmSpeech"
+    | "prepareAgent"
     | "keepRecording"
     | "getServer"
     | "onServerSettings"

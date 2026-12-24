@@ -1,5 +1,6 @@
+import { withCurrentAgentNames } from "@openbot/contracts/chat-tag-references";
 import type { ConversationMessage, QueueDelivery } from "@openbot/contracts/ipc";
-import { markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
+import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 import type { MobileAgentWait } from "@/features/workspace/model/agent-activity";
 
 export type AwaitingReplyState = "asked" | "working" | "replied" | "failed";
@@ -17,10 +18,12 @@ export function awaitingReplies(
   messages: readonly ConversationMessage[],
   replies: readonly QueueDelivery[],
   waits: Readonly<Record<string, MobileAgentWait>> = {},
+  agentName: (agentId: string) => string | undefined = () => undefined,
 ): AwaitingReply[] {
   const lastUserIndex = messages.findLastIndex((message) => message.author === "user");
   const lastRequestIndex = lastRequestIndexByRecipient(messages);
   const rows: AwaitingReply[] = [];
+  const waitHolders = new Map<string, AwaitingReply>();
   const shown = new Set<string>();
   messages.forEach((message, index) => {
     const exchange = message.exchange;
@@ -39,7 +42,7 @@ export function awaitingReplies(
           id,
           agentId: delivery.recipientAgentId,
           state: "replied",
-          preview: replyPreview(reply),
+          preview: replyPreview(reply, agentName),
           deliveryId: reply.id,
           wait: null,
         });
@@ -48,22 +51,42 @@ export function awaitingReplies(
       const state = deliveryState(delivery.status);
       const superseded = index < lastUserIndex || index < (lastRequestIndex.get(delivery.recipientAgentId) ?? index);
       if (!state || (state === "failed" && superseded)) continue;
-      const wait = state === "failed" ? null : (waits[delivery.recipientAgentId] ?? null);
-      rows.push({ id, agentId: delivery.recipientAgentId, state, preview: null, deliveryId: null, wait });
+      const row: AwaitingReply = {
+        id,
+        agentId: delivery.recipientAgentId,
+        state,
+        preview: null,
+        deliveryId: null,
+        wait: null,
+      };
+      rows.push(row);
+      if (state !== "failed") claimWait(waitHolders, row);
     }
   });
+  for (const [agentId, row] of waitHolders) row.wait = waits[agentId] ?? null;
   for (const reply of replies) {
     if (shown.has(reply.id) || reply.sender.kind !== "agent") continue;
     rows.push({
       id: reply.id,
       agentId: reply.sender.agentId,
       state: "replied",
-      preview: replyPreview(reply),
+      preview: replyPreview(reply, agentName),
       deliveryId: reply.id,
       wait: null,
     });
   }
   return [...rows.filter((row) => row.wait), ...rows.filter((row) => !row.wait)];
+}
+
+export function awaitingRepliesEnded(rows: readonly AwaitingReply[]): boolean {
+  return (
+    rows.some((row) => row.state === "failed") && rows.every((row) => row.state === "failed" || row.state === "replied")
+  );
+}
+
+function claimWait(holders: Map<string, AwaitingReply>, row: AwaitingReply): void {
+  const held = holders.get(row.agentId);
+  if (!held || row.state === "working" || held.state !== "working") holders.set(row.agentId, row);
 }
 
 function lastRequestIndexByRecipient(messages: readonly ConversationMessage[]): Map<string, number> {
@@ -83,8 +106,8 @@ function deliveryState(status: QueueDelivery["status"]): Exclude<AwaitingReplySt
   return null;
 }
 
-function replyPreview(reply: QueueDelivery): string {
+function replyPreview(reply: QueueDelivery, agentName: (agentId: string) => string | undefined): string {
   const result = /^\s*Result:[ \t]*(.*?)(?=^\s*Evidence:|(?![\s\S]))/imsu.exec(reply.text)?.[1]?.trim();
-  const text = markdownPreviewText(result || reply.text);
+  const text = markdownPreviewText(markdownPreviewSource(withCurrentAgentNames(result || reply.text, agentName)));
   return text || reply.attachments.map((file) => file.name).join(", ");
 }

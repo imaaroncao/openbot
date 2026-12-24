@@ -4,12 +4,20 @@ import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable, Writable } from "node:stream";
-import { type AgentSummary, isAgentSummary, LOCAL_SERVER_LIMIT, type ServerSummary } from "@openbot/contracts/ipc";
+import { FEEDBACK_LIMITS, parseFeedback } from "@openbot/contracts/feedback";
+import {
+  type AgentSummary,
+  isAgentSummary,
+  LOCAL_SERVER_ID,
+  LOCAL_SERVER_LIMIT,
+  type ServerSummary,
+} from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { registerSecretValue } from "@openbot/logging";
 import { Deferred, Duration, Effect, Exit, Schema, Scope, Semaphore } from "effect";
 import { CLAUDE_USER_CONFIG_DIR_VARIABLE, claudeUserConfigDirectory } from "../../backend/claude-user-config";
 import { causeHelpers } from "../../backend/effect-boundary";
+import { AuthApiError } from "../central-auth-manager";
 import type { RemoteMemberRecord } from "../central-auth-records";
 import {
   formatLocalServerCommand,
@@ -29,6 +37,8 @@ import type { TokenCipher } from "../remote-server-store";
 import { isLocalDevelopmentApi } from "../remote-server-urls";
 import type { RemoteWorkflowError } from "../remote-service-effects";
 import { validateServerName } from "../team-store";
+import { copyTelemetryPreference } from "../telemetry-preference";
+import type { DefaultServer, DefaultServerOwner } from "./default-server";
 import { LocalServerRegistry, type StoredLocalServer } from "./local-server-registry";
 
 export class LocalServerFailure extends Schema.TaggedError<LocalServerFailure>()("LocalServerFailure", {
@@ -176,6 +186,81 @@ const MARKETPLACE_READS: ReadonlyArray<{ method: "GET" | "POST"; download: boole
 
 const CONNECT_STARTS: ReadonlySet<string> = new Set(["/v2/slack/authorize", "/v2/discord/authorize"]);
 
+const decodeSimilarFeedback = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      title: Schema.String.check(Schema.isMaxLength(FEEDBACK_LIMITS.title)),
+      includeClosed: Schema.optional(Schema.Boolean),
+    }),
+  ),
+);
+const decodeFeedbackNumber = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) })),
+);
+
+const decodeFeedbackCommentOnly = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ commentOnly: Schema.optional(Schema.Boolean) })),
+);
+
+function sentFeedbackBody(body: string | undefined): string {
+  const feedback = parseFeedback(JSON.parse(body ?? ""));
+  if (!feedback) throw new Error("The feedback is not valid.");
+  const { commentOnly } = decodeFeedbackCommentOnly(body);
+  return JSON.stringify(commentOnly === undefined ? feedback : { ...feedback, commentOnly });
+}
+
+function similarFeedbackBody(body: string | undefined): string {
+  const { title, includeClosed } = decodeSimilarFeedback(body);
+  return JSON.stringify(includeClosed === undefined ? { title } : { title, includeClosed });
+}
+
+function feedbackNumberBody(body: string | undefined): string {
+  return JSON.stringify({ number: decodeFeedbackNumber(body).number });
+}
+
+const FEEDBACK_WRITES: ReadonlyMap<string, (body: string | undefined) => string> = new Map([
+  ["/v1/feedback", sentFeedbackBody],
+  ["/v1/feedback/similar", similarFeedbackBody],
+  ["/v1/feedback/withdraw", feedbackNumberBody],
+  ["/v1/feedback/follow-up", feedbackNumberBody],
+]);
+
+function allowedFeedbackWrite(
+  request: LocalServerMarketplaceRequest,
+  path: string,
+  decodeBody: (body: string | undefined) => string,
+): { path: string; init: RequestInit } | null {
+  if (request.method !== "POST" || request.download) return null;
+  try {
+    return {
+      path,
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decodeBody(request.body),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+type AccountErrorDetail = Pick<
+  Extract<LocalServerCommand, { type: "marketplace" }>,
+  "status" | "code" | "retryAfterSeconds"
+>;
+
+function accountErrorDetail(cause: unknown): AccountErrorDetail {
+  if (!(cause instanceof AuthApiError)) return {};
+  return {
+    status: cause.status,
+    code: cause.code,
+    ...(cause.retryAfterSeconds !== undefined && Number.isFinite(cause.retryAfterSeconds)
+      ? { retryAfterSeconds: cause.retryAfterSeconds }
+      : {}),
+  };
+}
+
 const installReceiptSchema = Schema.Struct({ receiptId: Schema.String });
 const decodeInstallReceipt = Schema.decodeUnknownSync(Schema.fromJsonString(installReceiptSchema));
 const connectStartSchema = Schema.Struct({
@@ -221,6 +306,8 @@ function allowedMarketplaceRead(
   if (url.origin !== apiOrigin || url.pathname.includes("%")) return null;
   if (CONNECT_STARTS.has(url.pathname))
     return url.search === "" ? allowedConnectStart(request, url.pathname, hostId) : null;
+  const feedbackBody = FEEDBACK_WRITES.get(url.pathname);
+  if (feedbackBody) return url.search === "" ? allowedFeedbackWrite(request, url.pathname, feedbackBody) : null;
   const allowed = MARKETPLACE_READS.some(
     (read) => read.method === request.method && read.download === request.download && read.path.test(url.pathname),
   );
@@ -245,6 +332,7 @@ export interface LocalServerListing {
 }
 
 export interface LocalServersOptions {
+  defaultServer?: { state: DefaultServer; owner: DefaultServerOwner; restartApp: () => void };
   registryPath: string;
   userDataRoot: string;
   agentRoot: string;
@@ -259,6 +347,7 @@ export interface LocalServersOptions {
   trash: (path: string) => Promise<void>;
   log: { info: (message: string) => void; warn: (message: string, detail?: unknown) => void };
   platform: NodeJS.Platform;
+  telemetryOff: () => boolean;
   spawn?: SpawnChild;
 }
 
@@ -301,6 +390,31 @@ export class LocalServers {
     this.#spawn = options.spawn ?? spawnProcess;
   }
 
+  get defaultServerDeleted(): boolean {
+    return this.#options.defaultServer?.state.deleted ?? false;
+  }
+
+  get cleanupPending(): boolean {
+    return this.#options.defaultServer?.state.cleanupPending ?? false;
+  }
+
+  recoveryAvailable(): boolean {
+    return this.#options.defaultServer?.state.recoveryAvailable(this.#options.account.accountId()) ?? false;
+  }
+
+  readonly recoverDefault = Effect.fn("LocalServers.recoverDefault")(function* (
+    this: LocalServers,
+    operation: "restore" | "discard",
+  ) {
+    const primary = this.#options.defaultServer;
+    if (!primary)
+      return yield* new LocalServerFailure({ cause: new Error(sourceText("error.remote.localServerNotFound")) });
+    yield* primary.state
+      .recover(primary.owner, () => this.workingAgents().length > 0, operation)
+      .pipe(toLocalServerFailure);
+    if (operation === "restore") primary.restartApp();
+  });
+
   workingAgents(): AgentSummary[] {
     return [...this.#working.values()].flat();
   }
@@ -328,7 +442,13 @@ export class LocalServers {
     };
   }
 
-  readonly accountChanged = Effect.fn("LocalServers.accountChanged")(
+  readonly accountChanged = Effect.fn("LocalServers.accountChanged")(function* (this: LocalServers) {
+    if (this.#stopped) return;
+    for (const id of this.#ready.keys()) this.#sendAccount(id);
+    yield* this.#publishForAccount();
+  });
+
+  readonly #publishForAccount = Effect.fn("LocalServers.publishForAccount")(
     function* (this: LocalServers) {
       if (this.#stopped) return;
       const accountId = this.#options.account.accountId();
@@ -340,6 +460,15 @@ export class LocalServers {
         this.#announcePublished();
       }
       if (accountId === null) return;
+      const primary = this.#options.defaultServer;
+      if (primary)
+        yield* primary.state
+          .removeFromAccount(accountId, (serverId) => this.#options.account.remove(serverId))
+          .pipe(
+            Effect.catch(({ cause }) =>
+              Effect.sync(() => this.#options.log.warn("Could not remove the default server from the account.", cause)),
+            ),
+          );
       yield* this.#removeDeletedHosts();
       for (const entry of this.#registry.servers) {
         const running = this.#running.get(entry.id);
@@ -428,6 +557,14 @@ export class LocalServers {
     serverId: string,
     from: "desktop" | "device" = "desktop",
   ) {
+    if (serverId === LOCAL_SERVER_ID) {
+      const primary = this.#options.defaultServer;
+      if (from !== "desktop" || !primary)
+        return yield* new LocalServerFailure({ cause: new Error(sourceText("error.remote.localServerNotFound")) });
+      yield* primary.state.request(primary.owner, () => this.workingAgents().length > 0).pipe(toLocalServerFailure);
+      primary.restartApp();
+      return;
+    }
     const entry = this.#registry.findByServerId(serverId);
     if (from === "desktop" || !this.#registry.removedHostIds.includes(serverId) || entry)
       yield* this.#forget(yield* this.#entry(serverId), from === "desktop");
@@ -474,6 +611,10 @@ export class LocalServers {
         entry.serverId && this.#published.has(entry.id) ? [entry.serverId] : [],
       ),
     );
+  }
+
+  setTelemetryOff(off: boolean): void {
+    for (const id of this.#running.keys()) this.#send(id, { type: "telemetry", off });
   }
 
   sendMembers(serverId: string): void {
@@ -556,6 +697,7 @@ export class LocalServers {
               type: "marketplace",
               id: request.id,
               error: cause instanceof Error ? cause.message : sourceText("error.team.requestFailed"),
+              ...accountErrorDetail(cause),
             }),
           ),
           Effect.flatMap((command) =>
@@ -568,6 +710,10 @@ export class LocalServers {
         { startImmediately: true },
       ),
     );
+  }
+
+  #sendAccount(id: string): void {
+    this.#send(id, { type: "account", signedIn: this.#options.account.accountId() !== null });
   }
 
   #send(id: string, command: LocalServerCommand): void {
@@ -686,6 +832,8 @@ export class LocalServers {
     yield* localIO(() => mkdir(paths.userData, { recursive: true, mode: 0o700 }));
     yield* localIO(() => mkdir(paths.agentRoot, { recursive: true }));
     const providerHomes = yield* ownProviderHomes(paths.userData);
+    const telemetryOff = this.#options.telemetryOff();
+    yield* copyTelemetryPreference(paths.userData, telemetryOff).pipe(toLocalServerFailure);
 
     const child = yield* localSync(() =>
       this.#spawn(
@@ -700,6 +848,7 @@ export class LocalServers {
     );
     const running: RunningChild = { child, stopping: false };
     this.#running.set(entry.id, running);
+    if (this.#options.telemetryOff() !== telemetryOff) this.#send(entry.id, { type: "telemetry", off: !telemetryOff });
     const ready = Deferred.makeUnsafe<LocalServerReady, LocalServerFailure>();
     if (child.stdout)
       createInterface({ input: child.stdout }).on("line", (line) => {
@@ -750,6 +899,7 @@ export class LocalServers {
       const summary = yield* this.#options.remoteServers.attachLocalServer(attach).pipe(toLocalServerFailure);
       this.#options.log.info(`A server on this computer started (pid ${child.pid ?? "unknown"}).`);
       this.#ready.set(entry.id, value);
+      this.#sendAccount(entry.id);
       const register = this.#accountSteps.withPermit(this.#publishUnlocked(entry, running));
       if (awaitRegistration) yield* register;
       else this.#background(register);

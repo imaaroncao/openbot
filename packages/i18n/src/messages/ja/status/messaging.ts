@@ -8,6 +8,8 @@ export const messages = {
   "status.messaging.requestRefused":
     "{name} からのメッセージはエージェントに届きませんでした。待機中のリクエストが多すぎたためです。エージェントが空いたらもう一度送ってください。",
   "status.messaging.failed": "OpenBot はこのリクエストを完了できませんでした。詳細は OpenBot のホストにあります。",
+  "status.messaging.stalled":
+    "エージェントが長い間進まなかったため、OpenBot はこのリクエストを終了しました。もう一度メッセージを送ってください。",
   "status.messaging.noAnswer": "OpenBot はテキストの回答を返さずに終了しました。",
   "status.messaging.noAgent":
     "ここで回答できるエージェントはまだいません。OpenBot で Slack Orchestrator を追加してください。",
@@ -59,6 +61,7 @@ export const messages = {
     "OpenBot はこのグループを接続できませんでした。考えられる原因: リンクの期限切れ、OpenBot サーバーのチャット数が上限に達している、または別の OpenBot アカウントがこのグループに接続されている。OpenBot でマーケットプレイス → アプリ → Telegram を開き、もう一度「グループに追加」を選択してください。",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Telegram で回答し、チームに依頼します",
+  "status.messaging.whatsappGroupFailed": "リクエストを完了できませんでした。",
   "status.messaging.whatsappNoAgent":
     "ここで回答できるエージェントはまだいません。OpenBot で WhatsApp Orchestrator を追加してください。",
   "status.messaging.whatsappApprovalMenu": "承認する場合は 1、拒否する場合は 2 と返信してください。",

@@ -79,7 +79,9 @@ export function backupModelOption(choice: AgentBackupModelChoice, source: Backup
     provider.off !== true &&
     provider.state === "available" &&
     model !== undefined &&
-    (accounts === undefined ? accountId === DEFAULT_PROVIDER_ACCOUNT_ID : account?.state === "connected");
+    (accounts === undefined
+      ? accountId === DEFAULT_PROVIDER_ACCOUNT_ID
+      : account?.state === "connected" || (accountId === DEFAULT_PROVIDER_ACCOUNT_ID && account?.state === "error"));
   return {
     key: `${choice.provider}\u0000${accountId}\u0000${choice.model}`,
     choice,
@@ -301,6 +303,7 @@ export function BackupModelsPage(props: BackupModelsPageProps) {
                     <Show when={props.picker} fallback={<span class="backup-models-name">{label(entry())}</span>}>
                       {(picker) => (
                         <ProviderModelPicker
+                          portalClass="backup-model-popover"
                           variant="field"
                           ariaLabel={t("agentSettings.backupModels.position", { position: index + 1 })}
                           provider={entry().choice.provider}

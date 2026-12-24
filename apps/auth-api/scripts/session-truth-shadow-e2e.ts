@@ -31,6 +31,7 @@ const down = new Set();
 let failChanges = false;
 let depth = 0;
 let patched = false;
+let rawAll = null;
 const directFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -106,6 +107,7 @@ function patch(env) {
     statements.set(bound, statements.get(this));
     return bound;
   };
+  rawAll = statementProto.all;
   for (const method of ["first", "all", "run", "raw"]) {
     statementProto[method] = guarded(statementProto[method], (self) => countStatement(self));
   }
@@ -250,6 +252,11 @@ async function ageEntry(key, ms) {
   return true;
 }
 
+async function dropEntry(key) {
+  const cache = await caches.open("auth-sessions");
+  return await cache.delete(await entryRequest(key));
+}
+
 async function breakChanges(on) {
   failChanges = on;
   const cache = await caches.open("auth-sessions");
@@ -271,6 +278,15 @@ export default {
       counts = emptyCounts();
       return Response.json(result);
     }
+    if (url.pathname === "${PROBE_PREFIX}/sql") {
+      const { sql } = await request.json();
+      try {
+        const { results } = await rawAll.call(env.DB.prepare(sql));
+        return Response.json([{ results }]);
+      } catch (error) {
+        return new Response(String(error?.stack ?? error), { status: 500 });
+      }
+    }
     if (url.pathname === "${PROBE_PREFIX}/changes") {
       const body = await request.json();
       await breakChanges(body.on);
@@ -279,6 +295,10 @@ export default {
     if (url.pathname === "${PROBE_PREFIX}/age") {
       const body = await request.json();
       return Response.json({ found: await ageEntry(body.key, body.ms) });
+    }
+    if (url.pathname === "${PROBE_PREFIX}/drop") {
+      const body = await request.json();
+      return Response.json({ found: await dropEntry(body.key) });
     }
     if (url.pathname === "${PROBE_PREFIX}/object") {
       const body = await request.json();
@@ -319,10 +339,25 @@ type Stage = Mode | "object" | "rollback";
 
 function stageVars(stage: Stage): Record<string, string> {
   if (stage === "object")
-    return { SESSION_TRUTH_MODE: "read", SESSION_TRUTH_SOURCE: "object", SESSION_DIRECTORY_FILL: "on" };
+    return {
+      SESSION_TRUTH_MODE: "read",
+      SESSION_TRUTH_SOURCE: "object",
+      ACTIVITY_TRUTH_MODE: "object",
+      SESSION_DIRECTORY_FILL: "on",
+    };
   if (stage === "rollback")
-    return { SESSION_TRUTH_MODE: "read", SESSION_TRUTH_SOURCE: "d1", SESSION_DIRECTORY_FILL: "on" };
-  return { SESSION_TRUTH_MODE: stage, SESSION_TRUTH_SOURCE: "d1", SESSION_DIRECTORY_FILL: "on" };
+    return {
+      SESSION_TRUTH_MODE: "read",
+      SESSION_TRUTH_SOURCE: "d1",
+      ACTIVITY_TRUTH_MODE: "object",
+      SESSION_DIRECTORY_FILL: "on",
+    };
+  return {
+    SESSION_TRUTH_MODE: stage,
+    SESSION_TRUTH_SOURCE: "d1",
+    ACTIVITY_TRUTH_MODE: "off",
+    SESSION_DIRECTORY_FILL: "on",
+  };
 }
 
 interface Worker {
@@ -529,25 +564,14 @@ async function stopWorker(worker: Worker): Promise<void> {
 }
 
 async function d1(worker: Worker, sql: string): Promise<readonly Record<string, Json>[]> {
-  const output = await run(
-    "bunx",
-    [
-      "wrangler",
-      "d1",
-      "execute",
-      "DB",
-      "--local",
-      "--persist-to",
-      worker.state,
-      "--config",
-      worker.config,
-      "--json",
-      "--command",
-      sql,
-    ],
-    worker.app,
-  );
-  return decodeRows(output.slice(output.indexOf("["))).flatMap((entry) => entry.results);
+  const response = await fetch(`${worker.origin}${PROBE_PREFIX}/sql`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sql }),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`SQL through the probe failed with ${response.status}: ${text.slice(0, 4_000)}`);
+  return decodeRows(text).flatMap((entry) => entry.results);
 }
 
 async function request(
@@ -610,7 +634,8 @@ async function scheduled(worker: Worker, cron: string, time = Date.now()): Promi
 }
 
 async function startEmail(worker: Worker, email: string) {
-  await d1(worker, "UPDATE email_login_challenges SET created_at = created_at - 120000; DELETE FROM auth_rate_limits");
+  await d1(worker, "UPDATE email_login_challenges SET created_at = created_at - 120000");
+  await d1(worker, "DELETE FROM auth_rate_limits");
   const response = await request(worker, "/v1/auth/email/start", { method: "POST", json: { email } });
   if (response.status !== 200) throw new Error(`The email sign-in did not start: ${JSON.stringify(response)}`);
   return decodeEmailStarted(response.body);
@@ -1424,6 +1449,15 @@ async function ageCachedAnswer(worker: Worker, key: string, ms: number): Promise
   return decodeFound(await response.text()).found;
 }
 
+async function dropCachedAnswer(worker: Worker, key: string): Promise<boolean> {
+  const response = await fetch(`${worker.origin}${PROBE_PREFIX}/drop`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+  });
+  return decodeFound(await response.text()).found;
+}
+
 function busy(answer: { status: number; body: Json }): boolean {
   return answer.status === 503 && JSON.stringify(answer.body).includes("session_check_unavailable");
 }
@@ -1573,6 +1607,7 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
   );
 
   const pAccess = await accessToken(worker, users.p.token);
+  await rename(worker, users.p.token, "Truth P");
   await objectState(worker, users.p.userId, { op: "inject", query: "DELETE FROM truth_profile", values: [] });
   const pRepaired = await request(worker, "/v1/me", { token: pAccess });
   const pState = await objectState(worker, users.p.userId);
@@ -1603,8 +1638,10 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
 
   const healthy = await flushedCounters(worker);
   check(
-    "object: the object answered the reads, with no failed object call",
-    added(healthy, "object.valid") >= 4 && Object.keys(healthy).every((kind) => !kind.startsWith("object.failed")),
+    "object: the object answered the reads, with no failed object call, and each auth read counts its path",
+    added(healthy, "object.valid") >= 4 &&
+      Object.keys(healthy).every((kind) => !kind.startsWith("object.failed")) &&
+      Object.keys(healthy).some((kind) => kind.startsWith("answer.auth.") && added(healthy, kind) > 0),
     healthy,
   );
 
@@ -1618,6 +1655,7 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
   await breakChangeList(outage, true);
   await objectState(outage, d.userId, { op: "down", on: true });
   const cachedAnswer = await request(outage, "/v1/me", { token: d.token });
+  const d3Aged = await ageCachedAnswer(outage, `session:${await sessionIdOf(outage, d3.token)}`, 61_000);
   const uncached = await request(outage, "/v1/me", { token: d3Access });
   const watchDown = await watchTicket(outage, dWatch, dKey);
   const aged = await ageCachedAnswer(outage, `token:${dHash}`, 61_000);
@@ -1629,8 +1667,9 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
   );
   check(
     "object down: with no cached answer, or one older than 60 s, the read gets a retryable 503, never a 401",
-    busy(uncached) && busy(watchDown) && aged && busy(agedAnswer),
+    d3Aged && busy(uncached) && busy(watchDown) && aged && busy(agedAnswer),
     {
+      d3Aged,
       uncached: { status: uncached.status, body: uncached.body },
       watch: { status: watchDown.status, body: watchDown.body },
       aged,
@@ -1653,6 +1692,71 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
       watchStatus === watchHealthy.status &&
       Object.keys(afterOutage).some((kind) => kind.startsWith("object.failed")),
     { statuses: recovered, watch: watchStatus ?? null, counters: afterOutage },
+  );
+
+  const d4 = await signIn(outage, "truth-d@example.test");
+  const d4Access = await accessToken(outage, d4.token);
+  const d4Hash = await tokenHashOf(d4.token);
+  const beforeLink = await flushedCounters(outage);
+  const linking = await start("object", true);
+  const dropped = await dropCachedAnswer(linking, `token:${d4Hash}`);
+  const linked = await measure(linking, "object mode: session-token read from the session copy", [d.userId], () =>
+    request(linking, "/v1/me/deletion", { token: d4.token }),
+  );
+  const afterLink = await flushedCounters(linking);
+  const linkCount = (kind: string) => (afterLink[kind] ?? 0) - (beforeLink[kind] ?? 0);
+  const tokenMisses = Object.keys(afterLink).filter(
+    (kind) => kind.startsWith("answer.auth.miss.token") && linkCount(kind) > 0,
+  );
+  check(
+    "object: a session token with no cached answer uses the cached answer of its session, with no object read",
+    dropped &&
+      linked.value.status === 200 &&
+      linkCount("answer.cached.linked") === 1 &&
+      tokenMisses.length === 0 &&
+      linked.action.d1Writes === 0,
+    { dropped, status: linked.value.status, tokenMisses, action: { ...linked.action } },
+  );
+  const linkedLogout = await request(linking, "/v1/auth/logout", { method: "POST", token: d4.token });
+  const afterLinkedLogout = [
+    (await request(linking, "/v1/me", { token: d4.token })).status,
+    (await request(linking, "/v1/me", { token: d4Access })).status,
+  ];
+  check(
+    "object: after a sign-out, a session token that used the answer of its session stops at once",
+    linkedLogout.status === 204 && afterLinkedLogout.every((status) => status === 401),
+    { signOut: linkedLogout.status, after: afterLinkedLogout },
+  );
+
+  const phones = [];
+  for (const name of ["Signed out iPhone", "Removed iPhone"]) {
+    const token = await signInMobile(linking, "truth-d@example.test", name);
+    await accessToken(linking, token);
+    phones.push({ token, id: await sessionIdOf(linking, token) });
+  }
+  const [signedOutPhone, removedPhone] = phones;
+  if (!signedOutPhone || !removedPhone) throw new Error("A phone session is missing.");
+  const phoneEnds = [
+    (await request(linking, "/v1/mobile-auth/session", { method: "DELETE", token: signedOutPhone.token })).status,
+    (
+      await request(linking, `/v1/mobile-auth/devices/${removedPhone.id}?includeDesktop=true`, {
+        method: "DELETE",
+        token: d.token,
+      })
+    ).status,
+  ];
+  const phoneCopies = [];
+  const phoneAfter = [];
+  for (const phone of phones) {
+    phoneCopies.push(await dropCachedAnswer(linking, `session:${phone.id}`));
+    phoneAfter.push((await request(linking, "/v1/me", { token: phone.token })).status);
+  }
+  check(
+    "object: a phone sign-out and a removed phone leave no cached answer of the session",
+    phoneEnds.every((status) => status < 300) &&
+      phoneCopies.every((found) => !found) &&
+      phoneAfter.every((status) => status === 401),
+    { ends: phoneEnds, copies: phoneCopies, after: phoneAfter },
   );
 
   const rollback = await start("rollback");

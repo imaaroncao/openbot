@@ -4,10 +4,12 @@ import {
   type DashboardCard,
   DashboardRefusal,
   type DashboardSnapshot,
+  withRefreshedDashboardCard,
 } from "@openbot/contracts/ipc";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useCallback } from "react";
+import { Alert } from "react-native";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
 import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import { appendComposerDraft } from "@/features/chat/model/composer-drafts";
@@ -23,6 +25,10 @@ export type DashboardRow =
   | { kind: "pair"; key: string; cards: readonly [DashboardCard, DashboardCard] }
   | { kind: "card"; key: string; card: DashboardCard };
 
+function pairable(card: DashboardCard): boolean {
+  return card.body.kind === "stat" && card.body.trend === undefined;
+}
+
 export function dashboardRows(cards: readonly DashboardCard[]): DashboardRow[] {
   const rows: DashboardRow[] = [];
   let index = 0;
@@ -30,7 +36,7 @@ export function dashboardRows(cards: readonly DashboardCard[]): DashboardRow[] {
     const card = cards[index];
     const next = cards[index + 1];
     if (!card) break;
-    if (card.body.kind === "stat" && next?.body.kind === "stat") {
+    if (next && pairable(card) && pairable(next)) {
       rows.push({ kind: "pair", key: `${card.id}+${next.id}`, cards: [card, next] });
       index += 2;
       continue;
@@ -69,9 +75,10 @@ function dashboardUpdatePrompt(card: DashboardCard): string {
 export function useDashboard(serverId: string) {
   const queryScope = useQueryScope();
   const queryClient = useQueryClient();
-  const { loadDashboard, changeDashboard } = useMobileWorkspaceActions();
+  const { loadDashboard, changeDashboard, refreshDashboardCard } = useMobileWorkspaceActions();
   const server = useMobileWorkspaceSelector((workspace) => workspace.servers.find((item) => item.id === serverId));
   const supported = useMobileWorkspaceSelector((workspace) => workspace.canUseDashboard(serverId));
+  const canRefresh = useMobileWorkspaceSelector((workspace) => workspace.canRefreshDashboardCard(serverId));
   const online = showsOnline(server);
   const queryKey = queryKeys.serverDashboard(queryScope, serverId);
   const query = useQuery({
@@ -125,5 +132,30 @@ export function useDashboard(serverId: string) {
     [serverId],
   );
 
-  return { server, online, supported, query, remove, move, askUpdate };
+  const refreshCard = useCallback(
+    async (card: DashboardCard) => {
+      const { t, errorMessage } = currentText();
+      try {
+        const { ok, card: saved } = await refreshDashboardCard(card.id, serverId);
+        if (saved) {
+          queryClient.setQueryData<DashboardSnapshot>(queryKeys.serverDashboard(queryScope, serverId), (snapshot) =>
+            snapshot ? withRefreshedDashboardCard(snapshot, card, saved) : undefined,
+          );
+        }
+        if (!ok) Alert.alert(t("common.refreshFailed"), card.title);
+        return ok;
+      } catch (error) {
+        showFailureAlert(
+          error,
+          "other",
+          t("common.refreshFailed"),
+          errorMessage(error, t("mobile.server.dashboard.tryAgain")),
+        );
+        return false;
+      }
+    },
+    [serverId, refreshDashboardCard, queryClient, queryScope],
+  );
+
+  return { server, online, supported, query, remove, move, askUpdate, canRefresh, refreshCard };
 }

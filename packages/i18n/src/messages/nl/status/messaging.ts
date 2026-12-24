@@ -8,6 +8,8 @@ export const messages = {
   "status.messaging.requestRefused":
     "Een bericht van {name} heeft de agent niet bereikt, omdat er te veel verzoeken wachtten. Stuur het opnieuw als de agent vrij is.",
   "status.messaging.failed": "OpenBot kon dit verzoek niet afronden. De OpenBot-host heeft de details.",
+  "status.messaging.stalled":
+    "De agent liet lange tijd geen voortgang zien, dus OpenBot heeft dit verzoek beëindigd. Stuur het bericht opnieuw.",
   "status.messaging.noAnswer": "OpenBot is klaar zonder geschreven antwoord.",
   "status.messaging.noAgent": "Er kan hier nog geen agent antwoorden. Voeg de Slack-orchestrator toe in OpenBot.",
   "status.messaging.delegated": "Een teamgenoot is ermee bezig. Het antwoord komt hier.",
@@ -59,6 +61,7 @@ export const messages = {
     "OpenBot kon deze groep niet verbinden. Mogelijke oorzaken: de link is verlopen, de OpenBot-server heeft het maximale aantal chats, of een ander OpenBot-account is verbonden met deze groep. Ga in OpenBot naar Marktplaats → Apps → Telegram en kies opnieuw 'Toevoegen aan een groep'.",
   "status.messaging.telegramOrchestratorName": "Telegram-orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Antwoordt in Telegram en vraagt het team",
+  "status.messaging.whatsappGroupFailed": "Ik kon je verzoek niet voltooien.",
   "status.messaging.whatsappNoAgent":
     "Er kan hier nog geen agent antwoorden. Voeg de WhatsApp-orchestrator toe in OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Antwoord 1 om goed te keuren of 2 om te weigeren.",

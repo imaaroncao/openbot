@@ -38,6 +38,8 @@ await installFakeAgent(executable, "pi-empty-answer", { FAKE_LOG: logPath, FAKE_
 const { AgentService } = await import("../src/backend/agent-service");
 const { AgentStore } = await import("../src/backend/agent-store");
 const { HistoryTools } = await import("../src/backend/agent/history-tools");
+const { isNoUpdateToolCall } = await import("../src/backend/agent/routine-quiet-runs");
+const { piMcpServerName } = await import("../src/backend/pi-mcp-names");
 const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
@@ -142,15 +144,23 @@ interface CaseResult {
   runs: number;
   errors: string[];
   lastAnswer: string | null;
+  steps: (string | undefined)[];
 }
 
 const report: {
   cases: Record<string, CaseResult>;
   failureNotices: { stored: string[]; history: string[]; afterRestart: string[] };
+  storedNoUpdateCalls: Record<string, boolean>;
   passed: boolean;
   failures: string[];
   error?: string;
-} = { cases: {}, failureNotices: { stored: [], history: [], afterRestart: [] }, passed: false, failures: [] };
+} = {
+  cases: {},
+  failureNotices: { stored: [], history: [], afterRestart: [] },
+  storedNoUpdateCalls: {},
+  passed: false,
+  failures: [],
+};
 
 const promptEntries = (): { text: string; sessionFile: string }[] =>
   existsSync(logPath)
@@ -201,9 +211,17 @@ try {
   const threadId = store.list().find((item) => item.id === agent.id)?.threadId;
   if (!threadId) throw new Error("The agent has no chat thread.");
 
+  const saveReaction = async (text: string) => {
+    const running = await waitFor(`the message "${text}" to run`, () =>
+      agents.listQueue(agent.id).deliveries.find((item) => item.text === text && item.status === "running"),
+    );
+    await runCauseEffect(mailbox.setReaction(agent.id, running.id, { kind: "agent", agentId: agent.id }, "👍"));
+    writeFileSync(join(root, "reaction-saved"), "");
+  };
   const runCase = async (text: string): Promise<CaseResult> => {
     const errorsBefore = errors.length;
     await runCauseEffect(agents.sendMessage({ agentId: agent.id, text }));
+    if (text.startsWith("REACT-WITH")) await saveReaction(text);
     const delivery = await waitFor(`the message "${text}" to settle`, () => {
       const found = agents.listQueue(agent.id).deliveries.find((item) => item.text === text);
       return found && ["completed", "failed", "interrupted", "cancelled"].includes(found.status) && idle(agent.id)
@@ -212,6 +230,7 @@ try {
     });
     const shown = database.readConversationPage(agent.id, threadId, { type: "latest" }, 200).messages;
     const turnStart = shown.findLastIndex((message) => message.author === "user" && message.text === text);
+    const turnId = shown.slice(turnStart + 1).find((message) => message.turnId)?.turnId;
     const answer = shown
       .slice(turnStart + 1)
       .findLast(
@@ -225,6 +244,7 @@ try {
         .filter((error) => error.agentId === agent.id)
         .map((error) => error.message),
       lastAnswer: answer?.text ?? null,
+      steps: (turnId ? database.readTurnTrace(threadId, turnId)?.steps : undefined)?.map((step) => step.text) ?? [],
     };
     report.cases[text] = result;
     return result;
@@ -246,6 +266,33 @@ try {
   };
 
   expect("an answer", await runCase("PLAIN"), "completed", [], "Done.");
+  const piOpenBot = `mcp__${piMcpServerName("local", "openbot")}`;
+  const userServer = `mcp__${piMcpServerName("external", "chat")}`;
+  const reactionTool = "react_to_user_message";
+  expect("only a reaction", await runCase(`REACT-WITH ${piOpenBot}__${reactionTool}`), "completed", []);
+  expect("only a reaction through tool_call", await runCase(`REACT-WITH ${piOpenBot}__tool_call`), "completed", []);
+  expect(
+    "a note and then a reaction",
+    await runCase(`REACT-WITH ${piOpenBot}__${reactionTool} NOTE-FIRST`),
+    "completed",
+    [],
+    "Enjoy your day.",
+  );
+  expect("a tool of a user's server", await runCase(`REACT-WITH ${userServer}__${reactionTool}`), "completed", [
+    NO_ANSWER_AFTER_STEPS,
+  ]);
+  const memorySearch = await runCase(`ANSWER-AFTER ${piOpenBot}__search_memories`);
+  expect("an answer after a memory search", memorySearch, "completed", [], "Done.");
+  if (!memorySearch.steps.includes(sourceText("status.agent.memoriesSearching")))
+    report.failures.push(`a memory search: the steps are ${JSON.stringify(memorySearch.steps)}.`);
+  for (const [tool, recognized] of [
+    [`${piOpenBot}__routine_no_update`, true],
+    [`${userServer}__routine_no_update`, false],
+  ] as const) {
+    const stored = isNoUpdateToolCall({ id: "stored", type: "dynamicToolCall", tool });
+    report.storedNoUpdateCalls[tool] = stored;
+    if (stored !== recognized) report.failures.push(`a stored ${tool} call: recognized is ${stored}.`);
+  }
   expect("an empty turn", await runCase("EMPTY-TURN"), "failed", [NO_ANSWER]);
   expect("reasoning and no answer", await runCase("REASONING-ONLY"), "failed", [NO_ANSWER]);
   expect("a step and no answer", await runCase("STEP-THEN-EMPTY"), "completed", [NO_ANSWER_AFTER_STEPS]);
@@ -265,9 +312,19 @@ try {
   if (unreadBody.lastAnswer !== "Done.")
     report.failures.push(`an unread request body: the last answer is ${JSON.stringify(unreadBody.lastAnswer)}.`);
 
+  const keyLimit = sourceText("error.provider.openrouterKeyLimit");
+  const temporaryLimit = sourceText("error.provider.openrouterInFlightBudget");
+  const creditLimit = sourceText("error.provider.openrouterCreditLimit");
+  expect("a key limit", await runCase("KEY-CAP"), "failed", [keyLimit]);
+  expect("a key limit with a token count", await runCase("KEY-METADATA"), "failed", [keyLimit]);
+  expect("a temporary limit", await runCase("TEMPORARY-BUDGET"), "failed", [temporaryLimit]);
+  expect("an unspecified limit", await runCase("UNKNOWN-BUDGET"), "failed", [creditLimit]);
+  expect("a reply that costs too much", await runCase("REPLY-COST"), "failed", [creditLimit]);
+  expect("an answer after a refusal", await runCase("RECOVERED"), "completed", [], "Done.");
+
   const failureNotices = (messages: readonly { itemType?: string | undefined; text: string }[]) =>
     messages.filter((message) => message.itemType === TURN_FAILURE_NOTICE_ITEM_TYPE).map((message) => message.text);
-  const expectedNotices = [NO_ANSWER, NO_ANSWER];
+  const expectedNotices = [NO_ANSWER, NO_ANSWER, keyLimit, keyLimit, temporaryLimit, creditLimit, creditLimit];
   report.failureNotices.stored = failureNotices(
     database.readConversationPage(agent.id, threadId, { type: "latest" }, 200).messages,
   );
@@ -282,9 +339,16 @@ try {
   const readText = read.contentItems.flatMap((item) => (item.type === "inputText" ? [item.text] : [])).join("");
   const page = JSON.parse(readText);
   const entries: unknown[] = isDynamicRecord(page) && Array.isArray(page.messages) ? page.messages : [];
-  report.failureNotices.history = entries.flatMap((entry) =>
-    isDynamicRecord(entry) && entry.author === "system" && entry.text === NO_ANSWER ? [NO_ANSWER] : [],
-  );
+  report.failureNotices.history = entries
+    .toReversed()
+    .flatMap((entry) =>
+      isDynamicRecord(entry) &&
+      entry.author === "system" &&
+      typeof entry.text === "string" &&
+      expectedNotices.includes(entry.text)
+        ? [entry.text]
+        : [],
+    );
   await runCauseEffect(agents.stop());
   database.close();
   const reopened = new OpenBotDatabase(userData);

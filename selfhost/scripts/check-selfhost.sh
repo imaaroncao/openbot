@@ -39,10 +39,14 @@ hook src/main/main-window.ts 'openSelfHostServerWindow(' "desktop server menu it
 hook src/main/provider-use-settings-store.ts 'SELF_HOST_REMOVED_PROVIDERS' "removed providers always off (OpenCode)"
 hook src/renderer/src/features/settings/stores/general-store.ts 'isSelfHostRemovedProvider(provider)' "Settings hides removed providers"
 hook src/renderer/src/features/onboarding/onboarding-provider-rows.ts 'isSelfHostRemovedProvider(option.id)' "setup hides removed providers"
-hook src/renderer/src/features/onboarding/FirstRunChoice.tsx 'isSelfHostRemovedProvider(FREE_PROVIDER)' "no free-models row"
+hook src/renderer/src/features/onboarding/first-run-profile.ts 'isSelfHostRemovedProvider(FREE_PROVIDER)' "no free-models choice (setup chat)"
+hook src/renderer/src/features/onboarding/FirstRunChat.tsx '<Show when={!isSelfHostRemovedProvider(FREE_PROVIDER)}>' "no 'start free instead' (setup chat)"
+hook src/renderer/src/features/onboarding/FirstRunFlow.tsx '|| isSelfHostRemovedProvider(FREE_PROVIDER)) return;' "no early free-models download"
+hook src/renderer/src/features/onboarding/FirstRunFlow.tsx '!isSelfHostRemovedProvider(FREE_PROVIDER)' "a skipped setup chat does not fall back to free models"
 hook apps/mobile/src/features/servers/model/provider-admin.ts 'isSelfHostRemovedProvider(provider)' "phone hides removed providers"
-hook src/main/provider-runtime-releases.ts 'imaaroncao/openbot/main/provider-runtime-blocklist.json' "provider blocklist from the fork"
-hook src/renderer/src/features/onboarding/FirstRunChoice.tsx 'vendorTelemetryEnabled && props.analyticsAsked' "no analytics opt-in (desktop setup)"
+hook src/main/provider-runtime-releases.ts 'imaaroncao/openbot/selfhost/provider-runtime-blocklist.json' "provider blocklist from the fork"
+hook src/main/provider-runtime-releases.ts 'imaaroncao/openbot/selfhost/native-runtime.lock.json' "pinned runtime versions from the fork"
+hook src/renderer/src/features/onboarding/FirstRunFlow.tsx '<Show when={vendorTelemetryEnabled}>' "no analytics opt-in (desktop setup)"
 hook src/renderer/src/features/web-client/WebApp.tsx 'vendorTelemetryEnabled && !analyticsAgreed()' "no analytics opt-in (web sign-in)"
 hook src/renderer/src/features/settings/SettingsGeneralTab.tsx '<Show when={vendorTelemetryEnabled}>' "no analytics switch (desktop settings)"
 hook src/renderer/src/features/web-client/WebAccountSettings.tsx '<Show when={vendorTelemetryEnabled}>' "no analytics switch (web settings)"
@@ -61,14 +65,17 @@ hook "apps/auth-api/src/routes/oauth/mcp-client[.]json.ts" 'client_id: `${origin
 hook packages/telemetry/src/self-host.ts 'export const vendorPromotionsEnabled: boolean = false;' "promotion switch off"
 hook src/renderer/src/features/conversation/social-follow-prompt.tsx 'if (!vendorPromotionsEnabled) return;' "no 'Tell a friend' toast"
 hook src/renderer/src/features/conversation/github-star-prompt.tsx 'if (!vendorPromotionsEnabled) return;' "no GitHub star toast"
-hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx 'vendorPromotionsEnabled && !mobileAppDismissed()' "no mobile-app sidebar card"
+hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx '    !mobileAppDismissed() &&' "no mobile-app sidebar card"
 hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx 'vendorPromotionsEnabled && chromeExtensionCardShown()' "no Chrome extension sidebar card"
-hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx '                vendorPromotionsEnabled &&' "no community sidebar card"
-hook src/renderer/src/features/web-client/WebWorkspace.tsx 'vendorPromotionsEnabled && !alertCards.shown() && !wrapped.promoShown()' "no community card (web)"
+hook src/renderer/src/features/sidebar/WorkspaceSidebar.tsx 'when={vendorPromotionsEnabled && promoted() &&' "no community sidebar card"
+hook src/renderer/src/features/web-client/WebWorkspace.tsx 'vendorPromotionsEnabled &&' "no community card (web)"
+hook src/main/self-host/network-guard.ts '"https://raw.githubusercontent.com/openbot-hub/",' "guard blocks the upstream org's new name (desktop)"
+hook apps/mobile/src/self-host/network-guard.ts '"https://raw.githubusercontent.com/openbot-hub/",' "guard blocks the upstream org's new name (phone)"
 hook src/renderer/src/features/web-client/WebPhoneAppScreen.tsx 'if (!vendorPromotionsEnabled) return false;' "no vendor phone-app screen (web)"
 hook src/main/application-services.ts 'registerMacBridgeDriver(() => cuaDriver.mcpServerConfig());' "Mac bridge gets the Computer Use driver"
 hook src/main/main-window.ts 'setMacBridge(item.checked)' "Mac bridge menu switch"
 hook src/main/application-services.ts 'timezone: () => serverTimezone.get().timezone,' "workflow MCP server gets the workflows and the agents"
+hook src/main/application-services.ts 'return client === "app" && phoneOrigin !== apiOrigin ? phoneOrigin : apiOrigin;' "MCP sign-in returns to the own server"
 
 # A second `onBeforeRequest` on a session replaces the guard's listener.
 # locked-data-page.ts (the start recovery window and other locked pages) cancels every request but data: URLs
@@ -82,7 +89,7 @@ fi
 
 # Vendor references in the app sources, compared with the reviewed baseline.
 current="$(grep -rnoE --include='*.ts' --include='*.tsx' --include='*.js' --include='*.json' \
-  'https?://[A-Za-z0-9.-]*openbot\.run[^"'"'"' `)]*|wss://[A-Za-z0-9.-]*openbot\.run[^"'"'"' `)]*|nightly-labs/openbot[A-Za-z0-9/._-]*|u\.expo\.dev[^"'"'"' ]*|openpanel' \
+  'https?://[A-Za-z0-9.-]*openbot\.run[^"'"'"' `)]*|wss://[A-Za-z0-9.-]*openbot\.run[^"'"'"' `)]*|nightly-labs/openbot[A-Za-z0-9/._-]*|openbot-hub/openbot[A-Za-z0-9/._-]*|u\.expo\.dev[^"'"'"' ]*|openpanel' \
   src apps/mobile/src apps/mobile/app.json packages/contracts/src packages/team-client/src packages/telemetry/src electron-builder.yml 2>/dev/null |
   grep -vE '\.(test|spec|stories)\.|/preview/|/stories/' | sed -E 's/:[0-9]+:/: /' | sort -u)"
 if [[ "${1:-}" == "--update-baseline" ]]; then

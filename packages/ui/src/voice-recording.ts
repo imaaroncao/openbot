@@ -1,5 +1,4 @@
 import { VOICE_AUDIO_LIMITS } from "@openbot/contracts/ipc";
-import { currentText } from "./text";
 
 export function appendVoiceTranscript(draft: string, transcript: string): string {
   const text = transcript.trim();
@@ -22,10 +21,7 @@ export async function recordingToSamples(recording: Blob): Promise<Float32Array>
     const decoded = await context.decodeAudioData(await recording.arrayBuffer());
     const mono = mixToMono(decoded);
     const resampled = resample(mono, decoded.sampleRate, VOICE_AUDIO_LIMITS.sampleRate);
-    if (resampled.length > VOICE_AUDIO_LIMITS.sampleRate * VOICE_AUDIO_LIMITS.maximumSeconds) {
-      throw new Error(currentText().t("app.voice.tooLong"));
-    }
-    return resampled;
+    return resampled.subarray(0, VOICE_AUDIO_LIMITS.sampleRate * VOICE_AUDIO_LIMITS.maximumSeconds);
   } finally {
     await context.close();
   }
@@ -96,8 +92,23 @@ const VOICE_NOISE_RISE_DB = 0.1;
 const VOICE_NOISE_MARGIN_DB = 6;
 const VOICE_PEAK_FALL_DB = 0.05;
 const VOICE_MIN_RANGE_DB = 12;
+const VOICE_DIGITAL_SILENCE_PEAK = 10 ** (VOICE_DIGITAL_SILENCE_DB / 20);
+const VOICE_SILENT_MICROPHONE_MS = 8_000;
 
-export function startVoiceMeter(stream: MediaStream, onLevels: (levels: number[]) => void): (() => void) | null {
+export async function isDigitallySilent(recording: Blob): Promise<boolean> {
+  try {
+    const samples = await recordingToSamples(recording);
+    return samples.length > 0 && samples.every((sample) => Math.abs(sample) <= VOICE_DIGITAL_SILENCE_PEAK);
+  } catch {
+    return false;
+  }
+}
+
+export function startVoiceMeter(
+  stream: MediaStream,
+  onLevels: (levels: number[]) => void,
+  onSilentMicrophone?: (silent: boolean) => void,
+): (() => void) | null {
   let levels: number[] = new Array(VOICE_LEVEL_COUNT).fill(0);
   onLevels(levels);
   let context: AudioContext | undefined;
@@ -115,6 +126,8 @@ export function startVoiceMeter(stream: MediaStream, onLevels: (levels: number[]
   let noiseDb = Number.POSITIVE_INFINITY;
   let peakDb = Number.NEGATIVE_INFINITY;
   let shown = 0;
+  let digitalSilenceFor = 0;
+  const meterContext = context;
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(samples);
     let sum = 0;
@@ -123,6 +136,11 @@ export function startVoiceMeter(stream: MediaStream, onLevels: (levels: number[]
     if (db > VOICE_DIGITAL_SILENCE_DB) {
       noiseDb = db < noiseDb ? db : Math.min(db, noiseDb + VOICE_NOISE_RISE_DB);
       peakDb = Math.max(db, peakDb - VOICE_PEAK_FALL_DB);
+      if (digitalSilenceFor >= VOICE_SILENT_MICROPHONE_MS) onSilentMicrophone?.(false);
+      digitalSilenceFor = 0;
+    } else if (meterContext.state === "running" && digitalSilenceFor < VOICE_SILENT_MICROPHONE_MS) {
+      digitalSilenceFor += VOICE_LEVEL_INTERVAL_MS;
+      if (digitalSilenceFor >= VOICE_SILENT_MICROPHONE_MS) onSilentMicrophone?.(true);
     }
     const range = Math.max(VOICE_MIN_RANGE_DB, peakDb - noiseDb - VOICE_NOISE_MARGIN_DB);
     const loudness = Math.min(1, Math.max(0, (db - noiseDb - VOICE_NOISE_MARGIN_DB) / range));
@@ -131,7 +149,6 @@ export function startVoiceMeter(stream: MediaStream, onLevels: (levels: number[]
     levels = [...levels.slice(1), shown];
     onLevels(levels);
   }, VOICE_LEVEL_INTERVAL_MS);
-  const meterContext = context;
   return () => {
     clearInterval(timer);
     void meterContext.close();

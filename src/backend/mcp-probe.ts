@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -22,9 +23,10 @@ import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/tran
 import { type CallToolRequest, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { GITHUB_CONNECTOR_MCP_SERVER_ID, type McpServerConfig } from "@openbot/contracts/ipc";
+import { isOutlookMcpUrl } from "@openbot/contracts/outlook-mcp";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Exit, Result, Schema, Scope, Semaphore } from "effect";
 import { z } from "zod";
 import { causeHelpers } from "./effect-boundary";
 import {
@@ -40,17 +42,19 @@ import {
 import { insufficientScopeChallenge, notConnected } from "./mcp-oauth-proxy";
 import {
   clearMcpCommandCache,
+  isPaperDesktopServer,
   type McpShapeFailed,
   type McpToolRuntimes,
   mcpHandoffHeaders,
   mcpLaunchEnvironment,
   NO_MCP_TOOL_RUNTIMES,
   type ResolvedMcpServer,
+  toMcpShapeFailed,
   type UsableMcpServer,
   usableMcpServer,
 } from "./mcp-provider-shapes";
 import { redactMcpSecrets, redactMcpValues } from "./mcp-redaction";
-import { hasSchemaLoop } from "./mcp-schema-loops";
+import { withMicrosoftGraphMcpFetch } from "./microsoft-graph-mcp";
 import { UNTRUSTED_CERTIFICATE_CODES } from "./tls-certificate-errors";
 
 const MCP_PROBE_TIMEOUT_MS = 30_000;
@@ -69,10 +73,12 @@ interface McpProbeResult {
 type McpProbeNeed = "sign_in" | "key";
 
 const MCP_PROBE_TOOL_NAMES = 50;
+export const MCP_PROBE_TOOL_NAME_LENGTH = 128;
 
 export interface McpProbeOutcome extends McpProbeResult {
   tools: string[];
   needs: McpProbeNeed | null;
+  scopeRefused?: true;
 }
 
 class McpProbeFailure extends Schema.TaggedError<McpProbeFailure>()("McpProbeFailure", {
@@ -100,6 +106,7 @@ export const inspectMcpServer = Effect.fnUntraced(function* (
   tools: McpToolRuntimes = NO_MCP_TOOL_RUNTIMES,
   oauth?: Pick<McpOAuthAuthority, "accessToken" | "signIn">,
   signInPlace: McpSignInPlace | null = null,
+  recordScopeRefusal?: McpOAuthAuthority["recordScopeRefusal"],
 ) {
   clearMcpCommandCache();
   return yield* Effect.acquireUseRelease(
@@ -116,7 +123,7 @@ export const inspectMcpServer = Effect.fnUntraced(function* (
                   .pipe(Effect.map((authorization) => ({ url: subject.url, authorization, proxied: false })))
             : undefined,
         );
-        return yield* probeMcpServerEffect(server, timeoutMs, signIn, signInPlace);
+        return yield* probeMcpServerEffect(server, timeoutMs, signIn, signInPlace, recordScopeRefusal);
       }),
     (signIn) => Effect.sync(() => signIn?.abandon()),
   );
@@ -133,10 +140,8 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
   args: McpToolArguments,
   tools: McpToolRuntimes,
   oauth?: Pick<McpOAuthAuthority, "accessToken">,
-): Effect.fn.Return<
-  { result: McpToolCallResult } | { error: string; refusedScope?: string | null; status?: number; answered?: true },
-  McpShapeFailed
-> {
+  kept?: McpToolSessionOwner,
+): Effect.fn.Return<McpToolCallOutcome, McpShapeFailed> {
   const server = yield* usableMcpServer(
     config,
     tools,
@@ -148,6 +153,7 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
       : undefined,
   );
   if (server.error !== undefined) return { error: boundedError(server.error) };
+  if (kept && server.config.transport === "http") return yield* kept.sessions.call(kept.owner, server, name, args);
   const timeoutMs = probeTimeoutMs(config);
   const seen: { challenge: McpChallenge | null } = { challenge: null };
   const called = yield* Effect.result(
@@ -162,38 +168,270 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
         catch: (cause) => new McpProbeFailure({ cause }),
       }),
       ({ client, transport }) =>
-        probeIo((signal) => client.connect(transport, { signal })).pipe(
-          Effect.timeoutOrElse({
-            duration: timeoutMs,
-            orElse: () => Effect.fail(new McpProbeFailure({ cause: new McpTimeout(timeoutMs) })),
-          }),
-          Effect.andThen(
-            probeIo((signal) =>
-              client.callTool({ name, arguments: args }, undefined, { signal, timeout: MCP_TOOL_CALL_TIMEOUT_MS }),
-            ),
-          ),
-        ),
+        connectToolClient(client, transport, timeoutMs).pipe(Effect.andThen(callToolOnClient(client, name, args))),
       ({ client, transport }) => closeQuietlyEffect(client, transport),
     ),
   );
   if (Result.isSuccess(called)) return { result: called.success };
-  const described = describeMcpError(called.failure.cause, config);
+  return toolCallFailure(called.failure.cause, server, seen.challenge);
+});
+
+type McpToolCallOutcome =
+  | { result: McpToolCallResult }
+  | { error: string; refusedScope?: string | null; status?: number; answered?: true };
+
+function connectToolClient(client: Client, transport: Transport, timeoutMs: number) {
+  return probeIo((signal) => client.connect(transport, { signal })).pipe(
+    Effect.timeoutOrElse({
+      duration: timeoutMs,
+      orElse: () => Effect.fail(new McpProbeFailure({ cause: new McpTimeout(timeoutMs) })),
+    }),
+  );
+}
+
+function callToolOnClient(client: Client, name: string, args: McpToolArguments) {
+  return probeIo((signal) =>
+    client.callTool({ name, arguments: args }, undefined, { signal, timeout: MCP_TOOL_CALL_TIMEOUT_MS }),
+  );
+}
+
+function toolCallFailure(
+  cause: unknown,
+  server: ResolvedMcpServer,
+  challenge: McpChallenge | null,
+): Exclude<McpToolCallOutcome, { result: McpToolCallResult }> {
+  const described = describeMcpError(cause, server.config);
   const error = boundedError(redactMcpValues(described, probeSecrets(server, null)));
-  const scope = seen.challenge?.scope;
-  const status = httpStatus(called.failure.cause);
-  const answered = status !== null || serverAnswered(called.failure.cause);
+  const scope = challenge?.scope;
+  const status = httpStatus(cause);
+  const answered = status !== null || serverAnswered(cause);
   return {
     error,
     ...(scope === undefined ? {} : { refusedScope: scope }),
     ...(status === null ? {} : { status }),
     ...(answered ? { answered: true } : {}),
   };
-});
+}
 
 function serverAnswered(error: unknown): boolean {
   return (
     error instanceof McpError && error.code !== ErrorCode.RequestTimeout && error.code !== ErrorCode.ConnectionClosed
   );
+}
+
+const MCP_TOOL_SESSION_IDLE_MS = 15 * 60_000;
+
+const MCP_TOOL_SESSION_SWEEP_MS = 60_000;
+
+const MCP_TOOL_SESSION_TERMINATE_TIMEOUT_MS = 5_000;
+
+interface KeptMcpToolSession {
+  readonly key: string;
+  readonly fingerprint: string;
+  readonly client: Client;
+  readonly transport: StreamableHTTPClientTransport;
+  readonly seen: { challenge: McpChallenge | null };
+  readonly connect: Effect.Effect<void, McpProbeFailure>;
+  connected: boolean;
+  retired: boolean;
+  ended: boolean;
+  active: number;
+  usedAt: number;
+}
+
+export interface McpToolSessionOwner {
+  readonly sessions: McpToolSessions;
+  readonly owner: string;
+}
+
+function toolSessionFingerprint(server: ResolvedMcpServer): string {
+  return createHash("sha256")
+    .update(JSON.stringify([server.config, server.url, server.authorization, server.proxied]))
+    .digest("base64url");
+}
+
+function toolSessionExpired(error: unknown, transport: StreamableHTTPClientTransport): boolean {
+  if (transport.sessionId === undefined || !(error instanceof StreamableHTTPError)) return false;
+  return (
+    error.code === 404 ||
+    ((error.code === 400 || error.code === 401) && /session|not initialized/iu.test(error.message))
+  );
+}
+
+export class McpToolSessions {
+  readonly #kept = new Map<string, KeptMcpToolSession>();
+  readonly #lock = Semaphore.makeUnsafe(1);
+  readonly #scope = Scope.makeUnsafe();
+  #sweeping = false;
+
+  readonly call = Effect.fnUntraced(function* (
+    this: McpToolSessions,
+    owner: string,
+    server: ResolvedMcpServer,
+    name: string,
+    args: McpToolArguments,
+  ): Effect.fn.Return<McpToolCallOutcome> {
+    const key = `${owner}\u0000${server.config.id}`;
+    const first = yield* this.#callOnce(key, server, name, args);
+    if (!first.expired) return first.outcome;
+    return (yield* this.#callOnce(key, server, name, args)).outcome;
+  });
+
+  readonly release = Effect.fnUntraced(function* (this: McpToolSessions, owner: string) {
+    yield* this.#closeWhere((session) => session.key.startsWith(`${owner}\u0000`));
+  });
+
+  readonly close = Effect.fnUntraced(function* (this: McpToolSessions) {
+    yield* this.#closeWhere(() => true);
+    yield* Scope.close(this.#scope, Exit.void);
+  });
+
+  readonly #callOnce = Effect.fnUntraced(function* (
+    this: McpToolSessions,
+    key: string,
+    server: ResolvedMcpServer,
+    name: string,
+    args: McpToolArguments,
+  ) {
+    const opened = yield* Effect.result(
+      Effect.acquireUseRelease(
+        this.#open(key, server),
+        (session) => {
+          const reused = session.connected;
+          return Effect.result(
+            session.connect.pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  session.connected = true;
+                }),
+              ),
+              Effect.andThen(callToolOnClient(session.client, name, args)),
+            ),
+          ).pipe(Effect.map((called) => ({ session, reused, called })));
+        },
+        (session) => this.#leave(session),
+      ),
+    );
+    if (Result.isFailure(opened))
+      return { expired: false, outcome: toolCallFailure(opened.failure.cause, server, null) };
+    const { session, reused, called } = opened.success;
+    if (Result.isSuccess(called)) return { expired: false, outcome: { result: called.success } };
+    const expired = reused && toolSessionExpired(called.failure.cause, session.transport);
+    if (expired) {
+      session.connected = false;
+      yield* this.#retire(session);
+    }
+    const refused = [401, 403].includes(httpStatus(called.failure.cause) ?? 0);
+    return {
+      expired,
+      outcome: toolCallFailure(called.failure.cause, server, refused ? session.seen.challenge : null),
+    };
+  });
+
+  #open(key: string, server: ResolvedMcpServer): Effect.Effect<KeptMcpToolSession, McpProbeFailure> {
+    return Effect.gen({ self: this }, function* () {
+      const fingerprint = toolSessionFingerprint(server);
+      const current = this.#kept.get(key);
+      if (current?.fingerprint === fingerprint) {
+        current.active += 1;
+        return { session: current, stale: null };
+      }
+      const seen: { challenge: McpChallenge | null } = { challenge: null };
+      const made = yield* Effect.try({
+        try: () => {
+          const client = new Client({ name: "openbot", version: "1" }, { capabilities: {} });
+          const transport = createTransport(server, null, (challenge) => {
+            seen.challenge = challenge;
+          });
+          if (!(transport instanceof StreamableHTTPClientTransport)) throw new Error("Expected an HTTP MCP transport.");
+          return { client, transport };
+        },
+        catch: (cause) => new McpProbeFailure({ cause }),
+      });
+      const connect = yield* Effect.cached(
+        connectToolClient(made.client, made.transport, probeTimeoutMs(server.config)),
+      );
+      const session: KeptMcpToolSession = {
+        key,
+        fingerprint,
+        ...made,
+        seen,
+        connect,
+        connected: false,
+        retired: false,
+        ended: false,
+        active: 1,
+        usedAt: Date.now(),
+      };
+      this.#kept.set(key, session);
+      return { session, stale: current ?? null };
+    }).pipe(
+      (opening) => this.#lock.withPermit(opening),
+      Effect.tap(({ stale }) =>
+        stale ? this.#retire(stale).pipe(Effect.forkIn(this.#scope), Effect.asVoid) : Effect.void,
+      ),
+      Effect.tap(() => this.#watchIdle()),
+      Effect.map(({ session }) => session),
+    );
+  }
+
+  #leave(session: KeptMcpToolSession): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      session.active -= 1;
+      session.usedAt = Date.now();
+      if (session.active > 0) return Effect.void;
+      if (session.retired || !session.connected) return this.#retire(session);
+      return Effect.void;
+    });
+  }
+
+  #retire(session: KeptMcpToolSession): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.#kept.get(session.key) === session) this.#kept.delete(session.key);
+      session.retired = true;
+      return session.active === 0 ? this.#end(session) : Effect.void;
+    });
+  }
+
+  #closeWhere(selected: (session: KeptMcpToolSession) => boolean): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      const closing = [...this.#kept.values()].filter(selected);
+      return Effect.forEach(closing, (session) => this.#retire(session), { concurrency: "unbounded", discard: true });
+    });
+  }
+
+  #watchIdle(): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.#sweeping) return Effect.void;
+      this.#sweeping = true;
+      const sweep: Effect.Effect<void> = Effect.sleep(MCP_TOOL_SESSION_SWEEP_MS).pipe(
+        Effect.andThen(
+          this.#closeWhere((session) => session.active === 0 && Date.now() - session.usedAt > MCP_TOOL_SESSION_IDLE_MS),
+        ),
+        Effect.andThen(
+          Effect.suspend(() => {
+            if (this.#kept.size > 0) return sweep;
+            this.#sweeping = false;
+            return Effect.void;
+          }),
+        ),
+      );
+      return sweep.pipe(Effect.forkIn(this.#scope), Effect.asVoid);
+    });
+  }
+
+  #end(session: KeptMcpToolSession): Effect.Effect<void> {
+    if (session.ended) return Effect.void;
+    session.ended = true;
+    const terminate =
+      session.connected && session.transport.sessionId !== undefined
+        ? probeIo(() => session.transport.terminateSession()).pipe(
+            Effect.timeoutOrElse({ duration: MCP_TOOL_SESSION_TERMINATE_TIMEOUT_MS, orElse: () => Effect.void }),
+            Effect.catch(() => Effect.void),
+          )
+        : Effect.void;
+    return terminate.pipe(Effect.andThen(closeQuietlyEffect(session.client, session.transport)));
+  }
 }
 
 interface McpChallenge {
@@ -211,8 +449,11 @@ const probeMcpServerEffect = Effect.fnUntraced(function* (
   timeoutMs: number,
   signIn: McpSignIn | null,
   signInPlace: McpSignInPlace | null,
-): Effect.fn.Return<McpProbeOutcome> {
+  recordScopeRefusal?: McpOAuthAuthority["recordScopeRefusal"],
+): Effect.fn.Return<McpProbeOutcome, McpShapeFailed> {
   const { config } = server;
+  if (server.reason === "command_not_found" && isPaperDesktopServer(config))
+    return { toolCount: 0, error: sourceText("error.backend.mcpPaperDesktopMissing"), tools: [], needs: null };
   if (server.error !== undefined) return { toolCount: 0, error: boundedError(server.error), tools: [], needs: null };
   const seen: { challenge: McpChallenge | null } = { challenge: null };
   const record = (next: McpChallenge) => {
@@ -252,6 +493,20 @@ const probeMcpServerEffect = Effect.fnUntraced(function* (
     return begun.success ? yield* afterSignIn(signIn) : found(first.success);
   }
   const unexplained = seen.challenge;
+  if (
+    !signIn &&
+    recordScopeRefusal &&
+    server.authorization &&
+    unexplained?.scope !== undefined &&
+    !hasCredentialHeader(config)
+  ) {
+    const refusal = yield* recordScopeRefusal(config.url, server.authorization, unexplained.scope).pipe(
+      toMcpShapeFailed,
+    );
+    if (refusal === "unavailable")
+      return { toolCount: 0, error: sourceText("error.backend.mcpOAuthScopeUnavailable"), tools: [], needs: null };
+    return { ...failure(first.failure.cause), scopeRefused: true };
+  }
   if (!signIn && signInPlace !== null && unexplained && !hasCredentialHeader(config)) {
     const lookupMs = timeoutMs - (Date.now() - startedAt);
     if (unexplained.status === 401 && !unexplained.bearer)
@@ -271,7 +526,7 @@ const probeMcpServerEffect = Effect.fnUntraced(function* (
       };
   }
   const remainingMs = timeoutMs - (Date.now() - startedAt);
-  if (!signIn && config.transport === "http" && httpStatus(first.failure.cause) === 400 && remainingMs > 0) {
+  if (!signIn && config.transport === "http" && refusesOlderHandshake(first.failure.cause) && remainingMs > 0) {
     const modern = yield* Effect.result(connectAndCountModernEffect(server, remainingMs));
     if (Result.isSuccess(modern)) return found(modern.success);
   }
@@ -372,6 +627,7 @@ const connectAndCountEffect = Effect.fnUntraced(function* (
   timeoutMs: number,
   signIn: McpSignIn | null,
   onChallenge: (challenge: McpChallenge) => void,
+  checkTool?: McpToolRule,
 ) {
   return yield* countOverEffect(timeoutMs, () => {
     const client = new Client(PROBE_CLIENT_INFO, { capabilities: {} });
@@ -380,7 +636,7 @@ const connectAndCountEffect = Effect.fnUntraced(function* (
       listTools: (params, options) => client.request({ method: "tools/list", params }, LISTED_TOOLS_PAGE, options),
       close: () => client.close(),
     };
-    return { client: lister, transport, connect: (signal) => client.connect(transport, { signal }) };
+    return { client: lister, transport, connect: (signal) => client.connect(transport, { signal }), checkTool };
   });
 });
 
@@ -416,35 +672,40 @@ interface ProbeConnection {
   client: ProbeClient;
   transport: Pick<Transport, "close">;
   connect: (signal: AbortSignal) => Promise<void>;
+  checkTool?: McpToolRule | undefined;
 }
 
 const countOverEffect = Effect.fnUntraced(function* (timeoutMs: number, open: () => ProbeConnection) {
   return yield* Effect.acquireUseRelease(
     Effect.try({ try: open, catch: (cause) => new McpProbeFailure({ cause }) }),
-    ({ client, transport, connect }) =>
+    ({ client, transport, connect, checkTool }) =>
       Effect.gen(function* () {
         yield* probeIo(connect).pipe(Effect.mapError((failure) => unreadableInitialize(failure, transport)));
-        return yield* countToolsEffect(client);
+        return yield* countToolsEffect(client, checkTool);
       }).pipe(
         Effect.timeoutOrElse({
           duration: timeoutMs,
           orElse: () => Effect.fail(new McpProbeFailure({ cause: new McpTimeout(timeoutMs) })),
         }),
-        Effect.catch((failure) => explainClosedEffect(failure, transport)),
+        Effect.catch((failure) => explainWithOutputEffect(failure, transport)),
       ),
     ({ client, transport }) => closeQuietlyEffect(client, transport),
   );
 });
 
-const explainClosedEffect = Effect.fnUntraced(function* (
+const explainWithOutputEffect = Effect.fnUntraced(function* (
   failure: McpProbeFailure,
   transport: Pick<Transport, "close">,
 ): Effect.fn.Return<never, McpProbeFailure> {
-  if (!(transport instanceof TailedStdioTransport) || !isConnectionClosed(failure.cause))
-    return yield* Effect.fail(failure);
+  const silent = failure.cause instanceof McpTimeout || isConnectionClosed(failure.cause);
+  if (!(transport instanceof TailedStdioTransport) || !silent) return yield* Effect.fail(failure);
   const output = yield* transport.output();
   if (!output.text) return yield* Effect.fail(failure);
-  return yield* Effect.fail(new McpProbeFailure({ cause: new McpServerExit(output.text, output.cut) }));
+  const cause =
+    failure.cause instanceof McpTimeout
+      ? new McpTimeout(failure.cause.timeoutMs, { output: output.text, cut: output.cut })
+      : new McpServerExit(output.text, output.cut);
+  return yield* Effect.fail(new McpProbeFailure({ cause }));
 });
 
 const MCP_STDERR_SHOWN = 1_000;
@@ -496,21 +757,31 @@ class TailedStdioTransport extends StdioClientTransport {
   }
 }
 
+export type McpToolRule = (name: string, inputSchema: unknown) => "unsupported_schema" | "unsupported_tool_name" | null;
+
+export interface UnsupportedMcpTool {
+  reason: NonNullable<ReturnType<McpToolRule>>;
+  detail: string;
+}
+
 interface ListedTools {
   count: number;
   names: string[];
-  recursive: string | null;
+  unsupported: UnsupportedMcpTool | null;
 }
 
-export const findRecursiveMcpTool = Effect.fnUntraced(function* (server: ResolvedMcpServer, timeoutMs: number) {
-  const listed = yield* Effect.result(connectAndCountEffect(server, timeoutMs, null, () => {}));
-  return Result.isSuccess(listed) ? listed.success.recursive : undefined;
+export const findUnsupportedMcpTool = Effect.fn("McpProbe.findUnsupportedTool")(function* (
+  server: ResolvedMcpServer,
+  timeoutMs: number,
+  checkTool: McpToolRule,
+) {
+  const listed = yield* Effect.result(connectAndCountEffect(server, timeoutMs, null, () => {}, checkTool));
+  return Result.isSuccess(listed) ? listed.success.unsupported : undefined;
 });
 
-const countToolsEffect = Effect.fnUntraced(function* (client: ProbeClient) {
+const countToolsEffect = Effect.fnUntraced(function* (client: ProbeClient, checkTool?: McpToolRule) {
   const seen = new Set<string>();
   const names: string[] = [];
-  let recursive: string | null = null;
   let count = 0;
   let cursor: string | undefined;
   for (;;) {
@@ -518,14 +789,20 @@ const countToolsEffect = Effect.fnUntraced(function* (client: ProbeClient) {
       client.listTools(cursor === undefined ? undefined : { cursor }, { signal }),
     );
     for (const tool of page.tools) {
-      if (names.length < MCP_PROBE_TOOL_NAMES) names.push(tool.name.slice(0, 128));
-      if (recursive === null && hasSchemaLoop(tool.inputSchema)) recursive = tool.name.slice(0, 128);
+      if (names.length < MCP_PROBE_TOOL_NAMES) names.push(tool.name.slice(0, MCP_PROBE_TOOL_NAME_LENGTH));
+      const reason = checkTool?.(tool.name, tool.inputSchema);
+      if (reason)
+        return {
+          count,
+          names,
+          unsupported: { reason, detail: tool.name.slice(0, MCP_PROBE_TOOL_NAME_LENGTH) },
+        } satisfies ListedTools;
     }
     count += page.tools.length;
     if (count >= INPUT_LIMITS.mcpToolCount)
-      return { count: INPUT_LIMITS.mcpToolCount, names, recursive } satisfies ListedTools;
+      return { count: INPUT_LIMITS.mcpToolCount, names, unsupported: null } satisfies ListedTools;
     cursor = page.nextCursor;
-    if (cursor === undefined || seen.has(cursor)) return { count, names, recursive } satisfies ListedTools;
+    if (cursor === undefined || seen.has(cursor)) return { count, names, unsupported: null } satisfies ListedTools;
     seen.add(cursor);
   }
 });
@@ -546,12 +823,16 @@ function createTransport(
     const headers = authProvider
       ? Object.fromEntries(config.headers.map(({ key, value }) => [key, value]))
       : mcpHandoffHeaders(server);
-    return new StreamableHTTPClientTransport(new URL(authProvider ? config.url : handoffUrl(server)), {
-      fetch: signIn
-        ? signIn.watchRegistration(
+    const transportFetch = signIn
+      ? signIn.watchRegistration(
+          withMicrosoftGraphMcpFetch(
             botProtectionRefusingFetch(secureOAuthFetch({ resource: config.url, mcpTraffic: true })),
-          )
-        : challengeRecordingFetch(onChallenge),
+            config.url,
+          ),
+        )
+      : challengeRecordingFetch(onChallenge, config.url);
+    return new StreamableHTTPClientTransport(new URL(authProvider ? config.url : handoffUrl(server)), {
+      fetch: transportFetch,
       ...(authProvider ? { authProvider } : {}),
       requestInit: { headers },
     });
@@ -571,9 +852,10 @@ function handoffUrl(server: ResolvedMcpServer): string {
   return server.proxied ? server.url : server.config.url;
 }
 
-function challengeRecordingFetch(onChallenge: (challenge: McpChallenge) => void): FetchLike {
+function challengeRecordingFetch(onChallenge: (challenge: McpChallenge) => void, resource: string): FetchLike {
+  const run = withMicrosoftGraphMcpFetch(fetchAgainWhenNotConnected, resource);
   return async (input, init) => {
-    const response = await refuseBotProtection(await fetchAgainWhenNotConnected(input, init), input);
+    const response = await refuseBotProtection(await run(input, init), input);
     if (response.status === 401 || response.status === 403) {
       const challenge = response.headers.get("www-authenticate") ?? "";
       const bearer = /(?:^|,)\s*bearer\b/iu.test(challenge);
@@ -639,6 +921,7 @@ function signInMetadata(url: string): string[] {
 }
 
 const advertisesOAuth = Effect.fnUntraced(function* (url: string, remainingMs: number, paths: readonly string[]) {
+  if (isOutlookMcpUrl(url)) return true;
   if (remainingMs <= 0) return null;
   const { origin } = new URL(url);
   const lookups = paths.map((path) =>
@@ -686,9 +969,17 @@ const closeQuietlyEffect = Effect.fnUntraced(function* (client: ProbeClient, tra
 });
 
 class McpTimeout extends Error {
-  constructor(readonly timeoutMs: number) {
+  constructor(
+    readonly timeoutMs: number,
+    readonly output: ServerOutput | null = null,
+  ) {
     super(`Timed out after ${timeoutMs}ms.`);
   }
+}
+
+interface ServerOutput {
+  readonly output: string;
+  readonly cut: boolean;
 }
 
 class McpInitializeUnreadable extends Error {
@@ -712,7 +1003,7 @@ class McpServerExit extends Error {
   }
 }
 
-function serverOutput(error: McpServerExit, config: McpServerConfig): string {
+function serverOutput(error: ServerOutput, config: McpServerConfig): string {
   const output = redactMcpSecrets(error.output, config).trim();
   if (!error.cut && output.length <= MCP_STDERR_SHOWN) return output;
   return `…${output.slice(-MCP_STDERR_SHOWN).replace(/^[\uDC00-\uDFFF]/u, "")}`;
@@ -730,6 +1021,11 @@ function describeMcpError(error: unknown, config: McpServerConfig, host = mcpSer
 }
 
 function describeMcpErrorText(error: unknown, config: McpServerConfig, host: string | null): string {
+  if (error instanceof McpTimeout && error.output)
+    return sourceText("error.backend.mcpServerNoAnswerWithOutput", {
+      seconds: Math.round(error.timeoutMs / 1000),
+      detail: serverOutput(error.output, config),
+    });
   if (error instanceof McpTimeout)
     return sourceText("error.backend.mcpServerNoAnswer", { seconds: Math.round(error.timeoutMs / 1000) });
   if (error instanceof UnauthorizedError) return sourceText("error.backend.mcpSignInNotAccepted");
@@ -848,6 +1144,12 @@ function describeConnectionFailure(error: unknown, url: string): string | null {
     if (isProtocolMismatch(current, code)) return sourceText("error.backend.mcpServerIncompatible");
   }
   return null;
+}
+
+function refusesOlderHandshake(error: unknown): boolean {
+  return (
+    httpStatus(error) === 400 || causeChain(error).some((current) => isProtocolMismatch(current, systemCode(current)))
+  );
 }
 
 function isProtocolMismatch(error: Error, code: string | null): boolean {

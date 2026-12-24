@@ -4,8 +4,11 @@
 
 ```text
 apps/
-  auth-api/          Public web and /app browser entry, accounts, memberships, connection tickets, and billing
+  auth-api/          Accounts, memberships, connection tickets, billing and shared TanStack route sources
+  landing/           Public site Worker, static article generation and the account service binding
+  web/               Static browser app at /app and its own assets
   browser-extension/ Chrome side panel (Manifest V3) that chats with the agents of a joined server, as the phone app does, and sends X posts to the X agent
+  obsidian-plugin/   Obsidian sidebar for a joined server. The Community directory reads the manifest from openbot-hub/openbot-obsidian.
   discord-app/       Developer Portal settings of the OpenBot Discord app (no code)
   mobile/            Expo React Native client for remote team hosts
   mobile-updates/    Cloudflare Worker that gives the mobile app its over-the-air updates from private R2 storage
@@ -135,15 +138,28 @@ SolidJS, provider, Cloudflare, and application code; and the account server to d
   for themselves, outside `openbot.db` and outside the migration runner. One file gives the agents
   one namespace and lets them join across each other's tables. Every agent can read and write every
   table; the `openbot_metadata` table records the agent that created each one, and that owner is the
-  only agent allowed to drop or alter it. SQLite's own authorizer refuses the other cases, so the
-  rule does not depend on reading the model's SQL. The agents own these schemas, so nothing copies
-  or migrates them before a release, and a table stays when the agent that made it is deleted. The
-  user deletes one from agent settings, which is the only way to remove a table whose owner is gone.
+  only agent allowed to drop or alter it while that agent exists. SQLite's own authorizer refuses the
+  other cases, so the rule does not depend on reading the model's SQL. The agents own these schemas, so nothing copies
+  or migrates them before a release, and a table stays when the agent that made it is deleted. Then
+  `list_tables` shows `ownerDeleted`, and any agent can drop or alter the table when the user asks. The
+  user can delete any table from agent settings. Two profiles on one computer share this file, but each
+  has its own `openbot.db`. So an owner counts as deleted only when it is not in the agent store and has
+  no folder in `~/OpenBot/Agents` or `~/OpenBot/Bots`, because deleting an agent removes its folder.
   OpenBot's own schema of the file (the `openbot_metadata` table) has a version in `PRAGMA
   user_version`. A file without one is version 1. The host refuses a file with a newer version, and
   changes nothing in it.
   The guidance the agents read ships as the managed skill `resources/managed-skills/openbot-data`,
-  beside site hosting and the skill creator, so the always-on prompt only names the tools.
+  beside site hosting, chart creation and the skill creator. The prompt names the data tools.
+  The database host counts the UTF-8 bytes of the JSON before it adds a row. The tool masks secrets
+  and checks the size again. This does not change the stored values. `query_data` returns
+  complete rows, up to 500 rows and 32,000 bytes per page, including its paging instructions.
+  If `truncated` is true, keep the same unique `ORDER BY` and increase the SQL `OFFSET` by
+  `returnedRows`. Each page is a new query. If the rows can change between calls, use a stable
+  key and a condition such as `WHERE id > ? ORDER BY id`. Select fewer columns or use `substr()`
+  if a single row is too large.
+  The host holds the schema lock while it reads all catalog pages and their owners. A table cannot
+  be added or removed between those reads. If the table definitions are too long, `list_tables`
+  gives names, owners and row counts with a query to read the definition of one table.
 - Renderer signals and stores are projections for the current screen only. They are not durable
   state, and one concern is one record - a row of parallel signals over its fields lets a screen
   hold states the product does not have.

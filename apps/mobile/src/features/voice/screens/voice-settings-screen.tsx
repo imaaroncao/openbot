@@ -1,11 +1,8 @@
-import { type CodexLiveVoice, SPEECH_SPEEDS, type SpeechVoice } from "@openbot/contracts/ipc";
+import { type CodexLiveVoice, SPEECH_SPEEDS, type SpeechVoice, WHISPER_LANGUAGES } from "@openbot/contracts/ipc";
 import type { MobileTranslate } from "@openbot/i18n/mobile";
 import { isRunningInExpoGo } from "expo";
 import { router } from "expo-router";
 import { Typography } from "heroui-native";
-import Check from "lucide-react-native/icons/check";
-import Play from "lucide-react-native/icons/play";
-import Square from "lucide-react-native/icons/square";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
@@ -25,6 +22,7 @@ import { SaveError } from "@/shared/components/save-error";
 import { haptics } from "@/shared/lib/haptics";
 import { speechRecognition } from "@/shared/lib/speech-recognition";
 import { useText } from "@/shared/lib/text";
+import { Check, Play, Square } from "@/shared/ui/icons";
 import { DictationLanguageSection } from "../components/dictation-language-section";
 import { GptLiveServerRows } from "../components/gpt-live-servers";
 import { PauseSlider } from "../components/pause-slider";
@@ -35,7 +33,7 @@ import { checkRecognitionModels } from "../model/recognition-models";
 import { canChangeReplySpeed } from "../model/reply-voice";
 import { conversationAudioSupported, speechNative } from "../model/speech-native";
 import { playVoiceCue } from "../model/voice-cues";
-import { chosenModelId, PREFERENCE_LANGUAGES, usePreferredLanguages, voiceModel } from "../model/voice-models";
+import { chosenModelId, usePreferredLanguages, voiceModel } from "../model/voice-models";
 import {
   loadCarVoiceProfile,
   loadVoiceProfile,
@@ -366,7 +364,7 @@ export function VoiceSettingsScreen() {
               ? t("mobile.settings.dictation.footer")
               : t("mobile.settings.dictation.serviceFooter")
           }
-          fallbackLanguages={activeRecognition === "system" ? undefined : PREFERENCE_LANGUAGES}
+          serviceLanguages={activeRecognition === "system" ? undefined : WHISPER_LANGUAGES}
         />
       ) : null}
       <ConversationSection onError={showError} />

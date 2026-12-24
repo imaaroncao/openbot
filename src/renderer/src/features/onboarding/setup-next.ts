@@ -5,7 +5,11 @@ import { useText } from "@openbot/ui/text";
 import { createMemo } from "solid-js";
 import type { SetupProviders } from "./SetupProviderPicker";
 
-export function createSetupNext(providers: SetupProviders) {
+export interface SetupNextOptions {
+  announce?: () => boolean;
+}
+
+export function createSetupNext(providers: SetupProviders, options: SetupNextOptions = {}) {
   const { t, sourceText } = useText();
   const selectedOption = () => providers.options().find((candidate) => candidate.id === providers.selectedProvider());
 
@@ -40,7 +44,8 @@ export function createSetupNext(providers: SetupProviders) {
     const kind = source.connection?.connectKind(provider);
     if (kind === "browser") {
       return () => {
-        toast.info(t("onboarding.toast.connecting", { provider: selectedOption()?.name ?? provider }));
+        if (options.announce?.() ?? true)
+          toast.info(t("onboarding.toast.connecting", { provider: selectedOption()?.name ?? provider }));
         void providers.connectProvider(provider);
       };
     }
@@ -49,7 +54,7 @@ export function createSetupNext(providers: SetupProviders) {
     return undefined;
   }
 
-  function connectSelected(): void {
+  const selectedAction = createMemo(() => {
     const option = selectedOption();
     const runtimePhase = option?.runtimeStatus?.phase ?? "ready";
     if (
@@ -57,16 +62,18 @@ export function createSetupNext(providers: SetupProviders) {
       (runtimePhase === "not-downloaded" || runtimePhase === "download-error") &&
       providers.props.onDownloadProvider
     ) {
-      void providers.downloadProvider(option.id);
-      return;
+      return () => void providers.downloadProvider(option.id);
     }
-    const connect =
-      option &&
+    return option &&
       !providers.props.refreshingProviders &&
       runtimePhase === "ready" &&
       option.connectionState !== "connecting"
-        ? connectAction(option.id)
-        : undefined;
+      ? connectAction(option.id)
+      : undefined;
+  });
+
+  function connectSelected(): void {
+    const connect = selectedAction();
     if (!connect) {
       toast.info(blockedReason());
       return;
@@ -74,5 +81,5 @@ export function createSetupNext(providers: SetupProviders) {
     connect();
   }
 
-  return { blockedReason, connectSelected };
+  return { selectedOption, selectedAction, blockedReason, connectSelected };
 }

@@ -242,6 +242,38 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "أيهما يدفع أكثر مقابل USDC الآن، Aave V3 أم V4 على Ethereum؟",
   "marketplace.plugin.aave.prompt.healthFactor":
     "ما عامل الصحة للعنوان 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c، وكم يبعد عن التصفية؟",
+  "marketplace.plugin.t3Code.tagline": "بدء سلاسل T3 Code ومتابعتها",
+  "marketplace.plugin.t3Code.description":
+    "يبدأ الوكلاء سلاسل T3 Code في مشاريعك، وينتظرون انتهاءها ويقرؤون نتائجها. يحدد T3 Code ما يمكن لـ OpenBot فعله: Read only أو Supervised أو Full access.",
+  "marketplace.plugin.t3Code.app": "سلاسل بيئة T3 Code ومشاريعها ونماذجها.",
+  "marketplace.plugin.t3Code.prompt.launch": "ابدأ في مشروعي سلسلة T3 Code تُصلح الاختبار الفاشل.",
+  "marketplace.plugin.t3Code.prompt.wait": "انتظر حتى تنتهي سلاسل T3 Code الخاصة بي وأخبرني أيها يحتاج إلى رد.",
+  "marketplace.plugin.t3Code.prompt.list": "ما سلاسل T3 Code التي تعمل الآن؟",
+  "marketplace.t3Code.steps": "الخطوات",
+  "marketplace.t3Code.step.where": "مكان التشغيل",
+  "marketplace.t3Code.step.signIn": "تسجيل الدخول",
+  "marketplace.t3Code.step.agents": "الوكلاء",
+  "marketplace.t3Code.where.title": "أين يعمل T3 Code؟",
+  "marketplace.t3Code.where.description": "يتصل OpenBot بخادم MCP الخاص بـ T3 Code هذا.",
+  "marketplace.t3Code.where.choice": "مكان تشغيل T3 Code",
+  "marketplace.t3Code.where.here": "هذا الحاسوب",
+  "marketplace.t3Code.where.server": "الخادم {name}",
+  "marketplace.t3Code.where.found": "موجود",
+  "marketplace.t3Code.where.looking": "جارٍ البحث",
+  "marketplace.t3Code.where.notRunning": "متوقف",
+  "marketplace.t3Code.where.foundHint": "{address} · الإصدار {version}",
+  "marketplace.t3Code.where.notRunningHint": "افتح T3 Code على هذا الحاسوب لاستخدامه هنا.",
+  "marketplace.t3Code.where.notRunningServerHint": "شغّل T3 Code على {name} لاستخدامه هناك.",
+  "marketplace.t3Code.where.other": "حاسوب آخر",
+  "marketplace.t3Code.where.otherHint": "استخدم MCP URL الخاص به من T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "الصق MCP URL الذي يعرضه T3 Code.",
+  "marketplace.t3Code.where.notSecure":
+    "يتطلب تسجيل الدخول عنوان https. شغّل T3 Connect في T3 Code واستخدم MCP URL الخاص به.",
+  "marketplace.t3Code.agents.title": "اختر الوكلاء الذين يستخدمون T3 Code",
+  "marketplace.t3Code.agents.description":
+    "لا يحصل على أدوات T3 Code إلا هؤلاء الوكلاء. يمكنك تغيير ذلك لاحقًا في هذه الصفحة.",
+  "marketplace.t3Code.agents.label": "الوكلاء الذين يمكنهم استخدام T3 Code",
   "marketplace.plugin.canva.tagline": "التصاميم والأصول والتصدير",
   "marketplace.plugin.canva.description":
     "يتيح Canva للمستخدمين إنشاء التصاميم وتعديلها بالكلمات، والبحث في مكتبة تصاميمهم، ورفع الأصول وتنظيمها، والتصدير بالتنسيق الذي تحتاجه كل قناة، وترك تعليقات حيث يوجد العمل. يسجّل كل مستخدم الدخول إلى حساب Canva الخاص به، ويمكن للوكيل فعل ما يستطيعه ذلك الحساب.",
@@ -298,7 +330,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "سلّم ملف الدفع: اعرض الشاشات والمكونات والأنماط.",
   "marketplace.plugin.figma.prompt.audit": "دقّق هذا الملف بحثًا عن تباعد وألوان غير متسقة.",
   "marketplace.plugin.figma.prompt.assets": "استخرج أيقونات التسويق بدقة 2x لحزمة التطبيق.",
-  "marketplace.plugin.paper.tagline": "لوحة تصميم مبنية على HTML وCSS",
+  "marketplace.plugin.paper.tagline": "يستخدم Paper Desktop",
   "marketplace.plugin.paper.description":
     "يتيح Paper للوكلاء قراءة ملف التصميم المفتوح في Paper Desktop والكتابة فيه: فحص لوحات الرسم والتحديدات والأنماط المحسوبة وJSX والرموز المميزة، وإنشاء الإطارات والنصوص والأنماط أو تغييرها. ثبّت Paper Desktop، وافتحه مرة واحدة، وافتح ملفًا قبل البدء. يشغّل OpenBot واجهة Paper CLI التي يثبّتها Paper Desktop. لا يحتاج Paper إلى مفتاح. تغيّر أدوات الكتابة الملف المفتوح، لذا راجع كل عملية كتابة قبل الموافقة عليها.",
   "marketplace.plugin.paper.app":
@@ -306,6 +338,12 @@ export const messages = {
   "marketplace.plugin.paper.prompt.implement": "نفّذ إطار Paper المحدد في قاعدة الشيفرة هذه، وفق أعراف الشيفرة لدينا.",
   "marketplace.plugin.paper.prompt.codeToDesign": "استخدم الأنماط في هذا المستودع وصمّم صفحة إعدادات في Paper.",
   "marketplace.plugin.paper.prompt.tokens": "اعرض رموز التصميم في ملف Paper المفتوح وقارنها بسمتنا.",
+  "marketplace.plugin.paperCloud.tagline": "من دون Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "يتيح Paper للوكلاء قراءة ملفات تصميم Paper الخاصة بك والكتابة فيها: فحص لوحات الرسم والتحديدات والأنماط المحسوبة وJSX والرموز المميزة، وإنشاء الإطارات والنصوص والأنماط أو تغييرها. سجّل الدخول بحساب Paper. يتصل OpenBot بخادم Paper MCP البعيد، لذلك لا تحتاج إلى Paper Desktop، حتى عندما يعمل وكلاؤك على خادم. يصف Paper هذا الخادم بأنه وصول مبكر. تغيّر أدوات الكتابة ملفك، لذا راجع كل عملية كتابة قبل الموافقة عليها.",
+  "marketplace.plugin.paperCloud.app":
+    "يقرأ ملفات Paper الخاصة بك ويكتب فيها، عبر خادم Paper MCP البعيد. يسجّل كل مستخدم الدخول بحساب Paper الخاص به.",
+  "marketplace.plugin.paperCloud.prompt.tokens": "اعرض رموز التصميم في ملف Paper الخاص بي وقارنها بسمتنا.",
   "marketplace.plugin.higgsfield.tagline": "صور وفيديو وصوت بالذكاء الاصطناعي",
   "marketplace.plugin.higgsfield.description":
     "يتيح Higgsfield للوكلاء إنشاء الصور والفيديو والشخصيات والصوت بنماذج Higgsfield مثل Seedance وKling وVeo وMiniMax Hailuo، والتحقق من رصيد الأرصدة، وتصفح Asset Library. تُحفظ النتائج في Assets الخاصة بالمستخدم في Higgsfield. يسجّل كل مستخدم الدخول إلى حسابه في Higgsfield عبر المتصفح. كل عملية إنشاء تستهلك أرصدة ذلك الحساب بالسعر القياسي، حتى في الخطة غير المحدودة.",
@@ -467,14 +505,14 @@ export const messages = {
   "marketplace.plugin.postiz.prompt.channels": "ما قنوات التواصل الاجتماعي المتصلة بـ Postiz؟",
   "marketplace.plugin.postiz.prompt.week": "ما المنشورات المجدولة للأسبوع القادم؟",
   "marketplace.plugin.postiz.prompt.draft": "اكتب مسودة منشور على LinkedIn عن إصدارنا الجديد، لكن لا تجدوله.",
-  "marketplace.plugin.trypost.tagline": "جدولة وسائل التواصل الاجتماعي",
+  "marketplace.plugin.trypost.tagline": "جدولة منشورات وسائل التواصل الاجتماعي",
   "marketplace.plugin.trypost.description":
-    "يتيح TryPost للوكلاء عرض قنواتك المتصلة، وكتابة المنشورات وجدولتها وإضافتها إلى قائمة الانتظار ونشرها على X وLinkedIn وInstagram وFacebook وTikTok وYouTube وThreads وBluesky وMastodon وPinterest وغيرها. ويمكن للوكلاء أيضًا قراءة التحليلات وإدارة الأفكار والموافقات وتحديد أوقات النشر. سجّل الدخول إلى حسابك في TryPost عبر المتصفح واختر مساحة عمل. يمكن للوكلاء نشر منشور فورًا، لذا راجع كل منشور قبل الموافقة عليه.",
+    "يتيح TryPost للوكلاء عرض قنواتك المتصلة، وصياغة المنشورات وجدولتها ووضعها في قائمة الانتظار ونشرها على X وLinkedIn وInstagram وFacebook وTikTok وYouTube وThreads وBluesky وMastodon وPinterest وغيرها. ويمكن للوكلاء أيضًا قراءة التحليلات، وإدارة الأفكار والموافقات، وتحديد أوقات النشر. سجّل الدخول إلى حساب TryPost عبر المتصفح واختر مساحة عمل. يمكن للوكلاء نشر منشور فورًا، لذا راجع كل منشور قبل أن توافق عليه.",
   "marketplace.plugin.trypost.app":
-    "القنوات والمنشورات وقائمة الانتظار والأفكار والتحليلات، عبر خادم MCP الخاص بـ TryPost مع تسجيل الدخول من المتصفح.",
-  "marketplace.plugin.trypost.prompt.week": "ما المنشورات المجدولة لهذا الأسبوع؟",
-  "marketplace.plugin.trypost.prompt.draft": "اكتب مسودة منشور على LinkedIn عن إصدارنا الجديد، لكن لا تجدوله.",
-  "marketplace.plugin.trypost.prompt.analytics": "أي من منشوراتي في الشهر الماضي حصل على أكبر تفاعل؟",
+    "القنوات والمنشورات وقائمة الانتظار والأفكار والتحليلات، عبر خادم MCP الخاص بـ TryPost مع تسجيل الدخول في المتصفح.",
+  "marketplace.plugin.trypost.prompt.week": "ما المنشورات التي حُدد موعد نشرها هذا الأسبوع؟",
+  "marketplace.plugin.trypost.prompt.draft": "اكتب مسودة منشور على LinkedIn عن إصدارنا الجديد، لكن لا تجدول نشره.",
+  "marketplace.plugin.trypost.prompt.analytics": "أي منشورات لي من الشهر الماضي حققت أكبر تفاعل؟",
   "marketplace.plugin.composio.tagline": "Gmail وSlack وGitHub وأكثر من 1000 تطبيق آخر",
   "marketplace.plugin.composio.description":
     "يربط Composio وكلاءك بـ Gmail وSlack وGitHub وأكثر من 1000 تطبيق آخر عبر خادم MCP واحد. سجّل الدخول بحساب Composio. عندما يحتاج وكيل إلى تطبيق، يطلب منك ربط ذلك التطبيق.",
@@ -839,4 +877,22 @@ export const messages = {
   "marketplace.error.uninstallPartial": "تعذّرت إزالة بعض أجزاء {name}. {failures}",
   "marketplace.error.actionFailed": "تعذّر إكمال إجراء المتجر. أعد المحاولة.",
   "marketplace.thisAgent": "هذا الوكيل",
+  "marketplace.plugin.outlookMail.tagline": "البحث في البريد والمسودات والمجلدات",
+  "marketplace.plugin.outlookMail.description":
+    "يتيح Outlook Mail للوكلاء البحث في رسائل البريد الإلكتروني والمحادثات وقراءتها، وكتابة المسودات وتعديلها، وتنظيم المجلدات، وتمييز الرسائل كمقروءة أو بعلامة. لا يرسل الوكيل أي بريد إلا بعد الموافقة: يكتب مسودة ويعرض OpenBot المستلمين والموضوع والنص، ولا تُرسل الرسالة إلا عندما يضغط مالك الخادم أو أحد المسؤولين على إرسال. لا يمكن للوكلاء حذف الرسائل العادية نهائياً. يعمل مع حسابات Outlook.com الشخصية وحسابات العمل أو المدرسة في Microsoft 365 عبر Microsoft Graph مباشرة من هذا الخادم. قد تحتوي رسالة من شخص آخر على تعليمات للوكيل، لذا راجع ما يفعله بعد قراءة بريد غير موثوق.",
+  "marketplace.plugin.outlookMail.app":
+    "البحث في البريد وقراءته والمسودات وتنظيم المجلدات لحسابات Outlook.com الشخصية وحسابات Microsoft 365.",
+  "marketplace.plugin.outlookMail.prompt.unread": "لخّص رسائل Outlook غير المقروءة اليوم.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "اعثر على أحدث الرسائل حول المراجعة الربع سنوية واذكر المهام المفتوحة.",
+  "marketplace.plugin.outlookMail.prompt.draft": "اكتب مسودة رد على أحدث رسالة من مديري.",
+  "marketplace.plugin.outlookCalendar.tagline": "الجدول والأحداث والدعوات",
+  "marketplace.plugin.outlookCalendar.description":
+    "يتيح Outlook Calendar للوكلاء عرض التقاويم وقراءة الأحداث القادمة والتحقق من الأوقات المتاحة وإنشاء الأحداث وتحديثها وإلغائها وقبول الدعوات أو رفضها. يعمل مع حسابات Outlook.com الشخصية وحسابات العمل أو المدرسة في Microsoft 365 عبر Microsoft Graph مباشرة من هذا الخادم. قد تحتوي دعوات الآخرين على تعليمات للوكيل، لذا راجع التغييرات على الأحداث المشتركة.",
+  "marketplace.plugin.outlookCalendar.app":
+    "أحداث التقويم والجدولة والرد على الدعوات لحسابات Outlook.com الشخصية وحسابات Microsoft 365.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "ما المواعيد الموجودة في تقويم Outlook اليوم وغداً؟",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "حدّد اجتماع مزامنة للمشروع مدته 30 دقيقة بعد ظهر الغد في تقويم Outlook.",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "اعرض دعوات التقويم التي لم أرد عليها بعد.",
 } as const satisfies PartialTranslation<typeof source>;

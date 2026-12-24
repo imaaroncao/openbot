@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "Kurulu",
   "mobile.marketplace.row.installed": "{name}, kurulu",
   "mobile.marketplace.empty": "Eşleşen sonuç yok. Filtreyi temizleyin veya aramayı değiştirin.",
+  "mobile.marketplace.emptySearch": "Eşleşen sonuç yok. Aramayı değiştirin.",
+  "mobile.marketplace.library.title": "Bu sunucudaki beceriler",
+  "mobile.marketplace.library.loadFailed": "Bu sunucudaki beceriler yüklenemedi.",
   "mobile.marketplace.loadFailed": "Pazaryeri yüklenemedi.",
   "mobile.marketplace.loadMore": "Daha fazla yükle",
   "mobile.marketplace.installFailed": "Kurulum tamamlanmadı.",
@@ -113,6 +116,8 @@ export const messages = {
   "mobile.marketplace.app.connected": "Bağlandı",
   "mobile.marketplace.app.connectedHint":
     "Ajanlarınız bu uygulamayı kullanabilir. Uygulamayı sunucunun MCP ayarlarından yönetin.",
+  "mobile.marketplace.app.connectAgainHint":
+    "Sunucu oturum açmayı saklar. Uygulamayı eklemek için aynı adımı yeniden yapın.",
   "mobile.marketplace.app.connectFailed": "Uygulama bağlanamadı.",
   "mobile.marketplace.app.linkInvalid": "{hostname} üzerinde bir https bağlantısı kullanın.",
   "mobile.marketplace.app.docs": "Anahtar al",

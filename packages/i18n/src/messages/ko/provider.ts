@@ -57,7 +57,7 @@ export const messages = {
   "provider.action.signIn": "로그인",
   "provider.action.apiKey": "API 키",
   "provider.action.signInWithCode": "코드로 로그인",
-  "provider.action.signInMainlandChina": "{site}로 로그인 (중국)",
+  "provider.action.signInWithCodeAt": "코드로 로그인 ({site})",
   "provider.action.pasteAddress": "주소 붙여넣기",
   "provider.aria.download": "{name} 다운로드",
   "provider.aria.cancel": "{name} 취소",
@@ -115,6 +115,10 @@ export const messages = {
   "provider.useApp.description":
     "{name} 로그인은 시작한 컴퓨터로 돌아오는데, 브라우저 탭은 이를 받을 수 없어요. OpenBot 앱에서 {name}을(를) 연결하세요. 앱이 로그인을 알아서 마무리해요.",
   "provider.useApp.download": "앱 받기",
+  "provider.region.title": "{name} 계정은 어느 사이트에 있나요?",
+  "provider.region.description": "{name} 계정을 만든 사이트를 선택하세요.",
+  "provider.region.mainlandChina": "{site} (중국)",
+  "provider.region.global": "{site} (글로벌)",
 
   "provider.picker.noEndpoints": "아직 엔드포인트가 없어요",
   "provider.picker.customCounts": "{endpoints} · {agents}",
@@ -183,6 +187,7 @@ export const messages = {
   "provider.effort.xhigh": "매우 높음",
   "provider.effort.max": "최대",
   "provider.effort.ultra": "울트라",
+  "provider.effort.persistent": "지속",
 
   "provider.museKey.title": "Muse용 Meta API 키",
   "provider.museKey.description": "호스트에 Meta API 키를 저장하거나 Muse CLI로 로그인하세요.",
@@ -195,7 +200,7 @@ export const messages = {
   "provider.geminiKey.label": "Gemini API 키",
   "provider.claudeKey.title": "Anthropic API 키",
   "provider.claudeKey.description":
-    "호스트에 Anthropic API 키를 저장하세요. Anthropic이 각 요청을 Claude 플랜이 아닌 키의 API 크레딧으로 청구해요. 에이전트에서 사용하려면 에이전트의 모델 메뉴에서 'API 키' 계정을 선택하세요. Claude에 로그인하지 않은 경우 모든 에이전트가 키를 사용해요.",
+    "호스트에 Anthropic API 키를 저장하세요. Anthropic이 각 요청을 Claude 플랜이 아닌 키의 API 크레딧으로 청구해요. 에이전트에서 사용하려면 에이전트의 모델 메뉴에서 'API 키' 계정을 선택하세요. Claude에 로그인한 적이 없거나 Claude 연결을 해제하면 모든 에이전트가 키를 사용해요. Claude 로그인이 만료되면 해당 계정의 에이전트는 다시 로그인할 때까지 멈춰요.",
   "provider.claudeKey.label": "Anthropic API 키",
   "provider.codexAccountKey.description":
     "Codex는 이 계정 전용으로 키를 이 컴퓨터에 저장해요. OpenAI는 각 요청을 ChatGPT 요금제가 아닌 키에 청구해요. 다른 계정은 바뀌지 않아요.",
@@ -215,6 +220,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "두 번째부터의 Cursor 계정은 API 키를 사용해요. Cursor 대시보드의 Integrations에서 키를 만들어 여기에 붙여넣으세요. 키는 호스트에 저장돼요.",
   "provider.cursorKey.label": "Cursor API 키",
+  "provider.openCodeAccountKey.title": "OpenCode Go 계정 추가",
+  "provider.openCodeAccountKey.description":
+    "첫 번째 이후의 각 OpenCode 계정은 OpenCode Go 키를 사용합니다. OpenCode 콘솔에서 키를 만들어 여기에 붙여 넣으세요. 키는 이 컴퓨터에 저장됩니다.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "첫 번째 이후의 각 OpenCode 계정은 OpenCode Go 키를 사용합니다. OpenCode 콘솔에서 키를 만들어 여기에 붙여 넣으세요. 키는 호스트에 저장됩니다.",
   "provider.inceptionKey.title": "Inception API 키",
   "provider.inceptionKey.description":
     "Mercury 모델을 사용하려면 이 컴퓨터에 Inception API 키를 저장하세요. OpenBot은 다운로드한 Pi CLI에서 모델을 실행해요.",
@@ -322,6 +332,8 @@ export const messages = {
   "provider.settings.removeCredentials": "OpenBot이 이 컴퓨터에서 이 계정의 로그인 정보를 삭제해요.",
   "provider.settings.disconnectTitle": "{name} 연결을 해제할까요?",
   "provider.settings.disconnectOthers": "{provider}을(를) 다시 연결할 때까지 다른 {provider} 계정은 대기합니다.",
+  "provider.settings.disconnectBackup":
+    "{agents}은(는) 준비된 백업 모델이 있으면 그 모델을 사용합니다. 없으면 다시 로그인할 때까지 실행할 수 없습니다.",
   "provider.settings.disconnectLocal":
     "OpenBot이 이 컴퓨터에서 {provider}에서 로그아웃합니다. 터미널의 {provider} CLI도 로그아웃됩니다.",
   "provider.settings.disconnectHost": "OpenBot이 서버에서 {provider}에서 로그아웃합니다.",
@@ -338,7 +350,10 @@ export const messages = {
   "provider.settings.geminiKeyReplacesAccount":
     "저장된 Gemini API 키가 Google 로그인 대신 사용돼요. Google 요금제와 그 모델을 사용하려면 키를 삭제하세요.",
   "provider.settings.claudeKeyInUse":
-    "Anthropic은 Claude 플랜이 아닌 키의 API 크레딧으로 청구해요. 에이전트의 모델 메뉴에서 'API 키' 계정을 선택하세요. Claude에 로그인하지 않은 경우 모든 에이전트가 키를 사용해요.",
+    "Anthropic은 Claude 플랜이 아닌 키의 API 크레딧으로 청구해요. 에이전트의 모델 메뉴에서 'API 키' 계정을 선택하세요. Claude에 로그인한 적이 없거나 Claude 연결을 해제하면 모든 에이전트가 키를 사용해요. Claude 로그인이 만료되면 해당 계정의 에이전트는 다시 로그인할 때까지 멈춰요.",
+  "provider.settings.claudeKeyAlternative":
+    "또는 Anthropic API 키를 사용하세요. Claude 요금제 없이도 작동하며, Anthropic이 각 요청을 키에 청구합니다.",
+  "provider.settings.claudePlanHint": "Claude 로그인에는 Claude Code가 포함된 Claude 요금제가 필요합니다.",
   "provider.settings.museKeyInUse": "Muse는 로그인이 아닌 이 키를 사용해요. 로그인을 사용하려면 키를 제거하세요.",
   "provider.settings.addKey": "키 추가",
   "provider.settings.changeKey": "키 변경",
@@ -356,6 +371,16 @@ export const messages = {
   "provider.settings.update": "업데이트",
   "provider.settings.downloadLabel": "{name} 다운로드",
   "provider.settings.diagnostics": "진단",
+  "provider.settings.suggestions": "제안",
+  "provider.settings.promptSuggestions": "다음 메시지 제안",
+  "provider.settings.promptSuggestionsDescription":
+    "에이전트가 답한 뒤 입력창에 다음 메시지 제안이 표시될 수 있습니다. Tab 키를 눌러 사용하세요. 제안마다 짧은 모델 요청이 한 번 더 사용됩니다.",
+  "provider.settings.promptSuggestionsLoadFailed": "이 서버의 제안 설정을 불러오지 못했습니다.",
+  "provider.settings.voice": "음성",
+  "provider.settings.voiceAudio": "음성을 오디오로 보내기",
+  "provider.settings.voiceAudioDescription":
+    "음성 대화에서 모델이 텍스트 변환뿐 아니라 녹음도 듣습니다. 녹음은 텍스트 변환과 함께 보내지므로 모델이 변환 오류를 바로잡을 수 있습니다.",
+  "provider.settings.voiceAudioLoadFailed": "이 서버의 음성 설정을 불러올 수 없습니다.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "내 Claude Code 설정 사용",
   "provider.settings.claudeUserSetupDescription":

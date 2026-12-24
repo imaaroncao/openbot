@@ -4,12 +4,18 @@ import type {
   WhatsAppAgentOverview,
   WhatsAppLinkState,
   WhatsAppOverview,
+  WhatsAppPairingRequest,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
+import { toast } from "@openbot/ui";
 import type { WhatsAppAgentSetupProps } from "@openbot/ui/features/settings/WhatsAppAgentPanel";
-import { WHATSAPP_LINK_IDLE } from "@openbot/ui/features/settings/WhatsAppIntegrationPanel";
+import {
+  WHATSAPP_LINK_IDLE,
+  whatsAppRequestName,
+  whatsappReconnecting,
+} from "@openbot/ui/features/settings/WhatsAppIntegrationPanel";
 import { currentText } from "@openbot/ui/text";
-import { createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import {
   type ConnectorAnalyticsAction,
   type ConnectorController,
@@ -19,6 +25,7 @@ import type { MessagingConnectorOptions } from "./messaging-connector";
 
 export type WhatsAppPort = Pick<
   MessagingDesktopApi,
+  | "statusMessages"
   | "getWhatsAppOverview"
   | "startWhatsAppLink"
   | "getWhatsAppLinkState"
@@ -34,6 +41,7 @@ export type WhatsAppPort = Pick<
   | "setWhatsAppOwnNumber"
   | "setWhatsAppWorkingMessage"
   | "setWhatsAppStatusReactions"
+  | "setWhatsAppFailureNotices"
   | "setWhatsAppSenderReadOnly"
   | "setWhatsAppGroupEveryMessage"
 >;
@@ -42,6 +50,7 @@ export const whatsappPort = (): WhatsAppPort => window.openbot.messaging;
 
 export type HostWhatsAppApi = Pick<
   MessagingDesktopApi,
+  | "hostStatusMessages"
   | "hostGetWhatsAppOverview"
   | "hostStartWhatsAppLink"
   | "hostGetWhatsAppLinkState"
@@ -57,6 +66,7 @@ export type HostWhatsAppApi = Pick<
   | "hostSetWhatsAppOwnNumber"
   | "hostSetWhatsAppWorkingMessage"
   | "hostSetWhatsAppStatusReactions"
+  | "hostSetWhatsAppFailureNotices"
   | "hostSetWhatsAppSenderReadOnly"
   | "hostSetWhatsAppGroupEveryMessage"
 >;
@@ -71,6 +81,7 @@ export function hostWhatsAppPort(
     return method(host(), id);
   };
   return {
+    statusMessages: (input) => call((api, id) => api.hostStatusMessages(input, id)),
     getWhatsAppOverview: () => call((api, id) => api.hostGetWhatsAppOverview(id)),
     startWhatsAppLink: (input) => call((api, id) => api.hostStartWhatsAppLink(input, id)),
     getWhatsAppLinkState: () => call((api, id) => api.hostGetWhatsAppLinkState(id)),
@@ -86,6 +97,7 @@ export function hostWhatsAppPort(
     setWhatsAppOwnNumber: (input) => call((api, id) => api.hostSetWhatsAppOwnNumber(input, id)),
     setWhatsAppWorkingMessage: (input) => call((api, id) => api.hostSetWhatsAppWorkingMessage(input, id)),
     setWhatsAppStatusReactions: (input) => call((api, id) => api.hostSetWhatsAppStatusReactions(input, id)),
+    setWhatsAppFailureNotices: (input) => call((api, id) => api.hostSetWhatsAppFailureNotices(input, id)),
     setWhatsAppSenderReadOnly: (input) => call((api, id) => api.hostSetWhatsAppSenderReadOnly(input, id)),
     setWhatsAppGroupEveryMessage: (input) => call((api, id) => api.hostSetWhatsAppGroupEveryMessage(input, id)),
   };
@@ -118,6 +130,13 @@ export function hostWhatsAppAgentPort(
 const POLL_MS = 3_000;
 const LINK_POLL_MS = 1_000;
 
+function failedRead<T>(overview: T | null, error: unknown) {
+  const { t, errorDetails } = currentText();
+  const { message, reference } = errorDetails(error, t("connector.readFailed"));
+  const denied = reference === "http/401" || reference === "http/403";
+  return { overview: denied ? null : overview, error: message };
+}
+
 export function createWhatsAppConnector(
   port: () => WhatsAppPort,
   options: MessagingConnectorOptions,
@@ -146,11 +165,7 @@ export function createWhatsAppConnector(
       })
       .catch((error: unknown) => {
         if (actions.disposed() || read !== agentReads) return;
-        const { t, errorMessage } = currentText();
-        setAgentLoaded((current) => ({
-          overview: current?.overview ?? null,
-          error: errorMessage(error, t("connector.readFailed")),
-        }));
+        setAgentLoaded((current) => failedRead(current?.overview ?? null, error));
       });
   };
   const reload = () => {
@@ -164,12 +179,18 @@ export function createWhatsAppConnector(
       })
       .catch((error: unknown) => {
         if (actions.disposed() || read !== reads) return;
-        const { t, errorMessage } = currentText();
-        setLoaded({ overview: untrack(overview), error: errorMessage(error, t("connector.readFailed")) });
+        setLoaded((current) => failedRead(current?.overview ?? null, error));
       });
   };
   const run = (action: () => Promise<unknown>, track?: ConnectorAnalyticsAction) =>
     actions.run(action, { settled: reload, ...(track ? { track } : {}) });
+  const showDenied = (request: WhatsAppPairingRequest) => {
+    const { t } = currentText();
+    toast(t("connector.whatsapp.deniedToast", { name: whatsAppRequestName(request) }), {
+      id: `whatsapp-denied:${request.code}`,
+      description: t("connector.whatsapp.deniedToastDetail"),
+    });
+  };
 
   let links = 0;
   let linkStarted = false;
@@ -219,6 +240,13 @@ export function createWhatsAppConnector(
   };
 
   const connections = () => overview()?.connections ?? [];
+  const [watchers, setWatchers] = createSignal(0);
+  const polling = createMemo(() => watchers() > 0 || whatsappReconnecting(connections()));
+  createEffect(polling, (active) => {
+    if (!active) return;
+    const timer = setInterval(reload, POLL_MS);
+    return () => clearInterval(timer);
+  });
   const withAgentPort = (call: (agents: WhatsAppAgentPort) => Promise<unknown>) => () => {
     const agents = untrack(agentPort);
     return agents ? call(agents) : Promise.reject(new Error(sourceText("error.team.connectorsUnsupported")));
@@ -255,9 +283,9 @@ export function createWhatsAppConnector(
     busy: actions.busy,
     reload,
     watch: () => {
+      setWatchers((count) => count + 1);
       reload();
-      const timer = setInterval(reload, POLL_MS);
-      return () => clearInterval(timer);
+      return () => setWatchers((count) => count - 1);
     },
     detail: {
       id: "whatsapp",
@@ -295,6 +323,10 @@ export function createWhatsAppConnector(
         onRetry: reload,
         onStartLink: startLink,
         onEndLink: endLink,
+        statusMessages: (input) => port().statusMessages(input),
+        get statusServer() {
+          return options.serverId?.();
+        },
         onDisconnectNumber: (workspaceId) =>
           run(() => port().disconnectWhatsAppNumber({ workspaceId }), "disconnected"),
         onDisconnectAll: () => {
@@ -311,6 +343,8 @@ export function createWhatsAppConnector(
           run(() => port().setWhatsAppWorkingMessage({ workspaceId, workingMessage })),
         onSetStatusReactions: (workspaceId, statusReactions) =>
           run(() => port().setWhatsAppStatusReactions({ workspaceId, statusReactions })),
+        onSetFailureNotices: (workspaceId, failureNotices) =>
+          run(() => port().setWhatsAppFailureNotices({ workspaceId, failureNotices })),
         onAddOrchestrator: (choice) =>
           run(async () => {
             const { sectionId } = await port().addWhatsAppOrchestrator({ ...(choice ?? {}) });
@@ -323,8 +357,13 @@ export function createWhatsAppConnector(
           run(() => port().setWhatsAppSenderReadOnly({ workspaceId, senderId, readOnly })),
         onSetGroupEveryMessage: (workspaceId, groupId, everyMessage) =>
           run(() => port().setWhatsAppGroupEveryMessage({ workspaceId, groupId, everyMessage })),
-        onAnswerRequest: (workspaceId, code, approve) =>
-          run(() => port().answerWhatsAppRequest({ workspaceId, code, approve })),
+        onAnswerRequest: (workspaceId, request, approve) =>
+          actions.run(() => port().answerWhatsAppRequest({ workspaceId, code: request.code, approve }), {
+            settled: reload,
+            done: () => {
+              if (!approve) showDenied(request);
+            },
+          }),
       },
     },
   };

@@ -32,6 +32,7 @@ import type { ContextCompactionTrigger } from "../backend/agent/context-compacti
 import type { CreditMediaReport } from "../backend/agent/credit-media-tools";
 import type { FailureSignal } from "../backend/agent/failure-signal";
 import type { ToolUsageSignal } from "../backend/agent/thread-items";
+import type { SessionStart } from "../backend/agent/thread-lifecycle";
 import type { TurnTiming } from "../backend/agent/turn-lifecycle";
 import type { AgentContextCompactionReport } from "../backend/agent-service";
 import type { BrowserSiteVisit } from "../backend/browser-host";
@@ -40,14 +41,20 @@ import type { WorkflowRunEnd } from "../backend/workflows/workflows";
 import { type AnalyticsOperationFailure, analyticsIO, analyticsSync } from "./analytics-effects";
 import { PROVIDER_AUTH_KINDS, type ProviderAuthKind } from "./analytics-provider-auth";
 import type { WebhookDeliveryReport } from "./host-events-service";
-import { isProfileFrame, isProfileStack } from "./main-loop-profile";
+import {
+  isProfileFrame,
+  isProfileStack,
+  isRendererProfileFrame,
+  isRendererProfileStack,
+  type MainLoopProfileSummary,
+} from "./main-loop-profile";
 import {
   isSignalHomeName,
   REMOTE_CONNECT_PHASES,
   type RemoteConnectPhase,
   type RemoteConnectSummary,
 } from "./remote-connect-trace";
-import type { MainLoopStallProfile } from "./resource-monitor";
+import type { MainLoopStallProfile, RendererStallProfile } from "./resource-monitor";
 import { localDay, RESOURCE_ENUMS, RESOURCE_PROPERTY_NAMES, type ResourceProperties } from "./resource-summary";
 import { UNCLEAN_EXIT_ENUMS, type UncleanExitProperties } from "./run-marker";
 import { SERVICE_STEP_PROPERTY_NAMES, SERVICE_STEPS, START_KINDS, type StartupProperties } from "./startup-timing";
@@ -58,6 +65,7 @@ const OPENPANEL_ORIGIN = "openbot-app://app";
 const PROVIDER_EVENT_PATTERN = new RegExp(`^(?:${AGENT_PROVIDERS.join("|")})_(?:diagnostic|exited|start_failed)$`, "u");
 
 const MAX_PENDING_EVENTS = 100;
+const TELEMETRY_OFF_EVENT_LIMIT_MS = 2_000;
 const MAX_ACTIVE_TURNS = 1_000;
 const MAX_HOSTED_SITE_OPERATIONS = 10_000;
 const ACTIVE_TURN_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -83,6 +91,7 @@ const REMOTE_CONNECT_PHASE_PROPERTIES = [
   ["channels", "channels_ms"],
   ["auth", "auth_ms"],
   ["compatibility", "compatibility_ms"],
+  ["sync", "sync_ms"],
   ["first-request", "first_request_ms"],
 ] as const satisfies readonly (readonly [RemoteConnectPhase, string])[];
 const REMOTE_CONNECT_ENUMS = {
@@ -119,6 +128,17 @@ const COMPACTION_TRIGGERS = [
   "manual",
   "cache_expiry",
 ] as const satisfies readonly ContextCompactionTrigger[];
+const SESSION_STARTS = [
+  "loaded",
+  "reopened",
+  "resumed",
+  "routine-session",
+  "configuration-change",
+  "missing-session",
+  "retired-session",
+  "provider-switch",
+  "new-session",
+] as const satisfies readonly SessionStart[];
 const TOKEN_PROPERTIES = [
   ["uncachedInput", "uncached_input_tokens"],
   ["cachedInput", "cached_input_tokens"],
@@ -246,7 +266,9 @@ type HostEventName =
   | "system_startup"
   | "system_unclean_exit"
   | "system_main_loop_profile"
+  | "system_renderer_profile"
   | "system_remote_connect"
+  | "system_telemetry_disabled"
   | "hosted_site_action";
 const LINKED_ONLY_EVENTS: ReadonlySet<HostEventName> = new Set([
   "system_site_visited",
@@ -320,6 +342,11 @@ const AGENT_PROPERTY_NAMES = ["provider", "model", "reasoning_effort", "agent_so
 type ProfileTopIndex = 1 | 2 | 3 | 4 | 5;
 type ProfileTopPropertyName = `top_${ProfileTopIndex}_${"frame" | "self_pct" | "stack"}`;
 const PROFILE_TOP_INDEXES = [1, 2, 3, 4, 5] as const satisfies readonly ProfileTopIndex[];
+const PROFILE_TOP_PROPERTY_NAMES = PROFILE_TOP_INDEXES.flatMap((index): ProfileTopPropertyName[] => [
+  `top_${index}_frame`,
+  `top_${index}_self_pct`,
+  `top_${index}_stack`,
+]);
 const MAIN_LOOP_PROFILE_PROPERTY_NAMES = [
   "stall_ms",
   "phase",
@@ -327,13 +354,18 @@ const MAIN_LOOP_PROFILE_PROPERTY_NAMES = [
   "host_kind",
   "profiled_ms",
   "busy_pct",
-  ...PROFILE_TOP_INDEXES.flatMap((index): ProfileTopPropertyName[] => [
-    `top_${index}_frame`,
-    `top_${index}_self_pct`,
-    `top_${index}_stack`,
-  ]),
+  ...PROFILE_TOP_PROPERTY_NAMES,
+] as const;
+const RENDERER_PROFILE_PROPERTY_NAMES = [
+  "long_tasks",
+  "main_window",
+  "host_kind",
+  "profiled_ms",
+  "busy_pct",
+  ...PROFILE_TOP_PROPERTY_NAMES,
 ] as const;
 const MAX_PROFILE_MS = 60 * 60_000;
+const MAX_RENDERER_PROFILE_LONG_TASKS = 10_000;
 
 const HOST_ALLOWLIST = {
   system_turn_started: [...AGENT_PROPERTY_NAMES, "origin"],
@@ -355,6 +387,7 @@ const HOST_ALLOWLIST = {
     "context_tokens",
     "context_window_tokens",
     "context_compacted",
+    "session_start",
   ],
   system_agent_input_requested: [
     ...AGENT_PROPERTY_NAMES,
@@ -468,6 +501,7 @@ const HOST_ALLOWLIST = {
     "host_kind",
   ],
   system_main_loop_profile: MAIN_LOOP_PROFILE_PROPERTY_NAMES,
+  system_renderer_profile: RENDERER_PROFILE_PROPERTY_NAMES,
   system_remote_connect: [
     "outcome",
     "connection",
@@ -482,6 +516,7 @@ const HOST_ALLOWLIST = {
     "channels_ms",
     "auth_ms",
     "compatibility_ms",
+    "sync_ms",
     "first_request_ms",
     "total_ms",
     "wait_ms",
@@ -489,6 +524,7 @@ const HOST_ALLOWLIST = {
     "failed_attempts",
     "signal_home",
   ],
+  system_telemetry_disabled: [],
   hosted_site_action: ["action", "entry_point", "result", "failure_code"],
 } as const satisfies Record<HostEventName, readonly string[]>;
 
@@ -526,7 +562,7 @@ export class HostAnalytics {
   readonly #client: HostOpenPanelClient | null;
   #identifiedOwner: AnalyticsIdentity | null = null;
   #trackingEnabled: boolean;
-  readonly #install: AnalyticsSubject | null;
+  #install: AnalyticsSubject | null;
   #bufferOwnerlessEvents = true;
   #pending: HostPendingEvent[] = [];
   readonly #activeTurns = new Map<string, ActiveTurn>();
@@ -744,14 +780,21 @@ export class HostAnalytics {
       profiled_ms: Math.min(profile.profiledMs, MAX_PROFILE_MS),
       busy_pct: profile.busyPct,
     };
-    for (const index of PROFILE_TOP_INDEXES) {
-      const entry = profile.top[index - 1];
-      if (!entry) break;
-      properties[`top_${index}_frame`] = entry.frame;
-      properties[`top_${index}_self_pct`] = entry.selfPct;
-      properties[`top_${index}_stack`] = entry.stack;
-    }
+    addProfileTop(properties, profile.top);
     this.#track("system_main_loop_profile", properties);
+  }
+
+  handleRendererProfile(profile: RendererStallProfile): void {
+    if (this.#closed) return;
+    const properties: HostProperties = {
+      long_tasks: Math.min(profile.longTasks, MAX_RENDERER_PROFILE_LONG_TASKS),
+      main_window: profile.mainWindow,
+      host_kind: profile.hostKind,
+      profiled_ms: Math.min(profile.profiledMs, MAX_PROFILE_MS),
+      busy_pct: profile.busyPct,
+    };
+    addProfileTop(properties, profile.top);
+    this.#track("system_renderer_profile", properties);
   }
 
   handleRemoteConnect(summary: RemoteConnectSummary): void {
@@ -975,17 +1018,31 @@ export class HostAnalytics {
     this.#trackingEnabled = enabled;
     this.#configureReports();
     if (!enabled) {
-      this.#hostedSiteOwners.clear();
-      this.#activeTurns.clear();
-      this.#siteDomains.clear();
-      this.#routineRunOwners.clear();
-      this.#workflowRunReports.clear();
-      this.clear();
-      this.#operationQueue.operations = [];
-      this.#enqueue("clear", () => this.#client?.clear());
+      this.#dropTracked();
       return;
     }
     this.flushPending();
+  }
+
+  setInstallId(installId: string | null): void {
+    if (this.#install?.id === (installId ?? undefined)) return;
+    this.#install = installId ? { id: installId, email: null } : null;
+    if (!installId && !this.#trackingEnabled) {
+      this.#uncleanExit = null;
+      this.#dropTracked();
+    }
+    this.#configureReports();
+  }
+
+  #dropTracked(): void {
+    this.#hostedSiteOwners.clear();
+    this.#activeTurns.clear();
+    this.#siteDomains.clear();
+    this.#routineRunOwners.clear();
+    this.#workflowRunReports.clear();
+    this.clear();
+    this.#operationQueue.operations = [];
+    this.#enqueue("clear", () => this.#client?.clear());
   }
 
   #handleHostedSiteConversation(messages: readonly ConversationMessage[]): void {
@@ -1318,6 +1375,7 @@ export class HostAnalytics {
       ...optionalProperty("context_tokens", timing.contextTokens),
       ...optionalProperty("context_window_tokens", timing.contextWindowTokens),
       ...(timing.compacted ? { context_compacted: true } : {}),
+      ...(timing.session ? { session_start: timing.session } : {}),
     };
   }
 
@@ -1369,6 +1427,15 @@ export class HostAnalytics {
       }).pipe(Effect.catch(() => Effect.void));
     }
     this.#operationQueue.active = false;
+  });
+
+  readonly recordTelemetryOff = Effect.fn("HostAnalytics.recordTelemetryOff")(function* (this: HostAnalytics) {
+    if (this.#closed) return;
+    this.#track("system_telemetry_disabled", {});
+    if (!this.#operationQueue.active) return;
+    yield* Effect.callback<void>((resume) => {
+      this.#enqueue("track", () => resume(Effect.void));
+    }).pipe(Effect.interruptible, Effect.timeoutOption(TELEMETRY_OFF_EVENT_LIMIT_MS));
   });
 
   readonly close = Effect.fn("HostAnalytics.close")(function* (this: HostAnalytics) {
@@ -1456,6 +1523,15 @@ function sanitizeHostProperty(name: HostEventName, key: string, value: unknown):
     if (key.endsWith("_stack")) return isProfileStack(value) ? value : undefined;
     return isNumber(value) && value >= 0 && value <= 100 ? value : undefined;
   }
+  if (name === "system_renderer_profile") {
+    if (key === "host_kind") return isOneOf(RESOURCE_ENUMS.host_kind, value) ? value : undefined;
+    if (key === "main_window") return isBoolean(value) ? value : undefined;
+    if (key === "long_tasks") return boundedCount(value, MAX_RENDERER_PROFILE_LONG_TASKS);
+    if (key === "profiled_ms") return boundedCount(value, MAX_PROFILE_MS);
+    if (key.endsWith("_frame")) return isRendererProfileFrame(value) ? value : undefined;
+    if (key.endsWith("_stack")) return isRendererProfileStack(value) ? value : undefined;
+    return isNumber(value) && value >= 0 && value <= 100 ? value : undefined;
+  }
   if (name === "system_unclean_exit") {
     if (key === "phase" || key === "uptime_class" || key === "host_kind") {
       const allowed: readonly string[] = UNCLEAN_EXIT_ENUMS[key];
@@ -1529,7 +1605,7 @@ function sanitizeHostProperty(name: HostEventName, key: string, value: unknown):
   }
   if (name === "system_webhook_delivery") {
     if (key === "owner_kind") return isOneOf(["agent", "channel", "workflow"] as const, value) ? value : undefined;
-    if (key === "format") return isOneOf(["openbot", "standard"] as const, value) ? value : undefined;
+    if (key === "format") return isOneOf(["openbot", "standard", "url-token"] as const, value) ? value : undefined;
     if (key === "result") return isOneOf(WEBHOOK_DELIVERY_RESULTS, value) ? value : undefined;
     if (key === "ignored_reason") return isOneOf(WEBHOOK_IGNORED_REASONS, value) ? value : undefined;
     if (key === "status_code") return isOneOf(WEBHOOK_DELIVERY_STATUSES, value) ? value : undefined;
@@ -1595,6 +1671,7 @@ function sanitizeHostProperty(name: HostEventName, key: string, value: unknown):
   }
   if (isOneOf(CONTEXT_TOKEN_PROPERTIES, key)) return boundedCount(value, MAX_CONTEXT_TOKENS);
   if (key === "context_compacted") return value === true ? value : undefined;
+  if (key === "session_start") return isOneOf(SESSION_STARTS, value) ? value : undefined;
   if (key === "duration_ms") {
     return isNumber(value) && Number.isFinite(value) && value >= 0 && value <= ACTIVE_TURN_TTL_MS ? value : undefined;
   }
@@ -1620,6 +1697,16 @@ function isHomeNetwork(domain: string): boolean {
 
 function optionalProperty(property: HostPropertyName, value: HostPropertyValue | null): HostProperties {
   return value === null ? {} : { [property]: value };
+}
+
+function addProfileTop(properties: HostProperties, top: MainLoopProfileSummary["top"]): void {
+  for (const index of PROFILE_TOP_INDEXES) {
+    const entry = top[index - 1];
+    if (!entry) break;
+    properties[`top_${index}_frame`] = entry.frame;
+    properties[`top_${index}_self_pct`] = entry.selfPct;
+    properties[`top_${index}_stack`] = entry.stack;
+  }
 }
 
 function boundedCount(value: unknown, max: number): number | undefined {

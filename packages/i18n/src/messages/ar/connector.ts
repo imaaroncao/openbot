@@ -85,6 +85,17 @@ export const messages = {
   "connector.github.disconnectEffectKeptHost": "تبقى الدردشات والملفات وذاكرة الوكلاء على {host}.",
   "connector.github.keepConnected": "إبقاء الاتصال",
   "connector.github.close": "إغلاق",
+  "connector.github.accountsTitle": "الحسابات",
+  "connector.github.accountsDescription": "يستخدم الوكلاء الحساب الذي يصل إلى كل مستودع. الحساب الأول هو الافتراضي.",
+  "connector.github.addAccount": "إضافة حساب",
+  "connector.github.addAccountHint": "فُتح GitHub في متصفحك. سجّل الدخول هناك بالحساب الذي تريد إضافته، ثم اكتب الرمز.",
+  "connector.github.removeAccount": "إزالة",
+  "connector.github.removeAccountLabel": "إزالة @{login}",
+  "connector.github.removeAccountConfirmTitle": "إزالة @{login}؟",
+  "connector.github.removeAccountConfirmDescription":
+    "يفقد الوكلاء المستودعات التي يصل إليها @{login} فقط. تبقى حسابات GitHub الأخرى متصلة.",
+  "connector.github.disconnectAllDescription": "يزيل قطع الاتصال كل حسابات GitHub من هذا الحاسوب.",
+  "connector.github.disconnectAllDescriptionHost": "يزيل قطع الاتصال كل حسابات GitHub من {host}.",
   "connector.dangerZone": "منطقة الخطر",
   "connector.statusUnknown": "غير معروف",
   "connector.readFailed": "تعذّر على OpenBot قراءة حالة هذا الاتصال.",
@@ -377,6 +388,7 @@ export const messages = {
     "اربط رقم WhatsApp بهذا الخادم. يسأل WhatsApp Orchestrator الوكيل المناسب ويجيب.",
   "connector.whatsapp.statusConnected": "متصل",
   "connector.whatsapp.statusAttention": "يحتاج إلى انتباه",
+  "connector.whatsapp.statusReconnecting": "جارٍ إعادة الاتصال",
   "connector.whatsapp.summaryConnected": {
     zero: "لا أرقام · يجيب WhatsApp Orchestrator",
     one: "رقم واحد · يجيب WhatsApp Orchestrator",
@@ -393,6 +405,7 @@ export const messages = {
     many: "{count} رقمًا · لا يجيب أي وكيل بعد",
     other: "{count} رقم · لا يجيب أي وكيل بعد",
   },
+  "connector.whatsapp.summaryReconnecting": "يعيد OpenBot الاتصال بـ WhatsApp",
   "connector.whatsapp.attentionTitle": {
     zero: "لا أرقام تحتاج إلى انتباه",
     one: "رقم واحد يحتاج إلى انتباه",
@@ -414,6 +427,8 @@ export const messages = {
   "connector.whatsapp.helpLoggedOutHost": "أزال WhatsApp هذا الخادم من الأجهزة المرتبطة. اربط الرقم مرة أخرى.",
   "connector.whatsapp.helpError":
     "لا يستطيع OpenBot الوصول إلى WhatsApp على هذا الرقم. أعد الربط، أو اقطع اتصال الرقم.",
+  "connector.whatsapp.helpReconnecting":
+    "فقد OpenBot الاتصال بـ WhatsApp ويعيد الاتصال تلقائيًا. تنتظر منشورات الوكلاء بضع دقائق.",
   "connector.whatsapp.helpKeysUnreadable": "لا يستطيع OpenBot قراءة المفاتيح المحفوظة لهذا الرقم. اربط الرقم مرة أخرى.",
   "connector.whatsapp.retryAt": "طلب WhatsApp من OpenBot الانتظار. سيحاول مرة أخرى في {time}.",
   "connector.whatsapp.pause": "إيقاف مؤقت",
@@ -436,6 +451,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "تفاعلات الحالة",
   "connector.whatsapp.statusReactionsDescription":
     "يتفاعل OpenBot بـ 👀 عند وصول رسالة، وبـ ✅ عندما تصبح الإجابة جاهزة. أوقفها لعدم إرسال أي تفاعلات.",
+  "connector.whatsapp.privateGroupFailures": "إرسال إشعارات فشل المجموعات بشكل خاص",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "يرسل OpenBot الإشعار واسم المجموعة والوقت إلى «مراسلة نفسك». لا تتلقى المجموعة أي إشعار أو تفاعل ❌.",
+  "connector.whatsapp.failureLanguage": "لغة الإشعار",
   "connector.whatsapp.orchestratorTitle": "WhatsApp Orchestrator",
   "connector.whatsapp.orchestratorDescription":
     "يستقبل هذا الوكيل الرسائل الموجّهة إلى OpenBot من كل أرقامك المرتبطة. يجيب بنفسه عن الرسائل القصيرة، ويسند الأعمال الأخرى إلى الوكيل المناسب، ويجيب في WhatsApp.",
@@ -528,11 +547,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "تمت الإضافة",
   "connector.whatsapp.requestsTitle": "طلبات {number}",
   "connector.whatsapp.requestsDescription":
-    "كتب هؤلاء الأشخاص إلى الرقم وحصلوا على رمز. وافق على شخص فقط إذا أعطاك الرمز نفسه.",
+    "كتب هؤلاء الأشخاص إلى الرقم وحصلوا على رمز. وافق على شخص فقط إذا أعطاك الرمز نفسه. إذا رفضت طلبًا، يمكن للشخص أن يكتب مرة أخرى ليحصل على رمز جديد.",
   "connector.whatsapp.requestsEmpty": "لا توجد طلبات.",
   "connector.whatsapp.requestDetail": "الرمز {code} · {number}",
   "connector.whatsapp.approve": "موافقة",
   "connector.whatsapp.deny": "رفض",
+  "connector.whatsapp.deniedToast": "تم رفض طلب {name}",
+  "connector.whatsapp.deniedToastDetail": "إذا كتب هذا الشخص مرة أخرى، فسيظهر هنا طلب جديد.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "شارك خزنة 1Password مخصّصة مع OpenBot عبر حساب خدمة، ليتمكن الوكلاء من تسجيل الدخول إلى المواقع في متصفح OpenBot.",

@@ -20,6 +20,10 @@ import type {
   EmailFolderRole,
   EmailListInput,
   EmailListPage,
+  EmailLocateInput,
+  EmailLocateResult,
+  EmailMessageLinkInput,
+  EmailMessageLinkResult,
   EmailMessageRef,
   EmailOwner,
   EmailPictureData,
@@ -43,7 +47,7 @@ import type {
   EmailThread,
   EmailThreadInput,
 } from "@openbot/contracts/ipc";
-import { canSendFromEmailAddress, EMAIL_LIMITS, EMAIL_PICTURE_ERROR } from "@openbot/contracts/ipc";
+import { canSendFromEmailAddress, EMAIL_LIMITS, EMAIL_PICTURE_ERROR, ownsEmailAddress } from "@openbot/contracts/ipc";
 import { registerSecretValue } from "@openbot/logging";
 import { Deferred, Effect, Exit, Result, Scope, Semaphore } from "effect";
 import type { EmailAccountEntry, StoredEmailAccount } from "./email-account-store";
@@ -82,15 +86,28 @@ import { draftReplyHeaders, draftsFolder, knownDraftsFolder, removeDraft, writeD
 import { emailError } from "./email-errors";
 import { type FolderList, folderWithRole, listFolders, versionTracksChanges, versionValidity } from "./email-folders";
 import { closeImap, connectImap, ImapPool, type ImapSession, type MailAccess } from "./email-imap";
-import { type CachedListing, type ListedPage, listMessages, withoutFlags } from "./email-list";
-import type { EmailError, EmailService, EmailServiceOptions } from "./email-operations";
-import type { EmailPreferences } from "./email-preferences";
-import { EmailPreferenceStore } from "./email-preferences";
+import {
+  type CachedListing,
+  type ListedPage,
+  listMessages,
+  locateThreadMessages,
+  messageIdOf,
+  withoutFlags,
+} from "./email-list";
+import type {
+  EmailArrivalListener,
+  EmailError,
+  EmailService,
+  EmailServiceOptions,
+  EmailWorkflowSend,
+} from "./email-operations";
+import { AGENTS_SEND_WITHOUT_ASKING, EmailPreferenceStore, type EmailPreferences } from "./email-preferences";
 import { domainOf, presetForDomain, presetForHost } from "./email-presets";
-import { type InFolder, type ReadMessage, readThread } from "./email-read";
+import { earlierRecipient, type InFolder, type ReadMessage, readArrivalMessage, readThread } from "./email-read";
 import {
   appendSent,
   composeMessage,
+  type EmailAutoSubmitted,
   type MailFile,
   markAnswered,
   replyHeaders,
@@ -102,10 +119,11 @@ import { EmailSnapshotFile } from "./email-snapshot";
 import { suggestReplies } from "./email-suggest";
 import { createEmailSync, type EmailPageInput, type EmailSync, type EmailSyncSnapshot } from "./email-sync";
 import { EmailTemplateStore } from "./email-template-store";
+import { hasReplyPrefix } from "./email-text";
 import { type CachedThread, EmailThreadCache, EmailThreadFile, type FlagChange, threadKey } from "./email-thread-cache";
 import { type ListedMessage, summarizeThreads } from "./email-threads";
 import { EmailThrottle } from "./email-throttle";
-import { EmailWatcher } from "./email-watcher";
+import { type EmailArrival, EmailWatcher } from "./email-watcher";
 
 const HUES = [155, 75, 300, 25, 240, 95, 200, 340] as const;
 const GMAIL_EXTENSION = "X-GM-EXT-1";
@@ -168,6 +186,28 @@ interface MorePage {
   readonly at: number;
 }
 
+const LOCATE_FOLDER_LIMIT = 60;
+const LOCATE_ROLE_RANK: Readonly<Record<EmailFolderRole, number>> = {
+  inbox: 0,
+  archive: 1,
+  all: 2,
+  sent: 3,
+  flagged: 7,
+  junk: 5,
+  trash: 6,
+  drafts: 8,
+};
+const LOCATE_PLAIN_RANK = 4;
+const LOCATE_FOLDER_ERRORS: ReadonlySet<EmailErrorCode> = new Set(["missing", "server"]);
+
+function foldersToSearch(list: FolderList): EmailFolder[] {
+  const rank = (folder: EmailFolder) => (folder.role === null ? LOCATE_PLAIN_RANK : LOCATE_ROLE_RANK[folder.role]);
+  return list.folders
+    .filter((folder) => folder.selectable)
+    .sort((left, right) => rank(left) - rank(right))
+    .slice(0, LOCATE_FOLDER_LIMIT);
+}
+
 function morePageKey(input: EmailListInput): string | null {
   if (input.query !== undefined || input.before === undefined) return null;
   return messageKey(
@@ -185,6 +225,10 @@ interface FlagPatch extends FlagChange {
 
 function withoutDraft({ draft: _draft, ...message }: ReadMessage["message"]): ReadMessage["message"] {
   return message;
+}
+
+function replySubject(subject: string): string {
+  return hasReplyPrefix(subject) ? subject : `Re: ${subject}`;
 }
 
 function failed(error: EmailError): { ok: false; error: EmailErrorCode } {
@@ -236,6 +280,7 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
   const loading = Semaphore.makeUnsafe(1);
   let loaded = false;
   let disposed = false;
+  let arrivalListener: EmailArrivalListener | null = null;
 
   const sync: EmailSync<ListedPage> = createEmailSync<ListedPage>(
     {
@@ -280,6 +325,19 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     rules: (accountId) => preferences.get().rules.filter((rule) => rule.accountId === accountId),
     domainRules: (accountId) => preferences.get().domainRules.filter((rule) => rule.accountId === accountId),
     onMail: (accountId) => sync.kick(accountId),
+    wantsArrivals: (accountId) => arrivalListener?.wants(accountId) === true,
+    onArrived: (found) => {
+      const listener = arrivalListener;
+      if (!listener || disposed) return;
+      const own = accounts.list().map((entry) => entry.account);
+      const foreign = found.filter((arrival) => {
+        const account = accounts.get(arrival.accountId)?.account;
+        if (account === undefined || ownsEmailAddress(account, arrival.from.address)) return false;
+        if (arrival.automatic === "auto-replied") return false;
+        return !arrival.automatic || !own.some((other) => ownsEmailAddress(other, arrival.from.address));
+      });
+      if (foreign.length > 0) listener.arrived(foreign);
+    },
     onState: (accountId, error) => {
       if (states.get(accountId) === error) return;
       states.set(accountId, error);
@@ -537,6 +595,7 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     yield* load;
     if (preferences.get().enabled === input.enabled) return input;
     yield* preferences.update((current) => ({ ...current, enabled: input.enabled }));
+    if (!input.enabled) options.onMailboxRemoved?.(null);
     yield* restartWatcher();
     if (!input.enabled) {
       threads.clear();
@@ -658,7 +717,10 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
       return patch.password === undefined ? { account } : { account, password: patch.password };
     });
     if (!saved) return { ok: false, error: "missing" } satisfies EmailAccountResult;
-    if (!sameOwner(current, saved.account)) dropThreads(patch.accountId);
+    if (!sameOwner(current, saved.account)) {
+      options.onMailboxRemoved?.(patch.accountId);
+      dropThreads(patch.accountId);
+    }
     if (reconnect) {
       yield* forget(patch.accountId);
       states.set(patch.accountId, null);
@@ -672,6 +734,7 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     yield* load;
     const removed = yield* accounts.remove(ref.accountId);
     if (!removed) return { ok: false, error: "missing" } satisfies EmailApplyResult;
+    options.onMailboxRemoved?.(ref.accountId);
     yield* forget(ref.accountId);
     yield* preferences.update((current) => ({
       ...current,
@@ -711,6 +774,7 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
       access.account,
       page.messages,
       preferences.get().tags,
+      rolePath(input.accountId, ["sent"]),
     );
     return { threads: summaries.slice(0, EMAIL_LIMITS.page), next: page.next } satisfies EmailListPage;
   });
@@ -1241,7 +1305,11 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     return files;
   });
 
-  const deliver = Effect.fn("EmailService.deliver")(function* (access: MailAccess, input: EmailSendInput) {
+  const deliver = Effect.fn("EmailService.deliver")(function* (
+    access: MailAccess,
+    input: EmailSendInput,
+    automatic: EmailAutoSubmitted | null,
+  ) {
     const accountId = access.account.id;
     const replyTo = input.replyTo;
     const files = yield* draftFiles(input.attachments ?? []);
@@ -1254,7 +1322,7 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
           )
         : null;
     const card = input.signature ? templateStore.card(input.signature) : null;
-    const message = yield* composeMessage(access.account, { ...input, card }, reply, files, (id) =>
+    const message = yield* composeMessage(access.account, { ...input, card, automatic }, reply, files, (id) =>
       templateStore.readPicture(id),
     );
     yield* track(accountId, smtp.send(access, message));
@@ -1265,7 +1333,7 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
         if (!access.account.savesSent) {
           const sent = yield* sentFolder(session, folders);
           if (sent.created) yield* folderList(session, accountId, true);
-          yield* appendSent(session, sent.path, message.raw);
+          yield* appendSent(session, sent.path, message.ownCopy);
         }
         if (replyTo) yield* markAnswered(session, replyTo).pipe(Effect.ignore);
         if (draft && draft.folderPath === knownDraftsFolder(folders, accountId)) yield* removeDraft(session, draft);
@@ -1283,19 +1351,24 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     );
   });
 
-  const send = Effect.fn("EmailService.send")(function* (input: EmailSendInput) {
+  const sendLetter = Effect.fn("EmailService.sendLetter")(function* (
+    input: EmailSendInput,
+    automatic: EmailAutoSubmitted | null,
+  ) {
     yield* load;
     const access = yield* Effect.result(requireAccess(input.accountId));
     if (Result.isFailure(access)) return failed(access.failure) satisfies EmailSendResult;
     if (!canSendFromEmailAddress(access.success.account, input.from))
       return { ok: false, error: "missing" } satisfies EmailSendResult;
-    const sent = yield* Effect.result(deliver(access.success, input));
+    const sent = yield* Effect.result(deliver(access.success, input, automatic));
     if (Result.isFailure(sent)) return failed(sent.failure) satisfies EmailSendResult;
     yield* options.drafts.discard(input.attachments ?? []);
     const sentPath = rolePath(input.accountId, ["sent"]);
     yield* touched(input.accountId, sentPath === null ? [] : [sentPath], []);
     return { ok: true } satisfies EmailSendResult;
   });
+
+  const send = (input: EmailSendInput) => sendLetter(input, null);
 
   const templates = Effect.fn("EmailService.templates")(function* () {
     yield* load;
@@ -1384,6 +1457,65 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     });
   });
 
+  const messageLink = Effect.fn("EmailService.messageLink")(function* (input: EmailMessageLinkInput) {
+    yield* load;
+    yield* requireAccess(input.accountId);
+    const listed = listedIds.get(
+      listedKey({ accountId: input.accountId, folderPath: input.ref.folderPath }, input.ref.uid),
+    );
+    if (listed !== undefined) return { messageId: listed } satisfies EmailMessageLinkResult;
+    const messageId = yield* withSession(
+      input.accountId,
+      (session) => messageIdOf(session, input.ref.folderPath, input.ref.uid),
+      input.ref.folderPath,
+    );
+    return { messageId } satisfies EmailMessageLinkResult;
+  });
+
+  const locateIn = Effect.fn("EmailService.locateIn")(function* (
+    access: MailAccess,
+    input: EmailLocateInput,
+    folderPath: string,
+  ) {
+    const located = yield* withSession(
+      input.accountId,
+      (session) => locateThreadMessages(session, folderPath, input.messageId),
+      folderPath,
+    ).pipe(
+      Effect.catchIf(
+        (error) => LOCATE_FOLDER_ERRORS.has(error.code),
+        () => Effect.succeed(null),
+      ),
+    );
+    if (!located) return null;
+    rememberIds(input.accountId, located.messages);
+    const summaries = summarizeThreads(
+      input.accountId,
+      folderPath,
+      access.account,
+      located.messages,
+      preferences.get().tags,
+    );
+    return (
+      summaries.find((summary) =>
+        summary.refs.some((ref) => ref.folderPath === folderPath && ref.uid === located.target.uid),
+      ) ?? null
+    );
+  });
+
+  const locate = Effect.fn("EmailService.locate")(function* (input: EmailLocateInput) {
+    yield* load;
+    const access = yield* requireAccess(input.accountId);
+    const folders =
+      sync.cachedFolders(input.accountId) ??
+      (yield* withSession(input.accountId, (session) => folderList(session, input.accountId, false)));
+    for (const folder of foldersToSearch(folders)) {
+      const thread = yield* locateIn(access, input, folder.path);
+      if (thread) return { thread } satisfies EmailLocateResult;
+    }
+    return { thread: null } satisfies EmailLocateResult;
+  });
+
   const attachment = Effect.fn("EmailService.attachment")(function* (input: EmailAttachmentInput) {
     yield* load;
     return yield* withSession(input.accountId, (session) => downloadAttachment(session, input));
@@ -1426,6 +1558,111 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     return { ok: true } satisfies EmailSendResult;
   });
 
+  const checkFollowUp = Effect.fn("EmailService.checkFollowUp")(function* (
+    input: Parameters<EmailService["checkFollowUp"]>[0],
+    verifySender = false,
+  ) {
+    const { mailboxId, folderPath, uid, messageId } = input;
+    const access = yield* requireAccess(mailboxId);
+    const folders = yield* withSession(mailboxId, (session) => knownFolders(session, mailboxId, [folderPath]));
+    const sent = folderWithRole(folders, "sent")?.path;
+    if (!sent || sent === folderPath) return yield* emailError("missing");
+    const inFolder: InFolder = (path, use) => withSession(mailboxId, use, path);
+    const thread = yield* readThread(
+      inFolder,
+      access.account,
+      [{ folderPath, uid }],
+      { sent, drafts: null },
+      messages,
+      {
+        listedIds: null,
+        empty: () => false,
+      },
+    );
+    const incoming = thread.reads.find(
+      (read) =>
+        read.message.ref.folderPath === folderPath &&
+        read.message.ref.uid === uid &&
+        read.messageId === messageId &&
+        !read.message.outgoing,
+    );
+    if (!incoming) return { kind: "missing" } as const;
+    if (
+      thread.reads.some(
+        (read) => read.message.ref.folderPath === sent && read.message.outgoing && read.at >= incoming.at,
+      )
+    )
+      return { kind: "answered" } as const;
+    const header = (text: string) => (verifySender ? text.replace(/[\r\n]+/gu, " ") : text);
+    return {
+      kind: "pending",
+      text: [header(incoming.message.from.name ?? ""), header(incoming.message.subject), incoming.message.text].join(
+        "\n",
+      ),
+      sender: incoming.message.replyTo?.length ? "" : incoming.message.from.address,
+      receivedAt: incoming.message.at,
+      truncated: incoming.message.truncated,
+      ...((verifySender && (yield* earlierRecipient(inFolder, sent, incoming, access.account))) || { recipients: [] }),
+    } as const;
+  });
+
+  const readArrival = Effect.fn("EmailService.readArrival")(function* (arrival: EmailArrival) {
+    const access = yield* requireAccess(arrival.accountId);
+    return yield* withSession(arrival.accountId, (session) => readArrivalMessage(session, arrival, access.account));
+  });
+
+  const sendFromWorkflow = Effect.fn("EmailService.sendFromWorkflow")(function* (input: EmailWorkflowSend) {
+    const access = yield* requireAccess(input.accountId);
+    const { reply } = input;
+    const subject = reply ? replySubject(reply.subject) : input.subject;
+    const write = Effect.fn("EmailService.writeFromWorkflow")(function* (replyTo: EmailMessageRef | null) {
+      const letter = {
+        accountId: input.accountId,
+        from: access.account.address,
+        to: reply ? [reply.from] : input.to,
+        cc: [],
+        subject: subject.slice(0, EMAIL_LIMITS.subject),
+        text: input.text,
+        replyTo,
+      };
+      if (!input.draft) return yield* sendLetter(letter, reply ? "auto-replied" : "auto-generated");
+      const saved = yield* saveDraft({ ...letter, replaces: null });
+      return saved.ok ? ({ ok: true } satisfies EmailSendResult) : saved;
+    });
+    const written = yield* write(reply?.ref ?? null);
+    if (!reply || written.ok || written.error !== "missing") return written;
+    return yield* write(null);
+  });
+
+  const existingAgents = (ids: readonly string[]): string[] => {
+    if (!options.agentIds) return [...ids];
+    const known = new Set(options.agentIds());
+    return ids.filter((id) => known.has(id));
+  };
+
+  const sendsWithoutAsking = Effect.fn("EmailService.sendsWithoutAsking")(function* (agentId: string) {
+    yield* load;
+    return preferences.get().agentsSendWithoutAsking.includes(agentId);
+  });
+
+  const setSendsWithoutAsking = Effect.fn("EmailService.setSendsWithoutAsking")(function* (
+    agentId: string,
+    allowed: boolean,
+  ) {
+    yield* load;
+    const current = preferences.get().agentsSendWithoutAsking;
+    if (current.includes(agentId) === allowed) return;
+    if (allowed && existingAgents(current).length >= AGENTS_SEND_WITHOUT_ASKING)
+      return yield* Effect.fail(emailError("limit"));
+    yield* preferences.update((value) => ({
+      ...value,
+      agentsSendWithoutAsking: allowed
+        ? [...existingAgents(value.agentsSendWithoutAsking), agentId]
+        : value.agentsSendWithoutAsking.filter((id) => id !== agentId),
+    }));
+    yield* changed;
+  });
+
   const whileEnabled = Effect.andThen(load, () =>
     preferences.get().enabled ? Effect.void : Effect.fail(emailError("missing")),
   );
@@ -1437,6 +1674,24 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
   }
 
   return {
+    setArrivalListener: (listener) => {
+      arrivalListener = listener;
+    },
+    followUpMailboxes: () =>
+      !loaded
+        ? null
+        : preferences.get().enabled
+          ? accounts
+              .list()
+              .flatMap(({ account, password }) =>
+                password === null ? [] : [{ id: account.id, address: account.address }],
+              )
+          : [],
+    checkFollowUp: gated(checkFollowUp),
+    readArrival: gated(readArrival),
+    sendFromWorkflow: gated(sendFromWorkflow),
+    sendsWithoutAsking: gated(sendsWithoutAsking),
+    setSendsWithoutAsking: gated(setSendsWithoutAsking),
     settings,
     setSettings,
     overview: gated(overview),
@@ -1464,6 +1719,8 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
     picture: gated(picture),
     suggest: gated(suggest),
     attachment: gated(attachment),
+    messageLink: gated(messageLink),
+    locate: gated(locate),
     start: () => {
       const unscanned = Effect.suspend(() =>
         detectAliasesLater(

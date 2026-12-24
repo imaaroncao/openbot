@@ -1,4 +1,5 @@
 import { type EmailDesignPicture, renderEmailDesign, renderSignatureCardEmail } from "@openbot/brand/email-designs";
+import { EMAIL_READER_INPUTS } from "@openbot/brand/email-html";
 import {
   EMAIL_TEMPLATE_DEFAULT_COLOR,
   EMAIL_TEMPLATE_DESIGNS,
@@ -24,7 +25,6 @@ import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, Show, untrack } from "solid-js";
 import { MenuMark } from "./EmailParts";
-import { EMAIL_READER_INPUTS } from "./email-html";
 import type { EmailChosenTemplate, EmailModel } from "./email-model";
 
 export const EMAIL_DESIGN_NAMES = {
@@ -129,7 +129,7 @@ export function EmailTemplateMenu(props: {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class="email-choice-menu" aria-label={t("email.template.menu")}>
-          <DropdownMenu.Sub overlap gutter={4}>
+          <DropdownMenu.Sub gutter={4}>
             <DropdownMenu.SubTrigger>
               <FileText aria-hidden="true" />
               <span>{t("email.template.menu")}</span>
@@ -177,7 +177,7 @@ export function EmailTemplateMenu(props: {
           </DropdownMenu.Sub>
           <Show when={props.signature}>
             {(choice) => (
-              <DropdownMenu.Sub overlap gutter={4}>
+              <DropdownMenu.Sub gutter={4}>
                 <DropdownMenu.SubTrigger>
                   <Signature aria-hidden="true" />
                   <span>{t("email.signature.menu")}</span>

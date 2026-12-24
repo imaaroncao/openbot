@@ -1,3 +1,4 @@
+import type { EmailLink } from "@openbot/contracts/email-links";
 import type {
   AddedAgent,
   AgentProviderId,
@@ -5,15 +6,18 @@ import type {
   ServerSummary,
   WorkflowNotificationOpenedEvent,
 } from "@openbot/contracts/ipc";
+import { LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import { currentText } from "@openbot/ui/text";
 import { onSettled } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { desktopAnalytics } from "../../analytics";
+import { appPort } from "../../app-port";
 import { usePlatform } from "../../platform";
 import { createSimpleContext } from "../../simple-context";
 import { useAgents } from "../agents/agents-context";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { useDirectMessages } from "../conversation/direct-messages-context";
+import { requestEmailThread, setEmailLinkOpener } from "../email/email-link-requests";
 import { useSetup } from "../onboarding/onboarding-context";
 import { useRemoteDesktop } from "../remote-desktop/remote-desktop-context";
 import { useSettings } from "../settings/settings-context";
@@ -26,7 +30,7 @@ import { activeServerId, serversPort } from "./servers-port";
 const ServerSelection = createSimpleContext({
   name: "Server selection",
   init: () => {
-    const { servers, setServers, beginServerSelection } = useServers();
+    const { servers, setServers, beginServerSelection, hostStatus } = useServers();
     const { pendingInviteUrl, setPendingInviteUrl, saveSetup } = useSetup();
     const { setSkillsMarketplaceOpen } = useSettings();
     const { disconnectRemoteDesktopWorkspace } = useRemoteDesktop();
@@ -155,6 +159,40 @@ const ServerSelection = createSimpleContext({
       windowPage.openWorkflows(null, event);
     }
 
+    async function openLinkedEmail(link: EmailLink): Promise<void> {
+      const localId = hostStatus().serverId ?? (await serversPort().host.getStatus()).serverId;
+      const serverId = link.serverId === localId ? LOCAL_SERVER_ID : link.serverId;
+      const known = servers().length > 0 ? servers() : await serversPort().servers.list();
+      if (!known.some((server) => server.id === serverId)) {
+        actionToast.error(currentText().t("email.link.noServer"));
+        return;
+      }
+      const onServer = servers().find((server) => server.active)?.id === serverId;
+      if (!onServer && !(await selectServer(serverId, false))) return;
+      requestEmailThread({ serverId, accountId: link.accountId, messageId: link.messageId });
+      windowPage.openEmail(null);
+    }
+
+    function emailLinkFailed(): void {
+      actionToast.error(currentText().t("email.link.openFailed"));
+    }
+
+    onSettled(() => {
+      if (secondaryWindow)
+        return setEmailLinkOpener((link) => void appPort().emailLinks.openInMainWindow(link).catch(emailLinkFailed));
+      const open = (link: EmailLink) => void openLinkedEmail(link).catch(emailLinkFailed);
+      const stopOpener = setEmailLinkOpener(open);
+      const stopEvents = appPort().emailLinks.onOpen(open);
+      void appPort()
+        .emailLinks.takePending()
+        .then((link) => link && open(link))
+        .catch(() => undefined);
+      return () => {
+        stopOpener();
+        stopEvents();
+      };
+    });
+
     onSettled(() =>
       serversPort().notifications.onWorkflowOpened((event) => {
         void openNotifiedWorkflow(event).catch(() => undefined);
@@ -198,7 +236,20 @@ const ServerSelection = createSimpleContext({
       await saveSetup(provider);
     }
 
+    async function serverAnswers(serverId: string): Promise<boolean> {
+      const server = servers().find((candidate) => candidate.id === serverId);
+      const checkable = server?.state === "offline" || server?.state === "error";
+      if (!checkable || server.hosted || server.paymentRequired) return true;
+      return serversPort()
+        .servers.retryConnection(serverId)
+        .then(
+          () => true,
+          () => false,
+        );
+    }
+
     async function openServerDuringSetup(serverId: string, provider: AgentProviderId): Promise<boolean> {
+      if (!(await serverAnswers(serverId))) return false;
       const previousServerId = servers().find((server) => server.active)?.id ?? "local";
       if (!(await selectServer(serverId, false))) return false;
       try {

@@ -10,7 +10,10 @@ import { EMAIL_DRAFTS_CAPABILITY, EMAIL_DRAFTS_ROUTES } from "@openbot/contracts
 import {
   EMAIL_ADMIN_ROUTES,
   EMAIL_CAPABILITY,
+  EMAIL_LINK_ROUTES,
+  EMAIL_LINKS_CAPABILITY,
   EMAIL_ROUTES,
+  EMAIL_SENT_RECIPIENT_CAPABILITY,
   EMAIL_SIGNATURE_CARD_ROUTES,
   EMAIL_SIGNATURE_CARDS_CAPABILITY,
   EMAIL_TEMPLATE_ROUTES,
@@ -31,6 +34,8 @@ import {
   parseEmailDraftRef,
   parseEmailEnhance,
   parseEmailList,
+  parseEmailLocate,
+  parseEmailMessageLink,
   parseEmailPictureRef,
   parseEmailPictureUpload,
   parseEmailSend,
@@ -50,7 +55,8 @@ import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
 import { readJson, requireAdmin, WEBRTC_FRAME_BODY_BUDGET } from "./request-helpers";
 
 const DRAFT_PATHS: ReadonlySet<string> = new Set(Object.values(EMAIL_DRAFTS_ROUTES));
-const EMAIL_PATHS: ReadonlySet<string> = new Set([...Object.values(EMAIL_ROUTES), ...DRAFT_PATHS]);
+const LINK_PATHS: ReadonlySet<string> = new Set(Object.values(EMAIL_LINK_ROUTES));
+const EMAIL_PATHS: ReadonlySet<string> = new Set([...Object.values(EMAIL_ROUTES), ...DRAFT_PATHS, ...LINK_PATHS]);
 const CARD_PATHS: ReadonlySet<string> = new Set(Object.values(EMAIL_SIGNATURE_CARD_ROUTES));
 const TEMPLATE_PATHS: ReadonlySet<string> = new Set([...Object.values(EMAIL_TEMPLATE_ROUTES), ...CARD_PATHS]);
 
@@ -173,6 +179,8 @@ export async function routeEmail(
   if (!email || !capabilities.has(EMAIL_CAPABILITY)) throw new HttpError(400, sourceText("error.email.serverTooOld"));
   if (DRAFT_PATHS.has(path) && !capabilities.has(EMAIL_DRAFTS_CAPABILITY))
     throw new HttpError(400, sourceText("error.email.serverTooOld"));
+  if (LINK_PATHS.has(path) && !capabilities.has(EMAIL_LINKS_CAPABILITY))
+    throw new HttpError(400, sourceText("error.email.serverTooOld"));
   if (TEMPLATE_PATHS.has(path) && !capabilities.has(EMAIL_TEMPLATES_CAPABILITY))
     throw new HttpError(400, sourceText("error.email.serverTooOld"));
   if (CARD_PATHS.has(path) && !capabilities.has(EMAIL_SIGNATURE_CARDS_CAPABILITY))
@@ -199,7 +207,12 @@ export async function routeEmail(
       return json(200, await run(email.removeAccount(parse(parseEmailAccountRef, body))));
     case EMAIL_ROUTES.list: {
       const input = parse(parseEmailList, body);
-      return json(200, fittedList(await run(email.list(input)), input.folderPath));
+      const page = await run(email.list(input));
+      if (!capabilities.has(EMAIL_SENT_RECIPIENT_CAPABILITY) && page.threads.some((thread) => thread.sentRecipient)) {
+        const threads = page.threads.map(({ sentRecipient: _, ...thread }) => thread);
+        return json(200, fittedList({ ...page, threads }, input.folderPath));
+      }
+      return json(200, fittedList(page, input.folderPath));
     }
     case EMAIL_ROUTES.thread:
       return json(200, fittedThread(await run(email.thread(parse(parseEmailThread, body)))));
@@ -240,6 +253,10 @@ export async function routeEmail(
       return json(200, await run(email.picture(parse(parseEmailPictureRef, body))));
     case EMAIL_ROUTES.suggest:
       return json(200, await run(email.suggest(parse(parseEmailSuggest, body))));
+    case EMAIL_LINK_ROUTES.messageLink:
+      return json(200, await run(email.messageLink(parse(parseEmailMessageLink, body))));
+    case EMAIL_LINK_ROUTES.locate:
+      return json(200, fitted(await run(email.locate(parse(parseEmailLocate, body)))));
     case EMAIL_ROUTES.attachment:
       return sendEmailFile(response, await run(email.attachment(parse(parseEmailAttachment, body))));
   }

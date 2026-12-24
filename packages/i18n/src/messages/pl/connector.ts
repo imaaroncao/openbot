@@ -78,6 +78,19 @@ export const messages = {
   "connector.github.disconnectEffectKeptHost": "Czaty, pliki i pamięć agentów zostają na serwerze {host}.",
   "connector.github.keepConnected": "Nie odłączaj",
   "connector.github.close": "Zamknij",
+  "connector.github.accountsTitle": "Konta",
+  "connector.github.accountsDescription":
+    "Agenci używają konta, które ma dostęp do danego repozytorium. Pierwsze konto jest domyślne.",
+  "connector.github.addAccount": "Dodaj konto",
+  "connector.github.addAccountHint":
+    "GitHub otworzył się w przeglądarce. Zaloguj się tam na konto, które chcesz dodać, a potem wpisz kod.",
+  "connector.github.removeAccount": "Usuń",
+  "connector.github.removeAccountLabel": "Usuń @{login}",
+  "connector.github.removeAccountConfirmTitle": "Usunąć @{login}?",
+  "connector.github.removeAccountConfirmDescription":
+    "Agenci tracą repozytoria, do których dostęp ma tylko @{login}. Pozostałe konta GitHub zostają połączone.",
+  "connector.github.disconnectAllDescription": "Odłączenie usuwa wszystkie konta GitHub z tego komputera.",
+  "connector.github.disconnectAllDescriptionHost": "Odłączenie usuwa wszystkie konta GitHub z {host}.",
   "connector.dangerZone": "Strefa zagrożenia",
   "connector.statusUnknown": "Nieznany",
   "connector.readFailed": "Nie udało się odczytać stanu tego połączenia.",
@@ -366,6 +379,7 @@ export const messages = {
     "Połącz numer WhatsApp z tym serwerem. WhatsApp Orchestrator pyta odpowiedniego agenta i odpowiada.",
   "connector.whatsapp.statusConnected": "Połączono",
   "connector.whatsapp.statusAttention": "Wymaga uwagi",
+  "connector.whatsapp.statusReconnecting": "Ponowne łączenie",
   "connector.whatsapp.summaryConnected": {
     one: "{count} numer · odpowiada WhatsApp Orchestrator",
     few: "{count} numery · odpowiada WhatsApp Orchestrator",
@@ -378,6 +392,7 @@ export const messages = {
     many: "{count} numerów · żaden agent jeszcze nie odpowiada",
     other: "{count} numeru · żaden agent jeszcze nie odpowiada",
   },
+  "connector.whatsapp.summaryReconnecting": "OpenBot ponownie łączy się z WhatsApp",
   "connector.whatsapp.attentionTitle": {
     one: "{count} numer wymaga uwagi",
     few: "{count} numery wymagają uwagi",
@@ -398,6 +413,8 @@ export const messages = {
   "connector.whatsapp.helpLoggedOutHost": "WhatsApp usunął ten serwer z połączonych urządzeń. Połącz numer ponownie.",
   "connector.whatsapp.helpError":
     "OpenBot nie może połączyć się z WhatsApp na tym numerze. Połącz ponownie lub odłącz numer.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot stracił połączenie z WhatsApp i sam łączy się ponownie. Posty agentów czekają kilka minut.",
   "connector.whatsapp.helpKeysUnreadable":
     "OpenBot nie może odczytać zapisanych kluczy tego numeru. Połącz numer ponownie.",
   "connector.whatsapp.retryAt": "WhatsApp poprosił OpenBot o czekanie. Kolejna próba o {time}.",
@@ -421,6 +438,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "Reakcje stanu",
   "connector.whatsapp.statusReactionsDescription":
     "OpenBot reaguje 👀, gdy przychodzi wiadomość, i ✅, gdy odpowiedź jest gotowa. Wyłącz, aby nie wysyłać reakcji.",
+  "connector.whatsapp.privateGroupFailures": "Wysyłaj powiadomienia o błędach w grupach prywatnie",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot wysyła powiadomienie, nazwę grupy i godzinę na czat „Wiadomość do siebie”. Grupa nie dostaje powiadomienia ani reakcji ❌.",
+  "connector.whatsapp.failureLanguage": "Język powiadomienia",
   "connector.whatsapp.orchestratorTitle": "WhatsApp Orchestrator",
   "connector.whatsapp.orchestratorDescription":
     "Ten agent odbiera wiadomości do OpenBot ze wszystkich twoich połączonych numerów. Na krótkie odpowiada sam, inną pracę przekazuje odpowiedniemu agentowi i odpowiada w WhatsApp.",
@@ -517,11 +538,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "Dodano",
   "connector.whatsapp.requestsTitle": "Prośby do numeru {number}",
   "connector.whatsapp.requestsDescription":
-    "Te osoby napisały na ten numer i dostały kod. Zatwierdź osobę tylko wtedy, gdy podała ci ten sam kod.",
+    "Te osoby napisały na ten numer i dostały kod. Zatwierdź osobę tylko wtedy, gdy podała ci ten sam kod. Gdy odrzucisz prośbę, ta osoba może napisać ponownie i dostać nowy kod.",
   "connector.whatsapp.requestsEmpty": "Brak próśb.",
   "connector.whatsapp.requestDetail": "Kod {code} · {number}",
   "connector.whatsapp.approve": "Zatwierdź",
   "connector.whatsapp.deny": "Odrzuć",
+  "connector.whatsapp.deniedToast": "Odrzucono prośbę od {name}",
+  "connector.whatsapp.deniedToastDetail": "Jeśli ta osoba napisze ponownie, pojawi się tu nowa prośba.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "Udostępnij OpenBot osobny sejf 1Password przez konto usługi, aby agenci mogli logować się na strony w przeglądarce OpenBot.",

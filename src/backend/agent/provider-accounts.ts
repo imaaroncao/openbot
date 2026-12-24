@@ -28,6 +28,7 @@ import { CLAUDE_API_KEY_ACCOUNT_ID } from "@openbot/contracts/team-protocol/clau
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Cause, Deferred, Effect, Exit, Fiber, Schema, type Scope, Semaphore } from "effect";
+import { PARTIAL_LIST_RECHECK_MS } from "./../acp-flavor";
 import { googleSignInByOpenBot, startAcpAuthentication } from "./../acp-sign-in";
 import type { AgentClient } from "./../agent-client";
 import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "./../cli";
@@ -35,18 +36,28 @@ import type { ProcessLaunch } from "../process-launch";
 import { type AccountReadResult, CLAUDE_CLI_API_KEY_ACCOUNT_TYPE } from "./../protocol";
 import { ProviderSignInError } from "../provider-client-effects";
 import {
+  type BuiltInProviderDriver,
   isKeyAccountSupport,
   type ProviderAccountSupport,
   type ProviderHomeAccountSupport,
+  type ProviderKeyAccountSupport,
   requireProviderDriver,
 } from "./../provider-drivers";
 import type { ProviderTempOptions } from "./../provider-temp";
 import { shortenDiagnostic } from "./../stderr-diagnostics";
 import { stopProcessTree } from "../windows-process-tree";
-import { readFailedUsageLimit, UsageReadFailed, usageWindowResetSince } from "./account-usage";
+import {
+  asksForAccountVerification,
+  type ModelAccountUsage,
+  normalizeAccountUsage,
+  readFailedUsageLimit,
+  UsageReadFailed,
+  usageWindowResetSince,
+} from "./account-usage";
 import { captureBrowser, signInPageByOpenBot } from "./browser-capture";
 import { type CliCodeLogin, type CliCodePrompt, pasteCodeLoginSupported, startCliCodeLogin } from "./cli-code-login";
 import { signInCodexAccountWithAppServer } from "./codex-account-login";
+import { lightModelId } from "./model-choice";
 import type { ProviderAccountStore, StoredProviderAccount, StoredProviderAccountPool } from "./provider-account-store";
 import { ProviderProcessFailed, waitForSignInProcess, waitForSuccessfulProcess } from "./provider-status";
 import { providerLabel } from "./thread-items";
@@ -56,6 +67,33 @@ const logger = createOpenBotLogger("provider-accounts");
 
 const ACCOUNT_CHECK_TTL_MS = 5 * 60_000;
 const ACCOUNT_CLI_CONCURRENCY = 4;
+
+function accountProcess(
+  executable: string,
+  argv: readonly string[],
+  environment: () => NodeJS.ProcessEnv,
+  streams: "key" | "diagnostics" | "silent",
+) {
+  const { command, args, windowsVerbatimArguments } = cliSpawnTarget(executable, argv);
+  return Effect.acquireRelease(
+    Effect.sync(() =>
+      spawn(command, args, {
+        cwd: process.cwd(),
+        env: environment(),
+        stdio:
+          streams === "diagnostics"
+            ? ["ignore", "pipe", "pipe"]
+            : streams === "key"
+              ? ["pipe", "ignore", "ignore"]
+              : "ignore",
+        windowsHide: process.platform === "win32",
+        windowsVerbatimArguments,
+        shell: false,
+      }),
+    ),
+    (child) => stopProcessTree(child).pipe(Effect.ignore),
+  );
+}
 
 export class ProviderAccountFailed extends Schema.TaggedError<ProviderAccountFailed>()("ProviderAccountFailed", {
   cause: Schema.Defect(),
@@ -100,6 +138,7 @@ export interface ProviderAccountsHost {
     key: string | null,
   ): Effect.Effect<void, ProviderAccountFailed>;
   defaultUsesApiKey(provider: AgentProviderId): boolean;
+  defaultSignedOut(provider: AgentProviderId): boolean;
   signInTemp(provider: AgentProviderId): ProviderTempOptions | undefined;
   signInVariables(provider: AgentProviderId): Readonly<Record<string, string>>;
   providerVariables?(provider: AgentProviderId): Readonly<Record<string, string>>;
@@ -119,7 +158,7 @@ export interface ProviderAccountsHost {
   agentClient(provider: AgentProviderId, accountId: string): AgentClient | null;
   isAccountBusy(provider: AgentProviderId, accountId: string): boolean;
   stopAgentClients(provider: AgentProviderId, accountId: string): Effect.Effect<void>;
-  readUsage(client: AgentClient, model?: string): Effect.Effect<AccountUsage, ProviderAccountFailed>;
+  readUsage(client: AgentClient, model?: string): Effect.Effect<ModelAccountUsage, ProviderAccountFailed>;
   readIdleUsage?(
     provider: AgentProviderId,
     accountEnvironment: Readonly<Record<string, string>>,
@@ -146,6 +185,7 @@ export class ProviderAccounts {
   readonly #codeSignIns = new Set<string>();
   readonly #pasteLogins = new Map<string, CliCodeLogin>();
   readonly #checks = new Map<string, Fiber.Fiber<void>>();
+  readonly #modelRechecks = new Map<string, Fiber.Fiber<void>>();
   readonly #checkPermits = Semaphore.makeUnsafe(ACCOUNT_CLI_CONCURRENCY);
   readonly #usage = new Map<string, { limit: AccountUsageLimit; resetCredits: number | null | undefined }>();
   readonly #usageGates = new Map<string, UsageReadGate>();
@@ -163,7 +203,12 @@ export class ProviderAccounts {
     return provider === "acp" ? undefined : requireProviderDriver(provider).accounts;
   }
 
-  static signOutCommand(provider: AgentProviderId): ProviderHomeAccountSupport["signOut"] {
+  static signInCoversAccount(provider: AgentProviderId): boolean {
+    const support = ProviderAccounts.support(provider);
+    return support !== undefined && !(isKeyAccountSupport(support) && support.keyCoversSomeModels === true);
+  }
+
+  static signOutCommand(provider: AgentProviderId): BuiltInProviderDriver["signOut"] {
     return homeSupport(provider)?.signOut ?? requireProviderDriver(provider).signOut;
   }
 
@@ -199,25 +244,32 @@ export class ProviderAccounts {
 
   connected(provider: AgentProviderId, accountId: string): boolean | undefined {
     if (!this.#support(provider)) return undefined;
-    if (accountId === DEFAULT_PROVIDER_ACCOUNT_ID) return true;
+    if (accountId === DEFAULT_PROVIDER_ACCOUNT_ID) return !this.#host.defaultSignedOut(provider);
     const account = this.#store.get(provider, accountId);
     if (!account || (isKeyAccount(account) && this.#host.defaultUsesApiKey(provider))) return false;
     return this.#states.get(account.id)?.state === "connected";
+  }
+
+  hasAddedAccounts(provider: AgentProviderId): boolean {
+    return ProviderAccounts.support(provider) !== undefined && this.#store.list(provider).length > 0;
   }
 
   rows(
     provider: AgentProviderId,
     defaultEmail: string | null,
     defaultMessage: string | null,
+    defaultRefusal: string | null = null,
   ): ProviderAccountStatus[] | undefined {
     if (!this.#support(provider)) return undefined;
+    const signedOut = this.#host.defaultSignedOut(provider);
+    const refusal = signedOut ? null : defaultRefusal;
     return [
       {
         id: DEFAULT_PROVIDER_ACCOUNT_ID,
         label: this.#store.defaultLabel(provider),
         email: defaultEmail,
-        state: "connected",
-        message: defaultMessage,
+        state: signedOut ? "signed-out" : refusal ? "error" : "connected",
+        message: refusal ?? defaultMessage,
         ...(this.#host.defaultUsesApiKey(provider) ? { usesApiKey: true } : {}),
       },
       ...this.#store
@@ -300,6 +352,7 @@ export class ProviderAccounts {
     }
     const command = support.signIn;
     const codeSignIn = code ? support.codeSignIn : undefined;
+    const addedFromBrowserAccount = added && !code && "kind" in command && !googleSignInByOpenBot(onHost);
     if (!added && !codeSignIn && "kind" in command) {
       if (this.#host.isAccountBusy(provider, account.id))
         return yield* accountFailure(sourceText("error.provider.cliBusyReconnect", { provider: name }));
@@ -357,10 +410,27 @@ export class ProviderAccounts {
             },
             methodId: command.methodId,
             timeoutMs: command.timeoutMs,
+            refusal: command.refusal,
             ...(added ? {} : { logout: true }),
             privateTemp: this.#host.signInTemp(provider),
             launchProcess: this.#host.launchProcess,
-            ...(googleSignInByOpenBot(onHost) ? { openSignInPage: { site: "google", open: openExternal } } : {}),
+            ...(googleSignInByOpenBot(onHost)
+              ? {
+                  openSignInPage: {
+                    site: "google",
+                    open: openExternal,
+                    ...(onHost
+                      ? {
+                          otherDevice: sourceText(
+                            added
+                              ? "error.provider.geminiOtherDeviceAccount"
+                              : "error.provider.geminiOtherDeviceUseCode",
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
           });
           return yield* login.done;
         }
@@ -372,32 +442,24 @@ export class ProviderAccounts {
             command.timeoutMs,
           ).pipe(Effect.mapError((error) => signInCause(error) ?? new ProviderAccountFailed({ cause: error.cause })));
         const browser = signInPageByOpenBot(onHost, command) ? yield* captureBrowser(openExternal) : {};
-        const target = cliSpawnTarget(cli.executable, command.argv);
-        const child = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            spawn(target.command, target.args, {
-              cwd: process.cwd(),
-              env: {
-                ...process.env,
-                ...cliPathEnvironment(cli),
-                ...command.env(cli),
-                ...this.environment(account),
-                ...browser,
-              },
-              stdio: command.failureText ? ["ignore", "pipe", "pipe"] : "ignore",
-              shell: false,
-              windowsHide: process.platform === "win32",
-              windowsVerbatimArguments: target.windowsVerbatimArguments,
-            }),
-          ),
-          (child) => stopProcessTree(child).pipe(Effect.ignore),
+        const child = yield* accountProcess(
+          cli.executable,
+          command.argv,
+          () => ({
+            ...process.env,
+            ...cliPathEnvironment(cli),
+            ...command.env(cli),
+            ...this.environment(account),
+            ...browser,
+          }),
+          command.failureText ? "diagnostics" : "silent",
         );
         yield* waitForSignInProcess(child, command).pipe(
           Effect.mapError((error) => (error.cause instanceof ProviderSignInError ? error.cause : error)),
         );
       }),
     ).pipe(
-      Effect.andThen(this.#check(account, true)),
+      Effect.andThen(this.#check(account, true, addedFromBrowserAccount)),
       Effect.andThen(this.#host.signedIn?.(provider, account.id) ?? Effect.void),
       Effect.onError((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -680,8 +742,13 @@ export class ProviderAccounts {
     if (!this.#support(provider)) return [];
     return this.#store
       .list(provider)
-      .filter((account) => !this.#usesKey(account) && this.#states.get(account.id)?.state === "connected")
+      .filter((account) => !this.#planless(account) && this.#states.get(account.id)?.state === "connected")
       .map((account) => account.id);
+  }
+
+  recentUsage(accountId: string): AccountUsageLimit | null {
+    if (this.#usageFailures.has(accountId) || !this.#usageGate(accountId).hasRecentReading()) return null;
+    return this.keptUsage(accountId);
   }
 
   keptUsage(accountId: string): AccountUsageLimit | null {
@@ -797,7 +864,7 @@ export class ProviderAccounts {
   ) {
     if (!this.#support(provider)) return [];
     const readings = yield* Effect.forEach(
-      this.#store.list(provider).filter((account) => !this.#usesKey(account)),
+      this.#store.list(provider).filter((account) => !this.#planless(account)),
       (account) => this.#accountUsage(account, model),
       { concurrency: ACCOUNT_CLI_CONCURRENCY },
     );
@@ -815,6 +882,7 @@ export class ProviderAccounts {
     if (state === "checking" || state === "error") return Effect.succeed(readingSince(0));
     if (state !== "connected") return Effect.succeed(null);
     const forgets = this.#usageForgets.get(account.id) ?? 0;
+    let signedOut = false;
     return this.#usageGate(account.id)
       .run({
         read: this.#readUsage(account, model),
@@ -823,6 +891,7 @@ export class ProviderAccounts {
           const limit = reading();
           return limit !== null && usageWindowResetSince(limit, readAt);
         },
+        retriesSoon: asksForAccountVerification,
       })
       .pipe(
         Effect.catch((error) =>
@@ -831,11 +900,30 @@ export class ProviderAccounts {
               provider: account.provider,
               message: this.#message(account.provider, error),
             });
+            signedOut = this.#signedOutByUsageRead(account, error, forgets);
+            if (signedOut) return null;
             this.#noteUsageFailure(account.id, error, forgets);
             return this.#keptOrFailedUsage(account, kept());
           }),
         ),
+        Effect.map((limit) => (signedOut ? null : (limit ?? this.#unreadIdleAccountUsage(account)))),
       );
+  }
+
+  #signedOutByUsageRead(account: StoredProviderAccount, error: unknown, forgets: number): boolean {
+    if (!isSignInError(error)) return false;
+    if ((this.#usageForgets.get(account.id) ?? 0) !== forgets) return false;
+    if (this.#states.get(account.id)?.state !== "connected") return false;
+    if (this.foundSignedOut(account) === null) return false;
+    this.#forgetUsage(account.id);
+    return true;
+  }
+
+  #unreadIdleAccountUsage(account: StoredProviderAccount): AccountUsageLimit | null {
+    if (!homeSupport(account.provider)?.usageLeavesSession) return null;
+    const reading = this.#usage.get(account.id)?.limit;
+    if (reading) return usageWindowResetSince(reading, 0) ? null : reading;
+    return { ...readFailedUsageLimit(account.provider, null), accountId: account.id };
   }
 
   #noteUsageFailure(accountId: string, error: { readonly cause: unknown }, forgets: number): void {
@@ -869,12 +957,14 @@ export class ProviderAccounts {
       return yield* this.#usageGate(accountId).unlessWaiting({
         read: this.#host.readUsage(client, model),
         waiting: (): AccountUsage => ({ limits: [] }),
+        retriesSoon: asksForAccountVerification,
       });
     const kept = this.#usage.get(accountId)?.limit;
     const quota = kept && usageQuotaForModel(kept, model);
-    return {
-      limits: kept && quota ? [{ ...kept, primary: quota.primary, secondary: quota.secondary }] : [],
-    } satisfies AccountUsage;
+    const limits = kept && quota ? [{ ...kept, primary: quota.primary, secondary: quota.secondary }] : [];
+    return homeSupport(provider)?.modelHasOwnUsageWindow?.(model)
+      ? ({ limits, modelWindowUnknown: true } satisfies ModelAccountUsage)
+      : ({ limits } satisfies ModelAccountUsage);
   }).bind(this);
 
   readonly usageResets = Effect.fn("ProviderAccounts.usageResets")(function* (
@@ -924,6 +1014,7 @@ export class ProviderAccounts {
     this: ProviderAccounts,
     account: StoredProviderAccount,
     afterSignIn = false,
+    addedFromBrowserAccount = false,
   ) {
     const provider = account.provider;
     const cli = this.#host.cli(provider);
@@ -973,7 +1064,12 @@ export class ProviderAccounts {
           ) {
             this.#forgetUsage(account.id);
             return yield* accountFailure(
-              sourceText("error.provider.accountAlreadyAdded", { provider: providerLabel(provider) }),
+              sourceText(
+                addedFromBrowserAccount
+                  ? "error.provider.accountAlreadyAddedFromBrowser"
+                  : "error.provider.accountAlreadyAdded",
+                { provider: providerLabel(provider) },
+              ),
             );
           }
           const keySignIn = homeSupport(provider)?.keySignIn;
@@ -989,7 +1085,7 @@ export class ProviderAccounts {
             .readUsage(client, defaultUsageModel(provider))
             .pipe(Effect.flatMap((usage) => this.#storeUsage(account, client, usage)));
           const limit =
-            agentProviderDescriptor(provider).reportsUsage && !isKeyAccount(account) && !usesApiKey
+            agentProviderDescriptor(provider).reportsUsage && !isPlanlessKeyAccount(account) && !usesApiKey
               ? yield* reading.pipe(
                   Effect.catchIf(
                     (error) => afterSignIn || !isSignInError(error),
@@ -1015,17 +1111,49 @@ export class ProviderAccounts {
             usesApiKey,
           });
           if (limit) this.#host.usageChanged(limit);
-          const models = yield* this.#host.readModels(client);
-          if (models && this.#states.has(account.id)) {
-            if (!isDeepStrictEqual(this.#models.get(account.id), models)) this.#modelsRevision += 1;
-            this.#models.set(account.id, models);
-            this.#host.changed();
-            if (this.#host.modelsListed) yield* this.#host.modelsListed(provider, account.id);
-          }
+          yield* this.#storeModels(account, yield* this.#host.readModels(client));
         }),
-      ({ client }) => this.#host.stopClient(client),
+      ({ client }, exit) =>
+        Exit.isSuccess(exit) && relistsAfterStart(provider)
+          ? this.#recheckModelsThenStop(account, client)
+          : this.#host.stopClient(client),
     );
   });
+
+  #storeModels(account: StoredProviderAccount, models: AgentModelOption[] | null): Effect.Effect<void> {
+    if (!models || !this.#states.has(account.id)) return Effect.void;
+    if (!isDeepStrictEqual(this.#models.get(account.id), models)) this.#modelsRevision += 1;
+    this.#models.set(account.id, models);
+    this.#host.changed();
+    return this.#host.modelsListed?.(account.provider, account.id) ?? Effect.void;
+  }
+
+  #recheckModelsThenStop(account: StoredProviderAccount, client: AgentClient): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
+      let ownsClient = false;
+      const recheck = Effect.sync(() => {
+        ownsClient = true;
+      }).pipe(
+        Effect.andThen(Effect.sleep(PARTIAL_LIST_RECHECK_MS)),
+        Effect.andThen(this.#host.readModels(client)),
+        Effect.flatMap((models) => this.#storeModels(account, models)),
+        Effect.ensuring(
+          this.#host.stopClient(client).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                if (this.#modelRechecks.get(account.id) === fiber) this.#modelRechecks.delete(account.id);
+              }),
+            ),
+          ),
+        ),
+      );
+      const fiber: Fiber.Fiber<void> = yield* recheck.pipe(
+        Effect.forkIn(this.#host.scope(), { startImmediately: true }),
+      );
+      if (!ownsClient) return yield* this.#host.stopClient(client);
+      if (fiber.pollUnsafe() === undefined) this.#modelRechecks.set(account.id, fiber);
+    });
+  }
 
   readonly #readUsage = Effect.fn("ProviderAccounts.readUsage")(function* (
     this: ProviderAccounts,
@@ -1035,11 +1163,22 @@ export class ProviderAccounts {
     const running = this.#host.agentClient(account.provider, account.id);
     if (running) return yield* this.#storeUsage(account, running, yield* this.#host.readUsage(running, model));
     if (homeSupport(account.provider)?.usageLeavesSession) {
-      if (this.#usageFailures.get(account.id)) return this.#keptOrFailedUsage(account);
       const kept = this.#usage.get(account.id);
-      if (!kept || !usageWindowResetSince(kept.limit, 0)) return kept?.limit ?? null;
+      const retry =
+        this.#usageFailures.get(account.id) === "accountVerification" || (!kept && this.#usageFailures.has(account.id));
+      if (!retry && (!kept || !usageWindowResetSince(kept.limit, 0))) return kept?.limit ?? null;
       const idleRead = this.#host.readIdleUsage?.(account.provider, this.environment(account), model);
-      return idleRead ? yield* this.#storeReading(account, yield* idleRead, kept.resetCredits) : null;
+      const reading = idleRead ? yield* this.#storeReading(account, yield* idleRead, kept?.resetCredits) : null;
+      return reading ?? (retry ? this.#keptOrFailedUsage(account) : null);
+    }
+    const readPlanUsage = keyPlanUsage(account.provider);
+    if (readPlanUsage) {
+      const key = this.#host.accountKey(account.provider, account.id);
+      if (!key) return null;
+      const rateLimits = yield* readPlanUsage(key).pipe(
+        Effect.mapError((error) => new ProviderAccountFailed({ cause: error.cause })),
+      );
+      return yield* this.#storeReading(account, normalizeAccountUsage(rateLimits, model), null);
     }
     const cli = this.#host.cli(account.provider);
     if (!cli) return null;
@@ -1072,6 +1211,7 @@ export class ProviderAccounts {
       const limit = { ...first, id: account.provider, accountId: account.id };
       this.#usage.set(account.id, { limit, resetCredits });
       this.#usageFailures.delete(account.id);
+      this.#usageGate(account.id).recordReading();
       this.#usageGate(account.id).succeeded();
       return limit;
     });
@@ -1080,14 +1220,14 @@ export class ProviderAccounts {
   readonly signOutDefault = Effect.fn("ProviderAccounts.signOutDefault")(function* (
     this: ProviderAccounts,
     provider: AgentProviderId,
+    cli = this.#host.cli(provider),
   ) {
     const command = ProviderAccounts.signOutCommand(provider);
-    const cli = this.#host.cli(provider);
     if (!command || !cli)
       return yield* accountFailure(
         sourceText("error.provider.signOutUnsupported", { provider: providerLabel(provider) }),
       );
-    yield* this.#runSignOut(provider, cli, command, {}).pipe(
+    yield* this.#runSignOut(provider, cli, typeof command === "function" ? command(cli) : command, {}).pipe(
       Effect.mapError((error) => accountFailure(this.#message(provider, error))),
     );
   });
@@ -1113,6 +1253,10 @@ export class ProviderAccounts {
 
   #usesKey(account: StoredProviderAccount): boolean {
     return isKeyAccount(account) || this.#usesKeyLogin(account);
+  }
+
+  #planless(account: StoredProviderAccount): boolean {
+    return this.#usesKey(account) && !keyPlanUsage(account.provider);
   }
 
   #signedOutMessage(account: StoredProviderAccount): string {
@@ -1181,20 +1325,7 @@ export class ProviderAccounts {
     };
     return Effect.scoped(
       Effect.gen(function* () {
-        const target = cliSpawnTarget(cli.executable, command.argv);
-        const child = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            spawn(target.command, target.args, {
-              cwd: process.cwd(),
-              env,
-              stdio: ["pipe", "ignore", "ignore"],
-              shell: false,
-              windowsHide: process.platform === "win32",
-              windowsVerbatimArguments: target.windowsVerbatimArguments,
-            }),
-          ),
-          (child) => stopProcessTree(child).pipe(Effect.ignore),
-        );
+        const child = yield* accountProcess(cli.executable, command.argv, () => env, "key");
         child.stdin?.on("error", () => undefined);
         child.stdin?.end(`${key}\n`);
         yield* waitForSuccessfulProcess(child, command.timeoutMs, "Provider key sign-in");
@@ -1230,20 +1361,7 @@ export class ProviderAccounts {
             Effect.mapError((error) => (error.cause instanceof ProviderSignInError ? error.cause : error)),
           );
         }
-        const target = cliSpawnTarget(cli.executable, command.argv);
-        const child = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            spawn(target.command, target.args, {
-              cwd: process.cwd(),
-              env: { ...process.env, ...env },
-              stdio: "ignore",
-              shell: false,
-              windowsHide: process.platform === "win32",
-              windowsVerbatimArguments: target.windowsVerbatimArguments,
-            }),
-          ),
-          (child) => stopProcessTree(child).pipe(Effect.ignore),
-        );
+        const child = yield* accountProcess(cli.executable, command.argv, () => ({ ...process.env, ...env }), "silent");
         yield* waitForSuccessfulProcess(child, command.timeoutMs, "Provider sign-out");
       }),
     ).pipe(
@@ -1270,9 +1388,14 @@ export class ProviderAccounts {
   }
 
   #interrupt(accountId: string): Effect.Effect<void> {
-    const fibers = [this.#signIns.get(accountId), this.#checks.get(accountId)].filter((fiber) => fiber !== undefined);
+    const fibers = [
+      this.#signIns.get(accountId),
+      this.#checks.get(accountId),
+      this.#modelRechecks.get(accountId),
+    ].filter((fiber) => fiber !== undefined);
     this.#signIns.delete(accountId);
     this.#checks.delete(accountId);
+    this.#modelRechecks.delete(accountId);
     return Fiber.interruptAll(fibers);
   }
 
@@ -1322,6 +1445,20 @@ function isKeyAccount(account: StoredProviderAccount): boolean {
   );
 }
 
+function isPlanlessKeyAccount(account: StoredProviderAccount): boolean {
+  return isKeyAccount(account) && !keyPlanUsage(account.provider);
+}
+
+function keyPlanUsage(provider: AgentProviderId): ProviderKeyAccountSupport["readPlanUsage"] {
+  const support = ProviderAccounts.support(provider);
+  return isKeyAccountSupport(support) ? support.readPlanUsage : undefined;
+}
+
+function relistsAfterStart(provider: AgentProviderId): boolean {
+  const catalog = requireProviderDriver(provider).catalog;
+  return catalog?.partialListAtStart === true && catalog.relistAfterStart === true;
+}
+
 function homeSupport(provider: AgentProviderId): ProviderHomeAccountSupport | undefined {
   const support = ProviderAccounts.support(provider);
   return isKeyAccountSupport(support) ? undefined : support;
@@ -1337,7 +1474,9 @@ function signInCause(error: unknown): ProviderSignInError | null {
 }
 
 export function defaultUsageModel(provider: AgentProviderId): string | undefined {
-  return provider === "codex" ? undefined : agentProviderDescriptor(provider).defaultModel || undefined;
+  return provider === "codex" || provider === "antigravity"
+    ? undefined
+    : (lightModelId(provider) ?? (agentProviderDescriptor(provider).defaultModel || undefined));
 }
 
 function removalKey(provider: AgentProviderId, accountId: string): string {

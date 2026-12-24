@@ -1,5 +1,298 @@
 [
   {
+    "version": "0.95.0",
+    "date": "2026-12-22",
+    "notices": [
+      "Aggiorna alla versione 0.95.0 il server a cui ti sei unito per usare le nuove funzioni del server e le correzioni.",
+      "I tuoi agenti Claude possono fermarsi dopo questo aggiornamento se l'accesso a Claude è scaduto e usavano la tua chiave API salvata. Per continuare, apri Impostazioni server › Provider › Claude e seleziona “Accedi di nuovo”."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Imposta il modello e l'impegno di tutti gli agenti in una sola pagina. Apri Impostazioni server › Predefiniti degli agenti › Modello e impegno. “Annulla” rimette i modelli precedenti.",
+          "Configura OpenBot su un nuovo computer in una breve chat. Usa il tuo piano IA o un modello gratuito, seleziona le tue attività e ottieni tre agenti adatti a queste.",
+          "Lascia che un agente risolva da solo i CAPTCHA di un sito. OpenBot prima ti chiede il permesso, e puoi disattivare questa opzione nelle impostazioni dell'agente.",
+          "Vedi quanto è pieno il disco del tuo server nella barra delle pagine. Clicca sul disco per aprire Impostazioni server › Spazio di archiviazione.",
+          "Collega Paper Cloud nel Marketplace. Accedi con il browser e non hai bisogno di Paper Desktop."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "I nuovi agenti Claude usano Claude Sonnet 5.6. Gli agenti che hai già mantengono il loro modello.",
+          "Claude Opus 5.6 e Claude Sonnet 5.6 partono con l'impegno “Medio”. Un agente che ha già un impegno lo mantiene.",
+          "OpenBot usa meno CPU quando non lo usi, e circa 70 MB di memoria in meno."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "OpenBot non si chiude più poco dopo ogni avvio quando una chat di Codex o Claude ha un turno molto lungo.",
+          "Un canale si riapre anche quando l'app non riesce a leggere uno dei suoi messaggi. Prima, un solo messaggio di questo tipo poteva anche fermare tutti gli agenti dopo un riavvio.",
+          "Gli agenti non usano più la tua chiave API di Anthropic senza avviso quando l'accesso a Claude scade.",
+          "Un video o un file audio in una chat continua a essere riprodotto mentre l'agente lavora.",
+          "Una routine in pausa non avvia più le esecuzioni che erano in coda.",
+          "/compact e i comandi delle tue skill funzionano di nuovo nelle chat di Claude Code.",
+          "L'input vocale non perde più una registrazione quando la trascrizione non riesce. Clicca su “Riprova” per usare la stessa registrazione.",
+          "L'estensione di Chrome mostra la scheda quando un agente chiede la tua approvazione. Puoi consentire o negare la richiesta nel pannello laterale."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.94.1",
+    "date": "2026-12-22",
+    "notices": [],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Ferma il lavoro in background di un agente Claude. Clicca su “Ferma il lavoro in background” nella riga che indica che l'agente lo attende. L'agente mantiene la sua chat.",
+          "Vedi l'avanzamento e il tempo rimanente quando esporti un server a cui ti sei unito in Impostazioni server › Trasferimento.",
+          "Scrivi e invia un messaggio mentre il modello vocale viene scaricato. Puoi anche annullare l'input vocale."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Gli agenti mostrano il costo e attendono il tuo sì prima di usare i tuoi crediti in un'app collegata, come Higgsfield. Non è un limite di spesa.",
+          "Excalidraw non è più nel catalogo delle app. Gli agenti ora disegnano diagrammi che puoi vedere nella chat. Un'app Excalidraw già installata resta tra le tue app.",
+          "Un flusso di lavoro di Telegram con testo in “Il testo contiene” ora parte anche da una chat diretta con il bot."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "La pagina “Pianificazione” non blocca più l'app quando un server ha molte esecuzioni di routine.",
+          "I file in una bozza non scompaiono più quando la finestra si ricarica o l'app si riavvia.",
+          "Un server ospitato non si riavvia più di continuo quando gli agenti lasciano file temporanei di grandi dimensioni.",
+          "I trasferimenti e gli allegati grandi verso un server a cui ti sei unito riprendono da dove si sono interrotti quando la connessione torna.",
+          "Le app collegate, come Gmail, Google Drive e Linear, ora funzionano anche con una rete lenta.",
+          "Un modulo di accesso, per la carta o di contatto di un agente resta aperto quando scrivi un nuovo messaggio.",
+          "I messaggi in una chat non saltano più quando si caricano quelli più vecchi.",
+          "OpenBot usa molto meno CPU e GPU quando è inattivo."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.94.0",
+    "date": "2026-12-21",
+    "notices": [
+      "Aggiorna alla versione 0.94.0 il server a cui ti sei unito per usare le nuove funzioni del server e le correzioni."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Usa OpenBot in Bahasa Indonesia. Selezionala in Impostazioni › Lingua.",
+          "Un agente può avviare una nuova chat per un altro agente. Attiva “L'agente avvia nuove chat” nelle impostazioni dell'altro agente."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Le esecuzioni delle routine in una chat sono più compatte. Ogni esecuzione mostra una riga, e solo un'esecuzione non riuscita mostra il motivo sotto.",
+          "Una pagina in una chat non diventa più lo sfondo con un clic. Clicca su “Altre azioni” sulla pagina, poi su “Usa come sfondo”."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "OpenBot ora si avvia anche quando la cronologia dei messaggi è molto grande. Anche il controllo del database all’avvio è molto più veloce su un disco lento.",
+          "Le pianificazioni grandi non rallentano più il server.",
+          "Una chat non resta più su “Ci sto riflettendo…” dopo che l’agente ha finito il suo lavoro.",
+          "Claude compatta una chat alla dimensione che imposti in “Compatta le chat a”. Una variabile d’ambiente non sostituisce più questa dimensione.",
+          "L’utilizzo conteggia il lavoro dei subagenti di Codex e Claude.",
+          "Il trasferimento si ferma e mostra un errore quando il server non risponde. Prima, la barra di avanzamento poteva restare ferma alla stessa percentuale fino a 40 minuti."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.93.0",
+    "date": "2026-12-21",
+    "notices": ["Aggiorna alla versione 0.93.0 il server a cui ti sei unito per usare le nuove funzioni del server."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Leggi ad alta voce il testo selezionato. Attivalo in Impostazioni › Tastiera, seleziona il testo in un’app e clicca sull’altoparlante.",
+          "Gli agenti possono unirsi a una chiamata di Google Meet. Rispondono alle domande dette a voce e salvano la trascrizione e un riepilogo in un thread della riunione.",
+          "Modifica le celle di una cartella di lavoro di Excel nel pannello laterale di una chat.",
+          "Imposta un orario di fine per una routine. La routine si ferma a quell’orario o quando l’agente riceve la risposta che sta aspettando.",
+          "Le memorie degli agenti hanno un archivio. Quando un agente ha troppe memorie, archivia quella usata meno. Puoi ripristinarla in Impostazioni › Memorie.",
+          "Aggiungi Outlook Mail e Outlook Calendar dal Marketplace, e più di un account OpenCode in Impostazioni › Provider."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Puoi usare la chat mentre un agente esegue delle routine. Ogni esecuzione ha il proprio thread.",
+          "Un thread senza attività per 14 giorni passa in Archiviati. Puoi ripristinarlo in qualsiasi momento.",
+          "Gli agenti con Controllo del computer possono usare i tuoi profili Chrome con accesso effettuato. Per fermarlo, disattiva “Usa i profili del browser con accesso effettuato” in Impostazioni › Controllo PC.",
+          "OpenBot aggiorna la Kimi CLI 1.x che ha installato a Kimi Code 2.x. Le tue chat restano. Potrebbe essere necessario accedere di nuovo."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Le risposte lunghe si salvano più in fretta, e l’app si blocca per pochi istanti meno spesso se hai una cronologia lunga.",
+          "La Libreria si apre molto più velocemente.",
+          "Interrompi termina anche i comandi avviati da un turno di Codex interrotto.",
+          "L’app si ricollega in modo più affidabile quando il servizio account è lento o un token di accesso scade."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.92.0",
+    "date": "2026-12-17",
+    "notices": [
+      "Aggiorna alla versione 0.92.0 il server a cui ti sei unito per usare le nuove funzioni del server.",
+      "Per far gestire agli agenti i post del forum Discord in un server Discord che hai già collegato, dai al ruolo OpenBot l’autorizzazione Gestisci thread."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "OpenBot può fare un controllo prima di una scadenza che citi in una chat principale. Scegli i server e gli argomenti in Impostazioni › Proattività.",
+          "Collega più di un account GitHub in Connettori › GitHub. Gli agenti usano l’account che può raggiungere ogni repository.",
+          "L’email ha Tutte le caselle. Mostra la posta nuova di ogni casella in un unico elenco.",
+          "Una scheda di approvazione per uno strumento dell’app ha “Consenti per questa richiesta”. L’agente poi non chiede di nuovo fino alla fine della sua risposta.",
+          "Impostazioni › Aspetto ha nuove impostazioni del testo: Spessore del testo, Spaziatura delle lettere, Dimensione del testo della chat e Interlinea della chat.",
+          "Su macOS, disattiva “Mostra OpenBot nel Dock” in Impostazioni › Comportamento dell’app per tenere OpenBot solo nella barra dei menu."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "L’email mostra ogni destinatario come chip, e le righe Cc e Ccn sono sempre visibili.",
+          "Le chat lunghe, i canali grandi e i flussi di lavoro con una cronologia di esecuzioni lunga si aprono e si aggiornano più velocemente.",
+          "Disconnetti in Impostazioni › Provider esce solo dal tuo account. Gli altri account di quel provider continuano a funzionare."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Accedi da openbot.run/app a un server MCP di un server a cui ti sei unito, senza copiare un indirizzo.",
+          "Interrompi termina un turno dell’agente che resta “Al lavoro” dopo che il suo provider si è fermato.",
+          "L’accesso a Gemini funziona di nuovo su macOS, Linux e Windows.",
+          "Una conversazione email mostra solo le sue risposte reali."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.91.0",
+    "date": "2026-12-16",
+    "notices": [
+      "Aggiorna alla versione 0.91.0 il server a cui ti sei unito per usare le nuove funzioni del server.",
+      "Se hai già salvato una chiave privata SSH in Vault, incollala di nuovo."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Collega app di fiducia e altri server OpenBot in Impostazioni server › MCP access. Scegli gli agenti e le azioni per ogni chiave.",
+          "Le esecuzioni di uno stesso trigger possono girare insieme o attendere in coda. Il pannello Esecuzioni del canvas mostra le esecuzioni aperte e gli eventi in coda.",
+          "Gli agenti possono progettare widget per la schermata Home dell’app del telefono, con testo, icone, grafici e un’immagine di sfondo.",
+          "Puoi lasciare che un agente invii email senza chiedere ogni volta. Ogni email mostra un breve conto alla rovescia, e “Non inviare” annulla l’invio.",
+          "Attiva i tentativi automatici nelle impostazioni del canale. Quando un agente non risponde, il server riprova fino a tre volte.",
+          "Le email hanno destinatari in Ccn, e una risposta può avere destinatari in Cc senza “Rispondi a tutti”."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "“L’agente avvia nuove chat” è attivo per impostazione predefinita. Quando una chat diventa lunga, l’agente salva delle note e ne avvia una nuova.",
+          "Impostazioni e Impostazioni server si adattano alle finestre strette.",
+          "Impostazioni server › Permessi mostra i ruoli a sinistra e gli agenti del ruolo selezionato a destra.",
+          "⌘1–⌘9 (Ctrl+1–Ctrl+9 su Windows e Linux) ora apre i tuoi primi nove agenti. Impostazioni › Tastiera mostra la nuova scorciatoia per i server."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "OpenBot si apre su Windows con Smart App Control attivo.",
+          "L’app non si blocca più per secondi quando gli agenti hanno eseguito una routine molte volte.",
+          "Cursor si ricollega con Cursor CLI 2026.12.14 e versioni successive."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.90.0",
+    "date": "2026-12-15",
+    "notices": [
+      "Aggiorna alla versione 0.90.0 il server a cui ti sei unito per usare le nuove funzioni del server.",
+      "Se hai già collegato Meta Ads, ricollega Meta Ads."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Gli agenti possono lavorare con la posta nella pagina Email. Trovano, leggono, ordinano e rispondono alle email, e tu premi Invia prima che un’email parta.",
+          "I flussi di lavoro possono partire da una nuova email e rispondere. Il modello “Rispondi alle nuove email” salva ogni risposta come bozza da controllare.",
+          "Gli agenti su un server a cui ti sei unito possono usare il tuo computer. Attiva “Condividi questo computer con gli agenti” in Impostazioni server › Generale.",
+          "Gli agenti su un server a cui ti sei unito possono anche usare Controllo del computer sul tuo computer condiviso. Ti chiedono prima il permesso, e “Ferma tutto il Controllo del computer” nella barra dei menu li ferma.",
+          "Attiva “Si fa sentire da solo” nelle impostazioni di un agente. L’agente controlla quattro volte al giorno cosa richiede la tua attenzione e scrive solo quando trova qualcosa.",
+          "In una conversazione vocale, OpenBot può inviare la tua registrazione a un modello che può ascoltare l’audio. Attiva “Invia la voce come audio” per il provider in Impostazioni server › Provider."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Gli agenti svolgono il lavoro in background nei propri thread. La risposta di un thread appare subito nella chat principale.",
+          "Una chat e ogni scheda di thread conservano il punto in cui stavi leggendo quando passi a un’altra chat e poi torni.",
+          "Un agente Codex con accesso OpenAI prepara il riepilogo di una chat lunga mentre lavora, così non devi più aspettare “Sto compattando il contesto”.",
+          "Un agente può usare Controllo del computer in un thread di attività e in una chat ramificata, come nella sua chat.",
+          "Puoi ridurre la finestra principale fino a 380 px. Sotto i 721 px mostra l’elenco degli agenti o la chat."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Controllo del computer lascia le finestre dove sono, e il cursore dell’agente si muove in modo più naturale.",
+          "In una chat lunga, nel client web, una risposta viene trasmessa in modo fluido.",
+          "Su Windows, l’app non si blocca più per alcuni secondi ogni pochi minuti quando hai molti account Gemini."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.89.0",
+    "date": "2026-12-13",
+    "notices": ["Aggiorna alla versione 0.89.0 il server a cui ti sei unito per usare le nuove funzioni del server."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Chiedi a un agente informazioni su una parte dello schermo. Premi Option+Space su Mac o Alt+Q su Windows o Linux, seleziona un’area, poi scrivi o detta la tua domanda.",
+          "Pagine della Dashboard. Chiedi a un agente di creare una pagina con numeri, grafici, tabelle e pulsanti, e pubblicala sul web se vuoi.",
+          "Dopo che un agente Claude o Codex risponde, il campo del messaggio può mostrare un messaggio successivo suggerito. Premi Tab per usarlo.",
+          "Gli agenti Codex su GPT-6.3 Astra possono usare la modalità Persistente per continuare un compito lungo senza un nuovo messaggio da parte tua.",
+          "Puoi eliminare il server locale predefinito e ripristinarlo entro 30 giorni."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "I server a cui ti sei unito si connettono e si riconnettono più velocemente e inviano meno dati.",
+          "La barra laterale mostra un anello di utilizzo per ogni provider. Seleziona un anello per confrontare i limiti dell’account e quando si rinnovano."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Il pulsante Interrompi ora ferma un agente Claude che lavora su un passaggio lungo, e anche i suoi messaggi in coda.",
+          "Gemini non ti chiede più di accedere di nuovo dopo una breve perdita della rete."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.88.0",
     "date": "2026-12-10",
     "notices": ["Aggiorna alla versione 0.88.0 il server a cui ti sei unito per usare le nuove funzioni del server."],

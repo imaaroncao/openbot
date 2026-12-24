@@ -10,6 +10,7 @@ import {
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   type RoutineRun,
   routineQuietStepsItemId,
+  routineReportMessageId,
   routineRunConversationEvent,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
@@ -23,6 +24,7 @@ const userData = join(root, "user-data");
 const home = join(root, "home");
 const fakeCodex = join(root, "codex");
 const fakeLog = join(root, "codex.jsonl");
+const holdReply = join(root, "hold-reply");
 
 process.env.HOME = home;
 process.env.CODEX_HOME = join(home, ".codex");
@@ -58,13 +60,14 @@ interface FakeCall {
     recipientAgentIds?: string[];
     text?: string;
     expectsReply?: boolean;
+    replyToMessageId?: string;
   };
 }
 
 const calls = (...items: FakeCall[]) => `<<CALLS${JSON.stringify(items)}CALLS>>`;
 const reportFailure = (reason: string): FakeCall => ({ tool: "routine_report_failure", arguments: { reason } });
 const noUpdate: FakeCall = { tool: "routine_no_update", arguments: {} };
-const listRoutines: FakeCall = { tool: "list_routines", arguments: {} };
+const inspectRoutines = (...next: FakeCall[]) => calls({ tool: "list_routines", arguments: {} }, ...next);
 const pauseRoutine = (routineId: string): FakeCall => ({
   tool: "update_routine",
   arguments: { routineId, active: false },
@@ -73,7 +76,7 @@ const replyCalls = (...items: FakeCall[]) => `<<REPLY${JSON.stringify(items)}REP
 const finalAnswer = (text: string) => `<<ANSWER${text}ANSWER>>`;
 
 const FAKE_CODEX = `#!/usr/bin/env node
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, existsSync } = require("node:fs");
 if (process.argv.includes("--version")) {
   process.stdout.write("codex-cli 0.160.1\\n");
   process.exit(0);
@@ -93,6 +96,7 @@ const log = (entry) => appendFileSync(LOG, JSON.stringify(entry) + "\\n");
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 const finish = (turn) => {
   const { threadId, turnId } = turn;
+  if (turn.holdReply && existsSync(${JSON.stringify(holdReply)})) return setTimeout(() => finish(turn), 10);
   if (turn.providerFail) {
     write({ method: "error", params: { threadId, turnId, error: { message: ${JSON.stringify(PROVIDER_ERROR)} }, willRetry: false } });
     return write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "failed" } } });
@@ -153,7 +157,7 @@ const answer = (message) => {
       const named = answered || /<<CALLS([\\s\\S]*?)CALLS>>/.exec(task);
       const next = /<<NEXT([\\s\\S]*?)NEXT>>/.exec(task);
       const request = !named && task.includes("TEAMMATE-REQUEST") ? /Message from OpenBot teammate .*? \\(([^()\\s]+)\\)\\.\\nMessage ID: (\\S+)/.exec(task) : null;
-      const requestReply = request && { tool: "send_message", arguments: { recipientAgentIds: [request[1]], replyToMessageId: request[2], text: "Status: done\\nResult: The build passed.\\nEvidence: none", expectsReply: false } };
+      const requestReply = request && { tool: "send_message", arguments: { recipientAgentIds: [request[1]], replyToMessageId: request[2], text: task.includes("PLACEHOLDER-RESULT") ? "Status: done\\nResult: The cache is warm. PLACEHOLDER-REPLY <<ANSWERNo response requested.ANSWER>>" : "Status: done\\nResult: The build passed.\\nEvidence: none", expectsReply: false } };
       const textOnly = task.includes("TEAMMATE-REQUEST-TEXT") || task.includes("TEAMMATE-REQUEST-FILLER");
       const filler = task.includes("FILLER") ? "(empty)" : null;
       const turnCalls = named ? JSON.parse(named[1]) : task.includes("TEAMMATE-REQUEST-NOREPLY") ? [] : textOnly ? [requestReply] : requestReply ? [{ tool: "routine_no_update", arguments: {} }, requestReply, { tool: "routine_no_update", arguments: {} }] : task.includes("TEAMMATE-QUIET") ? [{ tool: "routine_no_update", arguments: {} }] : [];
@@ -174,7 +178,7 @@ const answer = (message) => {
       }
       const answerOverride = answered ? null : /<<ANSWER([\\s\\S]*?)ANSWER>>/.exec(task);
       const reply = answerOverride ? answerOverride[1] : next ? "Relay report <<CALLS" + next[1] + "CALLS>>" : filler ? filler : textOnly ? "The result went to the teammate." : turnCalls.length ? ${JSON.stringify(FAILED_ANSWER)} : "All good.";
-      return callNext({ threadId: params.threadId, turnId, calls: turnCalls, reply, providerFail: task.includes("PROVIDER-FAIL"), silentFail: task.includes("SILENT-FAIL"), emptyAnswer: task.includes("EMPTY-ANSWER"), quietHang: task.includes("QUIET-HANG"), quietLoop: task.includes("QUIET-LOOP"), noFinal: task.includes("NO-FINAL"), loops: 0 });
+      return callNext({ threadId: params.threadId, turnId, calls: turnCalls, reply, holdReply: start < 0 && task.includes("SHOWN-ASK"), providerFail: task.includes("PROVIDER-FAIL"), silentFail: task.includes("SILENT-FAIL"), emptyAnswer: task.includes("EMPTY-ANSWER"), quietHang: task.includes("QUIET-HANG"), quietLoop: task.includes("QUIET-LOOP"), noFinal: task.includes("NO-FINAL"), loops: 0 });
     }
     case "turn/interrupt": {
       log({ method: "turn/interrupt", threadId: params.threadId, turnId: params.turnId });
@@ -334,7 +338,7 @@ async function createAgent(name: string) {
   return agent;
 }
 
-function createRoutine(agentId: string, name: string, instruction: string) {
+function createRoutine(agentId: string, name: string, instruction: string, runIn: "chat" | "thread" = "thread") {
   return agents.createRoutine({
     agentId,
     name,
@@ -342,7 +346,7 @@ function createRoutine(agentId: string, name: string, instruction: string) {
     active: false,
     timezone: "UTC",
     schedule: { kind: "daily", time: "09:00" },
-    runIn: "thread",
+    runIn,
   });
 }
 
@@ -395,13 +399,10 @@ try {
   const finisher = await createAgent("Finisher");
   const since = new Date().toISOString();
 
-  const health = createRoutine(
-    checker.id,
-    "Health check",
-    `Check the server. ${calls(listRoutines, reportFailure(REASON))}`,
-  );
+  const healthName = "Health check";
+  const health = createRoutine(checker.id, healthName, `Check the server. ${inspectRoutines(reportFailure(REASON))}`);
   const plain = createRoutine(checker.id, "Plain check", "Check the build.");
-  const broken = createRoutine(checker.id, "Broken check", "Check the disk. PROVIDER-FAIL");
+  const broken = createRoutine(checker.id, "Broken check", "Check the disk. PROVIDER-FAIL", "chat");
   const silent = createRoutine(checker.id, "Silent check", "Check the disk. SILENT-FAIL");
   const quietFailed = createRoutine(
     checker.id,
@@ -569,6 +570,12 @@ try {
   };
   const textRequest = await requestTurnOf("Check the docs build. TEAMMATE-REQUEST-TEXT");
   pass(
+    "The prompt of a teammate request says that the user can read the answer that stays in the chat",
+    textRequest.turn.text?.includes("The user can read your written answer in this chat.") === true &&
+      !textRequest.turn.text.includes("The user does not see your written answer"),
+    textRequest.turn.text,
+  );
+  pass(
     "An answered teammate request keeps the agent's text answer in the chat without the no-update tool",
     toolResults(textRequest.turn.turnId, "send_message")[0]?.result?.success === true &&
       toolResults(textRequest.turn.turnId, "routine_no_update").length === 0 &&
@@ -609,6 +616,109 @@ try {
       fillerResult.event.quiet !== true &&
       latestTurnAnswer(fillerResult.answers, fillerResult.turn.turnId)?.text === "(empty)",
     fillerResult,
+  );
+  const placeholderAsk: FakeCall = {
+    tool: "send_message",
+    arguments: {
+      recipientAgentIds: [relay.id],
+      text: "Check the cache build. TEAMMATE-REQUEST-TEXT PLACEHOLDER-RESULT",
+    },
+  };
+  await runCauseEffect(agents.sendMessage({ agentId: checker.id, text: `Ask the relay. ${calls(placeholderAsk)}` }));
+  const placeholderTurn = await waitFor("the turn on the relay's result", () =>
+    fakeEntries().find(
+      (entry) =>
+        entry.method === "turn/start" &&
+        entry.text?.includes("PLACEHOLDER-REPLY") === true &&
+        entry.text.includes("This replies to message:"),
+    ),
+  );
+  const placeholderEvent = await waitFor("the turn-completed of the relay's result", () =>
+    events.find((event) => event.type === "turn-completed" && event.turnId === placeholderTurn.turnId),
+  );
+  const placeholderAnswers = store.database.readTurnAssistantMessages(checker.id, placeholderTurn.turnId);
+  pass(
+    'A teammate\'s result turn that ends with only "No response requested." shows no answer and no error',
+    placeholderEvent.type === "turn-completed" &&
+      placeholderEvent.status === "completed" &&
+      placeholderAnswers.every((message) => message.text.trim() !== "No response requested.") &&
+      latestTurnAnswer(placeholderAnswers, placeholderTurn.turnId) === undefined,
+    { placeholderTurn, placeholderEvent, placeholderAnswers },
+  );
+  const userPlaceholderReceipt = await runCauseEffect(
+    agents.sendMessage({ agentId: checker.id, text: `Any news? ${finalAnswer("No response requested.")}` }),
+  );
+  const userPlaceholderId = userPlaceholderReceipt.deliveries[0]?.id;
+  assert.ok(userPlaceholderId);
+  const userPlaceholder = await waitFor("the user turn that answers the placeholder phrase", () => {
+    const found = mailbox.getDelivery(userPlaceholderId)?.delivery;
+    return ended(found?.status) ? found : null;
+  });
+  pass(
+    'A turn that the user started keeps an answer "No response requested."',
+    turnAnswer(checker.id, userPlaceholder.turnId ?? "") === "No response requested.",
+    userPlaceholder,
+  );
+  const placeholderRequest = await requestTurnOf(
+    `Check the queue build. TEAMMATE-REQUEST-NOREPLY ${finalAnswer("No response requested.")}`,
+  );
+  const placeholderRequestId = /Message ID: (\S+)/.exec(placeholderRequest.turn.text ?? "")?.[1];
+  const placeholderRequestResults = await waitFor("the result for the placeholder request", () => {
+    const results = agents
+      .listQueue(relay.id)
+      .deliveries.filter(
+        (delivery) =>
+          delivery.sender.kind === "agent" &&
+          delivery.sender.agentId === checker.id &&
+          delivery.replyToMessageId === placeholderRequestId,
+      );
+    return results.length > 0 && results;
+  });
+  pass(
+    'A teammate request with no reply keeps an answer "No response requested." because it is the only result',
+    placeholderRequest.event.type === "turn-completed" &&
+      latestTurnAnswer(placeholderRequest.answers, placeholderRequest.turn.turnId)?.text === "No response requested." &&
+      placeholderRequestResults.length === 1 &&
+      placeholderRequestResults[0]?.text.includes("No response requested.") === true,
+    { placeholderRequest, placeholderRequestResults },
+  );
+  const followUpReplyTo = repliesToRelay[0]?.messageId;
+  assert.ok(followUpReplyTo);
+  const followUp: FakeCall = {
+    tool: "send_message",
+    arguments: {
+      recipientAgentIds: [checker.id],
+      replyToMessageId: followUpReplyTo,
+      text: `Is the release build still green? ${finalAnswer("No response requested.")}`,
+    },
+  };
+  await runCauseEffect(agents.sendMessage({ agentId: relay.id, text: `Follow up. ${calls(followUp)}` }));
+  const followUpTurn = await waitFor("the turn of the follow-up request", () =>
+    fakeEntries().find(
+      (entry) =>
+        entry.method === "turn/start" &&
+        entry.text?.includes("Is the release build still green?") === true &&
+        !entry.text.includes("<<CALLS"),
+    ),
+  );
+  const followUpMessageId = /Message ID: (\S+)/.exec(followUpTurn.text ?? "")?.[1];
+  const followUpResults = await waitFor("the result for the follow-up request", () => {
+    const results = agents
+      .listQueue(relay.id)
+      .deliveries.filter(
+        (delivery) =>
+          delivery.sender.kind === "agent" &&
+          delivery.sender.agentId === checker.id &&
+          delivery.replyToMessageId === followUpMessageId,
+      );
+    return results.length > 0 && results;
+  });
+  pass(
+    'A follow-up request in a reply keeps an answer "No response requested." because it is the only result',
+    turnAnswer(checker.id, followUpTurn.turnId) === "No response requested." &&
+      followUpResults.length === 1 &&
+      followUpResults[0]?.text.includes("No response requested.") === true,
+    { followUpTurn, followUpResults },
   );
   const unanswered = await requestTurnOf("Check the site build. TEAMMATE-REQUEST-NOREPLY");
   const unansweredMessageId = /Message ID: (\S+)/.exec(unanswered.turn.text ?? "")?.[1];
@@ -668,7 +778,11 @@ try {
       agents
         .readTask(checker.id, healthThread.id)
         .messages.some((message) => message.turnId === healthTurnId && message.text === FAILED_ANSWER) &&
-      !chatMessages.some((message) => message.turnId === healthTurnId && message.author === "assistant"),
+      !chatMessages.some(
+        (message) =>
+          message.id === routineReportMessageId(healthRun.run.id) ||
+          (message.turnId === healthTurnId && message.author === "assistant"),
+      ),
     healthThread,
   );
   pass("A Test-run turn completes as usual", healthThread?.outcome === "completed");
@@ -682,12 +796,11 @@ try {
       healthPrompt.includes("Do not call the routine_report_failure tool only because a reply has not come yet."),
     healthPrompt,
   );
-  pass(
-    "The routine prompt does not forbid listing routines",
-    healthPrompt?.includes("Do not create, update, delete, or test routines during this run.") === true &&
-      !healthPrompt.includes("delete, list, or test routines"),
-    healthPrompt,
-  );
+  const rule = healthPrompt ?? "";
+  const permitsListing =
+    rule.includes("Do not create, update, delete, or test routines during this run.") &&
+    rule.indexOf("delete, list, or test routines") === -1;
+  pass("The routine prompt does not forbid listing routines", permitsListing, healthPrompt);
   const routineLanguageLine =
     "in the language that the routine task names, else the language that your instructions name, else the language of the user's chat messages";
   pass(
@@ -696,13 +809,10 @@ try {
       healthPrompt.indexOf(routineLanguageLine) < healthPrompt.lastIndexOf("--- routine task ---"),
     healthPrompt,
   );
-  const listRoutinesTool = toolResults(healthRun.delivery.turnId, "list_routines")[0]?.result;
-  pass(
-    "A routine run can list routines",
-    listRoutinesTool?.success === true &&
-      listRoutinesTool.contentItems.some((item) => item.text.includes("Health check")),
-    listRoutinesTool,
-  );
+  const [discovery] = toolResults(healthTurnId, "list_routines");
+  const inventory = discovery?.result;
+  const foundHealth = inventory?.contentItems.some(({ text }) => text.includes(healthName));
+  pass("A routine run can list routines", Boolean(inventory?.success && foundHealth), inventory);
   const healthTransitions = (await runCauseEffect(agents.readConversation(checker.id))).messages
     .map(routineRunConversationEvent)
     .filter((event) => event?.runId === healthRun.run.id)
@@ -711,6 +821,21 @@ try {
     "The run goes from running to failed, never through succeeded",
     healthTransitions.includes("failed") && !healthTransitions.includes("succeeded"),
     healthTransitions,
+  );
+
+  const chatHealth = createRoutine(checker.id, "Chat health check", health.instruction, "chat");
+  const chatHealthRun = await settledRun(
+    chatHealth.name,
+    await runCauseEffect(agents.testRoutine({ agentId: checker.id, routineId: chatHealth.id })),
+  );
+  const chatHealthReports = (await runCauseEffect(agents.readConversation(checker.id))).messages.filter(
+    (message) => message.id === routineReportMessageId(chatHealthRun.run.id),
+  );
+  pass(
+    "A failed run returns the agent's explanation to its source once",
+    chatHealthRun.run.status === "failed" &&
+      chatHealthReports.length === 1 &&
+      chatHealthReports[0]?.text === FAILED_ANSWER,
   );
 
   const plainRun = await settledRun(
@@ -729,6 +854,12 @@ try {
       brokenRun.run.error === PROVIDER_ERROR,
     brokenRun.run,
   );
+  pass(
+    "A provider failure sends no report to the source conversation",
+    !(await runCauseEffect(agents.readConversation(checker.id))).messages.some(
+      (message) => message.id === routineReportMessageId(brokenRun.run.id),
+    ),
+  );
   const silentRun = await settledRun(
     "Silent check",
     await runCauseEffect(agents.testRoutine({ agentId: checker.id, routineId: silent.id })),
@@ -741,7 +872,7 @@ try {
   );
 
   const laterReceipt = await runCauseEffect(
-    agents.sendMessage({ agentId: checker.id, text: `Anything else? ${calls(listRoutines)}` }),
+    agents.sendMessage({ agentId: checker.id, text: `Anything else? ${inspectRoutines()}` }),
   );
   const laterId = laterReceipt.deliveries[0]?.id;
   assert.ok(laterId);
@@ -969,6 +1100,71 @@ try {
       routineTurns(quietOkRun.delivery.turnId).length === 0 &&
       !events.some((event) => event.type === "turn-completed" && event.turnId === quietFailedRun.delivery.turnId),
     { failedTurns, failedThread },
+  );
+  const lookalikeRun = async (name: string, answer: string) => {
+    const routine = createRoutine(checker.id, name, `Check quietly. <<ANSWER${answer}ANSWER>>`);
+    const { run, delivery } = await settledRun(
+      name,
+      await runCauseEffect(
+        agents.runRoutineFromAutomation({ agentId: checker.id, routineId: routine.id, payload: "" }),
+      ),
+    );
+    const thread = routineThread(routine.id);
+    const rows = thread
+      ? agents
+          .readTask(checker.id, thread.id)
+          .messages.filter((message) => message.turnId === delivery.turnId && message.author === "assistant")
+      : [];
+    return {
+      answer,
+      status: run.status,
+      shown: shownAnswers(routine.id, delivery.turnId),
+      folded: rows.filter((message) => message.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE).map(({ text }) => text),
+      routineTurns: routineTurns(delivery.turnId).length,
+    };
+  };
+  const lookalikes = [];
+  for (const answer of [
+    "[NO_UPDATE]",
+    "(NO UPDATE)",
+    "[[]]",
+    "`no-update`",
+    "[NO_UPDATES]",
+    "NO_REPLY",
+    "<!-- routine_no_update -->",
+    "routine_no_update",
+  ])
+    lookalikes.push(await lookalikeRun(`Lookalike ${answer}`, answer));
+  pass(
+    "A quiet script run that answers only a no-update lookalike folds the answer and sends no routine turn",
+    lookalikes.every(
+      (outcome) =>
+        outcome.status === "succeeded" &&
+        outcome.shown?.length === 0 &&
+        outcome.folded.length === 1 &&
+        outcome.folded[0] === outcome.answer &&
+        outcome.routineTurns === 0,
+    ),
+    lookalikes,
+  );
+  const reports = [];
+  for (const answer of [
+    "⚠️",
+    "No reply.",
+    "Silent",
+    "(Silent run failed: disk full)",
+    "No updates to the backup since 09:00.",
+  ])
+    reports.push(await lookalikeRun(`Report ${answer}`, answer));
+  pass(
+    "A quiet script run that answers a short real report still shows it",
+    reports.every(
+      (outcome) =>
+        outcome.status === "succeeded" &&
+        outcome.shown?.includes(outcome.answer) === true &&
+        outcome.routineTurns === 1,
+    ),
+    reports,
   );
   const sideTask = await runCauseEffect(agents.startTask({ agentId: checker.id, text: "Hello from a side thread." }));
   const sideTurn = await waitFor("the side thread turn", () =>
@@ -1237,7 +1433,7 @@ try {
       arguments: { recipientAgentIds: [finisher.id], text: `Is the mirror up? ${word}` },
     })} Then send no message. ${replyCalls(noUpdate)}`;
   const quietAsk = createRoutine(checker.id, "Quiet ask", askAndStayQuiet("QUIET-ASK"));
-  const shownAsk = createRoutine(checker.id, "Shown ask", askAndStayQuiet("SHOWN-ASK"));
+  const shownAsk = createRoutine(checker.id, "Shown ask", askAndStayQuiet("SHOWN-ASK"), "chat");
   const answerTurn = (routineName: string) =>
     waitFor(`the answer turn of ${routineName}`, () => {
       const turn = fakeEntries().find(
@@ -1255,6 +1451,9 @@ try {
     await runCauseEffect(agents.runRoutineFromAutomation({ agentId: checker.id, routineId: quietAsk.id, payload: "" })),
   );
   const quietAnswerTurnId = await answerTurn("Quiet ask");
+  await waitFor("the worker to close after a quiet reply", () =>
+    agents.listTasks(checker.id).tasks.some((task) => task.routineId === quietAsk.id && task.state === "closed"),
+  );
   const quietAnswerResult = toolResults(quietAnswerTurnId, "routine_no_update")[0]?.result;
   const answerEvents = (turnId: string) =>
     events.filter(
@@ -1272,13 +1471,37 @@ try {
       quietAnswers.every((message) => message.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE),
     { quietAnswerResult, quietAnswers },
   );
-  await settledRun(
+  await writeFile(holdReply, "");
+  const shown = await settledRun(
     "Shown ask",
     await runCauseEffect(agents.testRoutine({ agentId: checker.id, routineId: shownAsk.id })),
   );
+  const shownWorker = () => agents.listTasks(checker.id).tasks.find((task) => task.routineId === shownAsk.id);
+  const workerWhileWaiting = shownWorker();
+  await rm(holdReply);
+  pass(
+    "A routine worker stays open for a pending teammate reply",
+    !!workerWhileWaiting && workerWhileWaiting.state !== "closed",
+    workerWhileWaiting?.state,
+  );
   const shownAnswerTurnId = await answerTurn("Shown ask");
+  const shownResult = await waitFor("the report event for the late reply", () =>
+    answerEvents(shownAnswerTurnId).find((event) => event.type === "thread-turn-completed"),
+  );
   const shownAnswerResult = toolResults(shownAnswerTurnId, "routine_no_update")[0]?.result;
   const testAnswers = store.database.readTurnAssistantMessages(checker.id, shownAnswerTurnId);
+  const shownReports = (await runCauseEffect(agents.readConversation(checker.id))).messages.filter((message) =>
+    message.id.startsWith(routineReportMessageId(shown.run.id)),
+  );
+  pass(
+    "A late answer returns to the source chat through the same worker",
+    shownResult?.type === "thread-turn-completed" &&
+      shownResult.taskId === workerWhileWaiting?.id &&
+      shownResult.turn.routineReport?.threadId === store.get(checker.id)?.threadId &&
+      shownReports.some((message) => message.text === testAnswers.at(-1)?.text),
+    { destination: shownResult, reports: shownReports.map((message) => message.id) },
+  );
+  await waitFor("the worker to close after the reply", () => shownWorker()?.state === "closed");
   pass(
     "A teammate's answer to a request of a Test run shows, and routine_no_update is refused",
     shownAnswerResult?.success === false &&

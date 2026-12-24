@@ -2,9 +2,9 @@ import type { RemoteMemberRole } from "@openbot/contracts/signal-protocol/ticket
 import { Effect } from "effect";
 import { HostCredentialCache } from "../src/server/host-credential-cache";
 import type { HostTruthMembershipAnswer } from "../src/server/host-truth-object";
-import { flushMembershipTruthCounts } from "../src/server/membership-truth";
 import { RemoteControlPlane, type RemoteFailure } from "../src/server/remote-control-plane";
 import { remoteControlPlaneErrorResponse } from "../src/server/request-auth";
+import { flushTruthCounts } from "../src/server/truth-counters";
 import type { AuthUser } from "../src/server/types";
 import { countedDatabase, type D1Call, type D1Count, MeasuredHostState } from "./host-state-object-worker";
 
@@ -71,6 +71,8 @@ type ProbeOperation =
   | { op: "accept"; userId: string; token: string }
   | { op: "delete-host"; userId: string; hostId: string }
   | { op: "set-role-d1"; membershipId: string; role: RemoteMemberRole }
+  | { op: "revoke-d1"; membershipId: string; revokedAt: number }
+  | { op: "add-d1"; hostId: string; userId: string; updatedAt: number }
   | { op: "object"; hostId: string }
   | { op: "flush-counts" };
 
@@ -132,13 +134,27 @@ async function run(plane: RemoteControlPlane, request: ProbeRequest, env: ProbeE
         .bind(request.role, request.membershipId)
         .run();
       return { ok: true };
+    case "revoke-d1":
+      await env.DB.prepare(
+        "UPDATE remote_memberships SET status = 'revoked', removed_at = ?1, updated_at = ?1 WHERE membership_id = ?2",
+      )
+        .bind(request.revokedAt, request.membershipId)
+        .run();
+      return { ok: true };
+    case "add-d1":
+      await env.DB.prepare(
+        "INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'member', 'active', ?4, ?4) ON CONFLICT(membership_id) DO UPDATE SET status = 'active', removed_at = NULL, updated_at = excluded.updated_at",
+      )
+        .bind(`${request.hostId}:${request.userId}`, request.hostId, request.userId, request.updatedAt)
+        .run();
+      return { ok: true };
     case "object":
       return {
         ok: true,
         object: await env.HOST_STATE.get(env.HOST_STATE.idFromName(request.hostId)).probeState(),
       };
     case "flush-counts": {
-      await Effect.runPromise(flushMembershipTruthCounts({ DB: env.DB }, now));
+      await Effect.runPromise(flushTruthCounts({}, env.DB, now));
       const rows = await env.DB.prepare(
         "SELECT kind, sum(count) AS count FROM host_truth_differences WHERE kind LIKE 'membership.%' GROUP BY kind",
       ).all<{ kind: string; count: number }>();

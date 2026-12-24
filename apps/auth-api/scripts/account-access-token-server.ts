@@ -14,7 +14,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const USER = { id: "user-1", email: "user@example.test", name: "User", avatarUrl: null };
 const WRITE_SQL = /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/iu;
 
-type IssueMode = "present" | "missing" | "failing";
+type IssueMode = "present" | "missing" | "failing" | "busy";
 type BearerKind = "session" | "access" | "none" | "unknown";
 
 interface D1Count {
@@ -131,7 +131,8 @@ function errorBody(code: string, message: string) {
 async function control(request: Request): Promise<Response> {
   const body = await request.json();
   if (!isDynamicRecord(body)) return Response.json(errorBody("invalid", "Invalid control."), { status: 400 });
-  if (body.mode === "present" || body.mode === "missing" || body.mode === "failing") state.mode = body.mode;
+  if (body.mode === "present" || body.mode === "missing" || body.mode === "failing" || body.mode === "busy")
+    state.mode = body.mode;
   if (typeof body.expireNextAccess === "boolean") state.expireNextAccess = body.expireNextAccess;
   if (typeof body.refuseNextAccess === "boolean") state.refuseNextAccess = body.refuseNextAccess;
   if (isNumber(body.clock) || body.clock === null) state.clock = body.clock;
@@ -156,11 +157,17 @@ async function account(request: Request, url: URL): Promise<Response> {
       d1Reads: count.reads,
       d1Writes: count.writes,
     });
-    return Response.json(body, { status, headers: { Date: new Date(now()).toUTCString() } });
+    const init = { status, headers: { Date: new Date(now()).toUTCString() } };
+    return status === 204 ? new Response(null, init) : Response.json(body, init);
   };
   const sessionUser = () => runApiEffect(repository.authenticate(token, now()).pipe(Effect.orDie));
   if (url.pathname === "/v1/auth/access-token" && request.method === "POST") {
     if (state.mode === "missing") return answer(404, errorBody("not_found", "Not found."));
+    if (state.mode === "busy") {
+      const response = answer(503, errorBody("unavailable", "Unavailable."));
+      response.headers.set("Retry-After", "5");
+      return response;
+    }
     if (state.mode === "failing") return answer(503, errorBody("unavailable", "Unavailable."));
     if (bearer !== "session" || !(await sessionUser())) return answer(401, errorBody("unauthorized", "Sign in again."));
     const expiresAt = now() + state.lifetimeMs;
@@ -185,6 +192,10 @@ async function account(request: Request, url: URL): Promise<Response> {
     await runApiEffect(repository.revokeSession(token, now()).pipe(Effect.orDie));
     sessionTokens.delete(token);
     return answer(200, { ok: true });
+  }
+  if (url.pathname === "/v2/hosting/servers/host-1/activity" && request.method === "POST") {
+    if (bearer !== "session") return answer(401, errorBody("unauthorized", "Sign in again."));
+    return answer(204, null);
   }
   if (url.pathname === "/v1/me") return answer(200, USER);
   if (url.pathname === "/v2/remote/hosts/") return answer(200, { hosts: [] });

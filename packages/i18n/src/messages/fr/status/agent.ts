@@ -2,14 +2,37 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/status/agent";
 
 export const messages = {
+  "status.agent.followUpsFailedTitle": "Corriger les vérifications de {pull}",
+  "status.agent.followUpsFailedReason": "Une vérification GitHub a échoué sur le dernier commit.",
   "status.agent.mcpToolApproval": "Utiliser l’app {app} : {tool}",
+  "status.agent.mcpConsentAllowOnce": "Autoriser une fois",
+  "status.agent.mcpConsentAllowOnceDetail": "Autoriser cette demande de {name}.",
+  "status.agent.mcpConsentAllowAlways": "Toujours autoriser",
+  "status.agent.mcpConsentAllowAlwaysDetail": "Mémoriser cet accès pour les prochaines demandes de {name}.",
+  "status.agent.mcpConsentDecline": "Ne pas autoriser",
+  "status.agent.mcpConsentDeclineDetail": "L’accès reste bloqué.",
   "status.agent.claudeWriteOutside":
     "Écrire {path}, hors de l’espace de travail de l’agent, du dossier partagé et des dossiers temporaires.",
   "status.agent.contextCleared": "Contexte effacé. Une nouvelle discussion commence ici.",
   "status.agent.instructionsChanged": "A mis à jour ses instructions",
   "status.agent.modelSwitchedForLimit": "Limite d’utilisation atteinte. Passage à {model}.",
+  "status.agent.modelSwitchedForLimitStartedWork":
+    "Limite d’utilisation atteinte après le début du travail. Le travail a continué sur {model}, le premier modèle disponible dans l’ordre des modèles de secours.",
   "status.agent.modelReturnedAfterLimit": "Limite d’utilisation terminée. Retour à {model}.",
+  "status.agent.modelTriedAfterLimit":
+    "Retour à {model} pour un nouvel essai. Le fournisseur n’indique pas si la limite d’utilisation est terminée.",
   "status.agent.routineSkippedRunOpen": "Non exécutée : la dernière exécution n’était pas terminée",
+  "status.agent.routineSkippedRunQueued": "Non exécutée : la dernière exécution attend encore dans la file",
+  "status.agent.routineSkippedRunWaitsOtherWork":
+    "Non exécutée : la dernière exécution attend la fin d’autres travaux de l’agent",
+  "status.agent.routineSkippedRunWaitsUsageLimit":
+    "Non exécutée : la dernière exécution attend la fin de la limite d’utilisation",
+  "status.agent.routineSkippedRunWaitsSignIn":
+    "Non exécutée : la dernière exécution attend une connexion au fournisseur",
+  "status.agent.routineSkippedRunWaitsComputer":
+    "Non exécutée : la dernière exécution attend de la capacité libre sur l’ordinateur qui exécute OpenBot",
+  "status.agent.routineSkippedRunWaitsProvider":
+    "Non exécutée : la dernière exécution attend le démarrage du fournisseur",
   "status.agent.routineSkippedUsageLimit": "Non exécutée : limite d’utilisation atteinte",
   "status.agent.modelSwitchedForError": "Erreur du fournisseur. Passage à {model}.",
   "status.agent.modelSwitchedForSpentBalance":
@@ -43,6 +66,8 @@ export const messages = {
   "status.agent.screenCaptureWindow": "Capturer la fenêtre {name} et envoyer l’image au modèle de l’agent.",
   "status.agent.screenCaptureRegion":
     "Capturer la zone de l’écran à {x}, {y}, {width} × {height} points et envoyer l’image au modèle de l’agent.",
+  "status.agent.solveSecurityCheck":
+    "Autoriser cet agent à résoudre les contrôles de sécurité (CAPTCHA) de {site}. Après votre accord, il le fera aussi dans les tâches et routines suivantes. Pour l’arrêter, supprimez le souvenir de {site} dans les réglages de l’agent. Refusez pour résoudre ce contrôle vous-même.",
   "status.agent.reportProblem":
     "Ceci devient une issue GitHub publique, avec la version de l'app et ton système. Ton nom n'apparaît pas.",
   "status.agent.reportPhoneProblem":
@@ -116,22 +141,23 @@ export const messages = {
   "status.agent.skillUsing": "Utilisation de la compétence {name}…",
   "status.agent.backdropSetting": "Changement de l’arrière-plan…",
   "status.agent.dashboardUpdating": "Mise à jour du Tableau de bord…",
+  "status.agent.widgetUpdating": "Mise à jour d’un widget d’écran d’accueil…",
   "status.agent.skillReading": "Lecture d’une compétence…",
   "status.agent.toolStepFailed":
-    "Une étape d’outil a échoué ; analyse du résultat et recherche de la prochaine tentative…",
-  "status.agent.toolResultReviewing": "Analyse du dernier résultat d’outil…",
-  "status.agent.sourcesSearching": "Recherche d’informations récentes…",
-  "status.agent.sourcesReviewing": "Analyse des sources et des informations trouvées…",
-  "status.agent.informationGathering": "Récupération des informations pertinentes…",
-  "status.agent.informationReviewing": "Analyse des informations récupérées…",
-  "status.agent.workChecking": "Vérification du travail…",
-  "status.agent.workReviewing": "Analyse des résultats de vérification…",
-  "status.agent.changesMaking": "Application des modifications demandées…",
-  "status.agent.changesReviewing": "Analyse des modifications effectuées…",
-  "status.agent.agentCoordinating": "Coordination avec un autre agent…",
-  "status.agent.agentResponseReviewing": "Analyse de la réponse de l’autre agent…",
+    "Une étape avec un outil a échoué ; j’examine le résultat et je décide de la suite à essayer…",
+  "status.agent.toolResultReviewing": "J’examine le dernier résultat de l’outil…",
+  "status.agent.sourcesSearching": "Je recherche des informations à jour…",
+  "status.agent.sourcesReviewing": "J’examine les sources et les informations trouvées…",
+  "status.agent.informationGathering": "Je rassemble les informations utiles…",
+  "status.agent.informationReviewing": "J’examine les informations rassemblées…",
+  "status.agent.workChecking": "Je vérifie le travail…",
+  "status.agent.workReviewing": "J’examine les résultats de la vérification…",
+  "status.agent.changesMaking": "J’effectue les modifications demandées…",
+  "status.agent.changesReviewing": "J’examine les modifications effectuées…",
+  "status.agent.agentCoordinating": "Je me coordonne avec un autre agent…",
+  "status.agent.agentResponseReviewing": "J’examine la réponse de l’autre agent…",
   "status.agent.commandRunningUnnamed": "Exécution d’une commande…",
-  "status.agent.toolStepWorking": "Traitement de l’étape assistée par outil suivante…",
+  "status.agent.toolStepWorking": "Je passe à l’étape suivante avec l’aide d’un outil…",
   "status.agent.webSearching": "Recherche sur le web de « {query} »…",
   "status.agent.urlFetching": "Ouverture de {host}…",
   "status.agent.fileReading": "Lecture de {name}…",
@@ -186,8 +212,16 @@ export const messages = {
   "status.agent.gmailSend.attachments": "Pièces jointes",
   "status.agent.gmailSend.noSubject": "(sans objet)",
   "status.agent.gmailSend.bodyCut": "L'e-mail est plus long. Ouvre le brouillon dans Gmail pour tout lire.",
+  "status.agent.outlookSend.bodyCut": "L'e-mail est plus long. Ouvre le brouillon dans Outlook pour tout lire.",
+  "status.agent.gmailSend.redirectedLinks":
+    "Gmail a remplacé les liens ci-dessous par des liens de redirection Google. Le destinataire reçoit les liens de redirection. Pour envoyer les liens d'origine, n'envoyez pas cet e-mail et corrigez le brouillon dans Gmail.",
   "status.agent.gmailSend.textVersion":
     "Les applications de messagerie qui n'affichent que du texte brut affichent cette version :",
   "status.agent.gmailSend.send": "Envoyer l'e-mail",
   "status.agent.gmailSend.cancel": "Ne pas envoyer",
+  "status.agent.gmailSend.sendAlways": "Envoyer, ne plus demander",
+  "status.agent.gmailSend.automaticTitle": "Envoi de cet e-mail",
+  "status.agent.questionLateSkipped": "J’ai ignoré cette question.",
+  "status.agent.channelAssignedTo": "Attribué à {name}.",
+  "status.agent.channelContinuedWith": "{name} poursuit le travail en cours.",
 } as const satisfies PartialTranslation<typeof source>;

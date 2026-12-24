@@ -11,7 +11,19 @@ import {
   type TestRoutineInput,
   userAssignedSkills,
 } from "@openbot/contracts/ipc";
-import { Blocks, BookMarked, CalendarClock, FileText, Folder, Gauge, Puzzle, Table2, Upload } from "@openbot/ui";
+import {
+  Bell,
+  Blocks,
+  BookMarked,
+  CalendarClock,
+  FileText,
+  Folder,
+  Gauge,
+  Puzzle,
+  Switch,
+  Table2,
+  Upload,
+} from "@openbot/ui";
 import { SettingsLinkGroup, SettingsLinkRow } from "@openbot/ui/components/SettingsPanel";
 import type { AgentProfile } from "@openbot/ui/data";
 import type { BrowserProfileSelectProfile } from "@openbot/ui/features/browser/BrowserProfileSelect";
@@ -27,6 +39,7 @@ import {
 } from "@openbot/ui/features/conversation/AgentSessionSettings";
 import SharedAgentSettingsPanel, {
   type AgentBrowserProfileOptions,
+  type AgentEmailSendSwitch,
   type AgentNotificationLevelOptions,
   type AgentSettingsPanelProps as SharedAgentSettingsPanelProps,
 } from "@openbot/ui/features/conversation/AgentSettingsPanel";
@@ -44,10 +57,13 @@ import { type AgentFilesOptions, AgentFilesSettings } from "../files/AgentFilesS
 import { filesPort } from "../files/files-port";
 import { createStorageUsage } from "../files/storage-usage";
 import { AgentMemoriesSettings } from "./AgentMemoriesSettings";
-import { AgentRoutinesSettings, type DetailLeaveGuard, type RoutineSelectionRequest } from "./AgentRoutinesSettings";
+import { AgentRoutinesSettings, type DetailLeaveGuard } from "./AgentRoutinesSettings";
 import { AgentSkillsModal, type AgentSkillsMode, type SkillDetail } from "./AgentSkillsModal";
+import { agentCheckInOn, setAgentCheckIn } from "./agent-check-in";
+import { createAgentEmailSend, desktopAgentEmailSendCalls } from "./agent-email-send";
 import { conversationPort, type SharedTableCalls } from "./conversation-port";
-import type { AgentNotificationLevelCalls, ConversationRuntime } from "./conversation-runtime";
+import type { AgentEmailSendCalls, AgentNotificationLevelCalls, ConversationRuntime } from "./conversation-runtime";
+import type { RoutineSelectionRequest } from "./conversation-types";
 import { type AgentMemoriesApi, agentMemoriesPort, type MemoriesPort } from "./memories-port";
 import { desktopMemorySourceApi, memorySourcePort } from "./memory-source-port";
 import type { EventRoutinesApi } from "./routine-webhooks-api";
@@ -71,13 +87,16 @@ interface AgentSettingsPanelProps
     | "children"
     | "browserProfiles"
     | "notificationLevel"
+    | "emailSendWithoutAsking"
     | "reveal"
   > {
   remoteClient?: boolean;
   skillCatalog?: SkillCatalogCalls | undefined;
   localHost?: boolean;
   sessionSettingsEditable?: boolean;
+  emailSendEditable?: boolean;
   memorySourceEditable?: boolean;
+  memorySourceSelfHosted?: boolean;
   serverName?: string | undefined;
   memoryLimit?: number | undefined;
   adminCalls?: ConversationRuntime["admin"] | undefined;
@@ -104,11 +123,14 @@ interface AgentSettingsPanelProps
   eventRoutines?: EventRoutinesApi | undefined;
   routines?: AgentRoutinesApi | undefined;
   routineRunPlace?: boolean | undefined;
+  routineCards?: boolean | undefined;
   routinesOnce?: boolean | undefined;
   routineCheckScripts?: boolean | undefined;
+  routineEndTimes?: boolean | undefined;
   routineRunCommand?: ((input: TestRoutineInput) => Promise<string>) | undefined;
   routineResultsServerId?: string | RoutineResultsCalls | undefined;
   memoriesApi?: AgentMemoriesApi | undefined;
+  memoryArchive?: boolean | undefined;
   onCreateSkill?: (() => void) | undefined;
   onTrySkill?: ((skill: SkillDetail) => void) | undefined;
   previewWorkspaceFile?: ((path: string) => Promise<FilePreview>) | undefined;
@@ -157,16 +179,38 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
         }),
     };
   });
+  const emailSendCalls = createMemo((): AgentEmailSendCalls | undefined => {
+    if (!props.emailSendEditable) return undefined;
+    if (props.remoteClient) return props.adminCalls?.emailSend;
+    return desktopAgentEmailSendCalls(props.skillsServerId);
+  });
+  const emailSend = createAgentEmailSend(() => {
+    const calls = emailSendCalls();
+    return calls ? { calls, agentId: props.agent.id } : undefined;
+  });
+  const emailSendSwitch = createMemo((): AgentEmailSendSwitch | undefined => {
+    const settings = emailSend.settings();
+    if (!settings?.emailEnabled) return undefined;
+    return {
+      checked: settings.sendWithoutAsking,
+      onChange: (next) =>
+        void emailSend
+          .set(next)
+          .catch((error: unknown) =>
+            actionToast.error(errorMessage(error, t("agentSettings.emailSendWithoutAsking.failed"))),
+          ),
+    };
+  });
   const memorySource = createMemo((): AgentMemorySourceApi | undefined => {
     if (!props.memorySourceEditable) return undefined;
     if (props.remoteClient) return props.adminCalls?.memorySource;
-    return desktopMemorySourceApi(memorySourcePort(), props.skillsServerId);
+    return desktopMemorySourceApi(memorySourcePort(), props.skillsServerId, props.memorySourceSelfHosted === true);
   });
   const [panelWidth, setPanelWidth] = createSidePanelWidth();
   const [draft, setDraft] = createStore({
     tables: { count: 0, open: false },
     memories: { count: 0, open: false },
-    routines: { count: 0, open: false },
+    routines: { count: 0, open: false, checkIn: false, savingCheckIn: false },
     files: { open: false },
     instructions: { open: false },
     skills: { count: 0, open: false, reopenAfterMarketplace: false },
@@ -221,27 +265,34 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
     };
   };
   const memoriesPort = createMemo(() =>
-    agentMemoriesPort(props.agent.id, props.agent.name, props.memoryLimit ?? null, props.memoriesApi),
+    agentMemoriesPort(
+      props.agent.id,
+      props.agent.name,
+      props.memoryLimit ?? null,
+      props.memoriesApi,
+      props.memoryArchive === true,
+    ),
   );
   const memoriesShown = () => !props.remoteClient || props.memoriesApi !== undefined;
   const routinesShown = () => !props.remoteClient || props.routines !== undefined;
   const legacyRoutinesPort = createMemo(() =>
-    agentRoutinesPort(
-      props.agent.id,
-      (
+    agentRoutinesPort(props.agent.id, {
+      runCommand: (
         props.localHost === true
           ? agentAutomationAllowed(props.agent, props.agentDefaults ?? DEFAULT_AGENT_DEFAULTS)
           : props.agent.allowAutomation === true
       )
         ? props.routineRunCommand
         : undefined,
-      props.localHost === true,
-      props.routines,
-      props.localHost === true || props.routineRunPlace === true,
-      props.routineResultsServerId,
-      props.localHost === true || props.routinesOnce === true,
-      props.localHost === true || props.routineCheckScripts === true,
-    ),
+      localHost: props.localHost,
+      api: props.routines,
+      runPlace: props.routineRunPlace,
+      resultsServerId: props.routineResultsServerId,
+      onceSchedule: props.routinesOnce,
+      checkScripts: props.routineCheckScripts,
+      endTimes: props.routineEndTimes,
+      routineCards: props.routineCards,
+    }),
   );
   const routinesPort = createMemo(() => {
     const eventApi = props.eventRoutines ?? props.adminCalls?.eventRoutines;
@@ -316,22 +367,23 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
   createEffect(
     () => ({
       agentId: currentAgentId(),
-      remoteClient: untrack(() => props.remoteClient === true),
       tablesVisible: untrack(() => props.tablesVisible !== false),
       memories: untrack(memoriesShown),
       routines: untrack(routinesShown),
     }),
-    ({ agentId, remoteClient, tablesVisible, memories, routines }) => {
+    ({ agentId, tablesVisible, memories, routines }) => {
       setDraft((state) => {
         state.tables.open = false;
         state.memories.open = false;
         state.routines.open = false;
+        state.routines.checkIn = false;
+        state.routines.savingCheckIn = false;
         state.files.open = false;
         state.instructions.open = false;
         state.skills.open = false;
         state.skills.reopenAfterMarketplace = false;
       });
-      if (!remoteClient || tablesVisible) {
+      if (tablesVisible) {
         void tableCalls()
           .listTables()
           .catch(() => [])
@@ -373,14 +425,39 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
       });
   }
 
+  let routinesLoad = 0;
   function loadRoutinesCount(port: RoutinesPort): void {
+    const load = ++routinesLoad;
+    const agentId = currentAgentId();
     void port
       .list()
       .catch(() => [])
       .then((items) => {
+        if (load !== routinesLoad || agentId !== currentAgentId()) return;
         setDraft((state) => {
           state.routines.count = items.length;
+          state.routines.checkIn = agentCheckInOn(items);
         });
+      });
+  }
+
+  function changeCheckIn(on: boolean): void {
+    const agentId = currentAgentId();
+    routinesLoad += 1;
+    setDraft((state) => {
+      state.routines.checkIn = on;
+      state.routines.savingCheckIn = true;
+    });
+    setAgentCheckIn(routinesPort(), on, t("agentSettings.checkIn.routineName"))
+      .catch((error: unknown) => {
+        actionToast.error(errorMessage(error, t("agentSettings.checkIn.failed")));
+      })
+      .finally(() => {
+        if (agentId !== currentAgentId()) return;
+        setDraft((state) => {
+          state.routines.savingCheckIn = false;
+        });
+        loadRoutinesCount(routinesPort());
       });
   }
 
@@ -493,6 +570,7 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
       reveal={panelReveal()}
       browserProfiles={browserProfileOptions()}
       notificationLevel={notificationLevelOptions()}
+      emailSendWithoutAsking={emailSendSwitch()}
       width={panelWidth()}
       onResize={setPanelWidth}
       onResizeEnd={saveSidePanelWidth}
@@ -600,6 +678,21 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
           <Show when={routinesShown() || props.onOpenUsage || props.onOpenApps || props.onPublish}>
             <SettingsLinkGroup inset title={t("agentSettings.groups.does")}>
               <Show when={routinesShown()}>
+                <div class="agent-settings-switch-row">
+                  <span class="settings-link-label">
+                    <span class="settings-link-icon">
+                      <Bell aria-hidden="true" />
+                    </span>
+                    <span class="settings-link-text ui-text-truncate">{t("agentSettings.checkIn.label")}</span>
+                  </span>
+                  <Switch
+                    size="sm"
+                    aria-label={t("agentSettings.checkIn.label")}
+                    checked={draft.routines.checkIn}
+                    disabled={draft.routines.savingCheckIn}
+                    onChange={changeCheckIn}
+                  />
+                </div>
                 <SettingsLinkRow
                   icon={<CalendarClock aria-hidden="true" />}
                   label={t("agentSettings.links.routines")}

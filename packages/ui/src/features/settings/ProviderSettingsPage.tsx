@@ -4,6 +4,7 @@ import {
   isManagedRuntimeProvider,
   type ManagedProviderId,
   poolsProviderAccounts,
+  suggestsNextMessage,
 } from "@openbot/contracts/agent-providers";
 import {
   type AgentModelId,
@@ -45,7 +46,6 @@ import {
   DropdownMenu,
   Ellipsis,
   Gauge,
-  Globe2,
   IconButton,
   Input,
   Item,
@@ -90,6 +90,7 @@ import {
   earlierAccountWithSameEmail,
   hasKeyAccounts,
   isApiKeyAccount,
+  isPlanlessAccount,
   isProviderKeyAccount,
   type ProviderPickerAccount,
   providerAccountName,
@@ -102,6 +103,7 @@ import {
   type ProviderRow,
   type ProviderRowHost,
   providerAction,
+  providerCodeSignInText,
   providerStatusLabel,
   servesCustomProvider,
   showProviderInUse,
@@ -155,12 +157,15 @@ export interface ProviderEnvironmentControl {
   onSave: (variables: ProviderEnvironmentVariableInput[]) => void;
 }
 
-export interface ProviderClaudeUserSetup {
+export interface ProviderSwitchSetting {
   value: boolean | null;
   pending: boolean;
   error: string | null;
-  remote?: boolean;
   onChange: (enabled: boolean) => void;
+}
+
+export interface ProviderClaudeUserSetup extends ProviderSwitchSetting {
+  remote?: boolean;
 }
 
 export interface ProviderModelVisibilityControl {
@@ -197,6 +202,8 @@ export interface ProviderSettingsPageProps extends ProviderRowHost {
   onDetailChange?: ((detail: ProviderSettingsDetail | null) => void) | undefined;
   promptCache?: ProviderPromptCache | undefined;
   claudeUserSetup?: ProviderClaudeUserSetup | undefined;
+  promptSuggestions?: ProviderSwitchSetting | undefined;
+  voiceAudio?: ((provider: AgentProviderId) => ProviderSwitchSetting | undefined) | undefined;
   compactionSize?: ((provider: AgentProviderId) => ProviderCompactionSize | undefined) | undefined;
   environment?: ((provider: AgentProviderId) => ProviderEnvironmentControl | undefined) | undefined;
   modelVisibility?: ((provider: AgentProviderId) => ProviderModelVisibilityControl) | undefined;
@@ -608,6 +615,8 @@ function ProviderPage(props: PageProps) {
   const environment = createMemo(() => environmentControl()?.(provider()));
   const compactionSizeControl = createMemo(() => props.compactionSize);
   const compactionSize = createMemo(() => compactionSizeControl()?.(provider()));
+  const voiceAudioControl = createMemo(() => props.voiceAudio);
+  const voiceAudio = createMemo(() => voiceAudioControl()?.(provider()));
   return (
     <>
       <DetailHeader
@@ -651,6 +660,12 @@ function ProviderPage(props: PageProps) {
         <Show when={props.option.id === "claude" && props.claudeUserSetup}>
           {(setup) => <ClaudeUserSetupSection setup={setup()} disabled={props.disabled} />}
         </Show>
+        <Show when={suggestsNextMessage(props.option.id) && props.promptSuggestions}>
+          {(suggestions) => <PromptSuggestionsSection suggestions={suggestions()} disabled={props.disabled} />}
+        </Show>
+        <Show when={voiceAudio()}>
+          {(setting) => <VoiceAudioSection setting={setting()} disabled={props.disabled} />}
+        </Show>
         <Show when={models()}>{(control) => <ModelsSection control={control()} />}</Show>
         <Show when={isProviderEnvironmentProvider(props.option.id) && environment()}>
           {(control) => (
@@ -685,34 +700,25 @@ function MenuTrigger(props: { label: string; disabled?: boolean | undefined }) {
   );
 }
 
-function AlternativeItem(props: { row: ProviderRow }) {
+function AlternativeItem(props: { row: ProviderRow; provider: AgentProviderId }) {
   const { t } = useText();
   return (
-    <>
-      <Show when={props.row.alternative()}>
-        {(kind) => (
-          <DropdownMenu.Item onSelect={props.row.signInAlternative}>
-            <Show when={kind() === "address"} fallback={<Smartphone aria-hidden="true" />}>
-              <Link aria-hidden="true" />
-            </Show>
-            {t(kind() === "address" ? "provider.action.pasteAddress" : "provider.action.signInWithCode")}
-          </DropdownMenu.Item>
-        )}
-      </Show>
-      <Show when={props.row.mainlandChinaSite()}>
-        {(site) => (
-          <DropdownMenu.Item onSelect={props.row.connectInMainlandChina}>
-            <Globe2 aria-hidden="true" />
-            {t("provider.action.signInMainlandChina", { site: site() })}
-          </DropdownMenu.Item>
-        )}
-      </Show>
-    </>
+    <Show when={props.row.alternative()}>
+      {(kind) => (
+        <DropdownMenu.Item onSelect={props.row.signInAlternative}>
+          <Show when={kind() === "address"} fallback={<Smartphone aria-hidden="true" />}>
+            <Link aria-hidden="true" />
+          </Show>
+          {kind() === "address" ? t("provider.action.pasteAddress") : providerCodeSignInText(t, props.provider)}
+        </DropdownMenu.Item>
+      )}
+    </Show>
   );
 }
 
 const SIGN_OUT_PROVIDERS: ReadonlySet<AgentProviderId> = new Set([
   "claude",
+  "kimi",
   "codex",
   "grok",
   "muse",
@@ -734,19 +740,28 @@ function disconnectDescription(
     local: boolean;
     usedBy: readonly string[];
     otherAccounts: boolean;
+    movesTo: string | null;
+    keepsAccounts: boolean;
   },
 ): string {
   const { provider, usedBy } = options;
+  const agents = format.list(usedBy);
   return [
     !options.local
       ? t("provider.settings.disconnectHost", { provider })
       : SIGN_OUT_KEEPS_TERMINAL.has(options.id)
         ? t("provider.settings.disconnectLocalOnly", { provider })
         : t("provider.settings.disconnectLocal", { provider }),
-    usedBy.length > 0
-      ? t("provider.settings.accountBlocked", { agents: format.list(usedBy) })
-      : t("provider.settings.removeUnused"),
-    options.otherAccounts ? t("provider.settings.disconnectOthers", { provider }) : null,
+    usedBy.length === 0
+      ? t("provider.settings.removeUnused")
+      : !options.keepsAccounts
+        ? t("provider.settings.accountBlocked", { agents })
+        : options.movesTo
+          ? t("provider.settings.removeMoves", { agents, name: options.movesTo })
+          : options.otherAccounts
+            ? t("provider.settings.disconnectBackup", { agents })
+            : t("provider.settings.accountBlocked", { agents }),
+    !options.keepsAccounts && options.otherAccounts ? t("provider.settings.disconnectOthers", { provider }) : null,
   ]
     .filter(Boolean)
     .join(" ");
@@ -759,6 +774,13 @@ const ACCOUNT_KEY_TEXT: Partial<Record<AgentProviderId, KeyDialogText>> = {
     description: "provider.cursorKey.description",
     descriptionHost: "provider.cursorKey.descriptionHost",
     label: "provider.cursorKey.label",
+  },
+  opencode: {
+    name: "OpenCode",
+    title: "provider.openCodeAccountKey.title",
+    description: "provider.openCodeAccountKey.description",
+    descriptionHost: "provider.openCodeAccountKey.descriptionHost",
+    label: "provider.openCodeKey.label",
   },
 };
 
@@ -869,7 +891,7 @@ function AccountsSection(props: SectionProps) {
   const planAccounts = () =>
     accounts().filter(
       (account) =>
-        !isApiKeyAccount(account.id, props.option.id) &&
+        !isPlanlessAccount(account.id, props.option.id) &&
         (account.id === DEFAULT_PROVIDER_ACCOUNT_ID || !account.usesApiKey),
     );
   const poolOffered = () =>
@@ -882,6 +904,13 @@ function AccountsSection(props: SectionProps) {
   const poolStrategy = () => pool()?.strategy ?? "fillFirst";
   const poolDescription = (): AppTextKey =>
     poolStrategy() === "spread" ? "provider.account.poolSpreadDescription" : "provider.account.poolDescription";
+  const disconnectTarget = () => {
+    const ready = accounts().filter(
+      (account) => account.id !== DEFAULT_PROVIDER_ACCOUNT_ID && account.state === "connected",
+    );
+    const target = ready.find((account) => isApiKeyAccount(account.id)) ?? ready[0];
+    return target ? providerAccountName(t, accounts(), target.id) : null;
+  };
   const removeDescription = (account: ProviderPickerAccount | null) => {
     if (!account) return "";
     const first = accounts()[0];
@@ -1060,6 +1089,8 @@ function AccountsSection(props: SectionProps) {
                 local: Boolean(props.accountActions?.local),
                 usedBy: disconnecting()?.usedBy ?? [],
                 otherAccounts: accounts().length > 1,
+                movesTo: disconnectTarget(),
+                keepsAccounts: Boolean(props.accountActions?.signOutKeepsAccounts),
               })
             : ""
         }
@@ -1190,7 +1221,14 @@ function AccountRow(
   const state = (): ProviderAccountState =>
     Object.hasOwn(ACCOUNT_STATE_TEXT, props.account.state) ? props.account.state : "error";
   const needsSignIn = () => state() === "signed-out" || state() === "error";
+  const credentialRefused = () => own() && state() === "error";
   const signInAgain = () => !own() && !apiKey() && !keyAccount() && needsSignIn();
+  const ownSignIn = () => own() && !keyReplacesOwn() && needsSignIn() && !props.row.signingIn();
+  const savedKeyWaits = () => state() === "signed-out" && props.accounts.some((account) => isApiKeyAccount(account.id));
+  const disconnect = () =>
+    own() && !keyReplacesOwn() && (state() === "connected" || credentialRefused() || savedKeyWaits())
+      ? props.onDisconnect
+      : undefined;
   const changeKey = () => (keyAccount() ? props.onChangeKey : undefined);
   const connecting = () => !own() && !apiKey() && !keyAccount() && state() === "connecting";
   const ownSigningIn = () => own() && props.row.signingIn();
@@ -1247,7 +1285,7 @@ function AccountRow(
         <Show when={state() !== "connected"}>
           <ItemDescription class={{ "provider-settings-warning": needsSignIn() }}>
             {props.account.message ? sourceText(props.account.message) : t(ACCOUNT_STATE_TEXT[state()])}
-            <Show when={needsSignIn() && agents().length > 0}>
+            <Show when={needsSignIn() && !credentialRefused() && agents().length > 0}>
               {` ${t("provider.settings.accountBlocked", { agents: format.list(agents()) })}`}
             </Show>
           </ItemDescription>
@@ -1270,6 +1308,12 @@ function AccountRow(
             disabled={props.disabled}
             onClick={() => props.run(name(), () => props.accountActions?.connect(props.option.id, props.account.id))}
           >
+            <LogIn aria-hidden="true" />
+            {t("provider.account.signInAgain")}
+          </Button>
+        </Show>
+        <Show when={ownSignIn()}>
+          <Button type="button" size="sm" disabled={props.disabled} onClick={props.row.connect}>
             <LogIn aria-hidden="true" />
             {t("provider.account.signInAgain")}
           </Button>
@@ -1344,7 +1388,7 @@ function AccountRow(
                 )}
               </Show>
               <Show when={own()}>
-                <AlternativeItem row={props.row} />
+                <AlternativeItem row={props.row} provider={props.option.id} />
               </Show>
               <Show when={signInAgain() && accountCodeSignInOffered(props.option.id, props.accountActions)}>
                 <DropdownMenu.Item
@@ -1377,11 +1421,11 @@ function AccountRow(
                   {t("provider.account.remove")}
                 </DropdownMenu.Item>
               </Show>
-              <Show when={own() && !keyReplacesOwn() && state() === "connected" && props.onDisconnect}>
-                {(disconnect) => (
+              <Show when={disconnect()}>
+                {(open) => (
                   <>
                     <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => disconnect()()}>
+                    <DropdownMenu.Item onSelect={() => open()()}>
                       <LogOut aria-hidden="true" />
                       {t("provider.account.disconnect")}
                     </DropdownMenu.Item>
@@ -1513,6 +1557,9 @@ function SignInSection(props: SectionProps & { keyShown: boolean; runtimeMissing
       props.option.checkError ? sourceText(props.option.checkError) : null,
       row().hostSignInHint() ? t("provider.gemini.hostSignIn") : null,
       row().signingIn() ? t("provider.connecting.browserHint") : null,
+      props.option.id === "claude" && row().state() === "sign-in-required" && props.option.keyStatus !== "saved"
+        ? t("provider.settings.claudePlanHint")
+        : null,
     ].filter((text): text is string => Boolean(text));
   const error = () =>
     row().connectError() ??
@@ -1575,9 +1622,9 @@ function SignInSection(props: SectionProps & { keyShown: boolean; runtimeMissing
                 disabled={props.disabled}
                 onClick={row().signInAlternative}
               >
-                {t(
-                  row().alternative() === "address" ? "provider.action.pasteAddress" : "provider.action.signInWithCode",
-                )}
+                {row().alternative() === "address"
+                  ? t("provider.action.pasteAddress")
+                  : providerCodeSignInText(t, props.option.id)}
               </Button>
             </Show>
             <Show when={row().signingIn() && props.onCancelProviderSignIn}>
@@ -1644,7 +1691,7 @@ function SignInSection(props: SectionProps & { keyShown: boolean; runtimeMissing
                 {t("provider.action.signIn")}
               </Button>
             </Show>
-            <Show when={row().alternative() || row().mainlandChinaSite() || disconnectOffered()}>
+            <Show when={row().alternative() || disconnectOffered()}>
               <DropdownMenu.Root placement="bottom-end" gutter={4} modal={false}>
                 <MenuTrigger
                   label={t("provider.aria.moreActions", { name: props.option.name })}
@@ -1652,9 +1699,9 @@ function SignInSection(props: SectionProps & { keyShown: boolean; runtimeMissing
                 />
                 <DropdownMenu.Portal mount={props.menuMount ?? document.body}>
                   <DropdownMenu.Content>
-                    <AlternativeItem row={row()} />
+                    <AlternativeItem row={row()} provider={props.option.id} />
                     <Show when={disconnectOffered()}>
-                      <Show when={row().alternative() || row().mainlandChinaSite()}>
+                      <Show when={row().alternative()}>
                         <DropdownMenu.Separator />
                       </Show>
                       <DropdownMenu.Item onSelect={() => setDisconnecting(true)}>
@@ -1679,6 +1726,8 @@ function SignInSection(props: SectionProps & { keyShown: boolean; runtimeMissing
           local: Boolean(props.accountActions?.local),
           usedBy: props.option.usedBy ?? [],
           otherAccounts: false,
+          movesTo: null,
+          keepsAccounts: Boolean(props.accountActions?.signOutKeepsAccounts),
         })}
         confirmLabel={t("provider.account.disconnect")}
         onCancel={() => setDisconnecting(false)}
@@ -1706,8 +1755,10 @@ function ApiKeySection(props: SectionProps) {
                 ? t("provider.settings.keyOptional")
                 : props.option.id === "antigravity" && saved()
                   ? t("provider.settings.geminiKeyInUse")
-                  : props.option.id === "claude" && saved()
-                    ? t("provider.settings.claudeKeyInUse")
+                  : props.option.id === "claude"
+                    ? saved()
+                      ? t("provider.settings.claudeKeyInUse")
+                      : t("provider.settings.claudeKeyAlternative")
                     : props.option.id === "codex"
                       ? saved()
                         ? t("provider.settings.codexKeyInUse")
@@ -2125,17 +2176,65 @@ function CompactWindowSection(props: {
 
 function ClaudeUserSetupSection(props: { setup: ProviderClaudeUserSetup; disabled: boolean | undefined }) {
   const { t } = useText();
-  function claudeUserSetupDescription(): string {
-    if (props.setup.remote === true) return t("provider.settings.claudeUserSetupServerDescription");
-    return t("provider.settings.claudeUserSetupDescription");
-  }
   return (
-    <SettingsSection title={t("provider.settings.claudeSetup")}>
+    <ProviderSwitchSection
+      title={t("provider.settings.claudeSetup")}
+      label={t("provider.settings.claudeUserSetup")}
+      description={
+        props.setup.remote === true
+          ? t("provider.settings.claudeUserSetupServerDescription")
+          : t("provider.settings.claudeUserSetupDescription")
+      }
+      labelId="provider-settings-claude-setup-label"
+      setting={props.setup}
+      disabled={props.disabled}
+    />
+  );
+}
+
+function PromptSuggestionsSection(props: { suggestions: ProviderSwitchSetting; disabled: boolean | undefined }) {
+  const { t } = useText();
+  return (
+    <ProviderSwitchSection
+      title={t("provider.settings.suggestions")}
+      label={t("provider.settings.promptSuggestions")}
+      description={t("provider.settings.promptSuggestionsDescription")}
+      labelId="provider-settings-prompt-suggestions-label"
+      setting={props.suggestions}
+      disabled={props.disabled}
+    />
+  );
+}
+
+function VoiceAudioSection(props: { setting: ProviderSwitchSetting; disabled: boolean | undefined }) {
+  const { t } = useText();
+  return (
+    <ProviderSwitchSection
+      title={t("provider.settings.voice")}
+      label={t("provider.settings.voiceAudio")}
+      description={t("provider.settings.voiceAudioDescription")}
+      labelId="provider-settings-voice-audio-label"
+      setting={props.setting}
+      disabled={props.disabled}
+    />
+  );
+}
+
+function ProviderSwitchSection(props: {
+  title: string;
+  label: string;
+  description: string;
+  labelId: string;
+  setting: ProviderSwitchSetting;
+  disabled: boolean | undefined;
+}) {
+  return (
+    <SettingsSection title={props.title}>
       <ItemGroup class="settings-modal-card">
         <Item class="settings-modal-row">
           <ItemContent>
-            <ItemTitle id="provider-settings-claude-setup-label">{t("provider.settings.claudeUserSetup")}</ItemTitle>
-            <Show when={props.setup.error} fallback={<ItemDescription>{claudeUserSetupDescription()}</ItemDescription>}>
+            <ItemTitle id={props.labelId}>{props.label}</ItemTitle>
+            <Show when={props.setting.error} fallback={<ItemDescription>{props.description}</ItemDescription>}>
               {(message) => (
                 <ItemDescription class="provider-settings-error" role="alert">
                   {message()}
@@ -2143,14 +2242,14 @@ function ClaudeUserSetupSection(props: { setup: ProviderClaudeUserSetup; disable
               )}
             </Show>
           </ItemContent>
-          <Show when={props.setup.value !== null}>
+          <Show when={props.setting.value !== null}>
             <ItemActions>
               <Switch
-                checked={props.setup.value === true}
-                disabled={Boolean(props.disabled || props.setup.pending)}
-                aria-busy={props.setup.pending ? "true" : "false"}
-                aria-labelledby="provider-settings-claude-setup-label"
-                onChange={(enabled: boolean) => props.setup.onChange(enabled)}
+                checked={props.setting.value === true}
+                disabled={Boolean(props.disabled || props.setting.pending)}
+                aria-busy={props.setting.pending ? "true" : "false"}
+                aria-labelledby={props.labelId}
+                onChange={(enabled: boolean) => props.setting.onChange(enabled)}
               />
             </ItemActions>
           </Show>

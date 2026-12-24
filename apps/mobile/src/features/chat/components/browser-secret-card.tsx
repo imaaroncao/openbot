@@ -14,20 +14,17 @@ import type { MobileTextKey } from "@openbot/i18n/mobile";
 import { GlassView } from "expo-glass-effect";
 import { Button, Spinner, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ArrowUp from "lucide-react-native/icons/arrow-up";
-import Globe from "lucide-react-native/icons/globe";
-import KeyRound from "lucide-react-native/icons/key-round";
-import MapPin from "lucide-react-native/icons/map-pin";
-import X from "lucide-react-native/icons/x";
 import { type ReactNode, useState } from "react";
 import { Pressable, TextInput, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { answerBrowserLocation } from "@/features/browser/components/use-browser-location-request";
 import type { QuestionPromptController } from "@/features/chat/components/use-question-prompt";
 import { InactiveRequestError } from "@/features/workspace/model/pending-approvals";
+import { composerBottomGap } from "@/shared/lib/composer-metrics";
 import { haptics } from "@/shared/lib/haptics";
 import { selectionColorProps } from "@/shared/lib/selection-color";
 import { useText } from "@/shared/lib/text";
+import { ArrowUp, Globe, KeyRound, MapPin, X } from "@/shared/ui/icons";
 
 const VAULT_SKIP_TEXT = {
   "agent-script": "mobile.chat.browserSecret.vaultSkip.agentScript",
@@ -377,6 +374,8 @@ function SecureComposerBar({
   muted,
   action,
   actionForeground,
+  cancel,
+  error,
 }: SecureComposerColors & {
   label: string;
   placeholder?: string | undefined;
@@ -388,6 +387,8 @@ function SecureComposerBar({
   keyboardType: "default" | "number-pad";
   autoComplete: "off" | "one-time-code";
   maxLength: number;
+  cancel?: { label: string; disabled: boolean; onPress: () => void } | undefined;
+  error?: string | undefined;
 }) {
   const { t } = useText();
   const insets = useSafeAreaInsets();
@@ -397,9 +398,14 @@ function SecureComposerBar({
         paddingLeft: insets.left + BAR_INSET,
         paddingRight: insets.right + BAR_INSET,
         paddingTop: 8,
-        paddingBottom: Math.max(bottomInset, 10),
+        paddingBottom: composerBottomGap(bottomInset),
       }}
     >
+      {error ? (
+        <Typography.Paragraph type="body-xs" className="px-4 pb-2 text-danger-text" accessibilityRole="alert">
+          {error}
+        </Typography.Paragraph>
+      ) : null}
       <GlassView
         glassEffectStyle={liquidGlassAvailable ? "regular" : "none"}
         style={{
@@ -436,6 +442,18 @@ function SecureComposerBar({
           }}
           onChangeText={onChangeText}
         />
+        {cancel ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={cancel.label}
+            accessibilityState={{ disabled: cancel.disabled }}
+            disabled={cancel.disabled}
+            className="size-10 items-center justify-center rounded-full"
+            onPress={cancel.onPress}
+          >
+            <X color={String(muted)} size={20} />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("mobile.chat.browserSecret.submit")}
@@ -478,6 +496,12 @@ export function QuestionSecretComposer({
       keyboardType="default"
       autoComplete="off"
       maxLength={INPUT_LIMITS.promptAnswerText}
+      cancel={{
+        label: t("mobile.chat.question.cancelForm"),
+        disabled: controller.disabled,
+        onPress: () => void controller.submit({}),
+      }}
+      error={controller.failedAnswers ? t("mobile.chat.question.sendFailed") : undefined}
       {...colors}
     />
   );

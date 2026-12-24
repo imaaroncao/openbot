@@ -12,14 +12,6 @@ import { CLAUDE_API_KEY_ACCOUNT_ID } from "@openbot/contracts/team-protocol/clau
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
-import KeyRound from "lucide-react-native/icons/key-round";
-import LogOut from "lucide-react-native/icons/log-out";
-import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import RotateCcw from "lucide-react-native/icons/rotate-ccw";
-import Smartphone from "lucide-react-native/icons/smartphone";
-import Trash2 from "lucide-react-native/icons/trash";
-import UserMinus from "lucide-react-native/icons/user-minus";
-import UserPlus from "lucide-react-native/icons/user-plus";
 import { useEffect, useRef, useState } from "react";
 import { useProviderAccountName } from "@/features/agents/components/agent-runtime-fields";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
@@ -48,6 +40,7 @@ import { SheetSaveAction } from "@/shared/components/sheet-save-action";
 import { haptics } from "@/shared/lib/haptics";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
+import { KeyRound, LogOut, RefreshCw, RotateCcw, Smartphone, Trash2, UserMinus, UserPlus } from "@/shared/ui/icons";
 
 const RESET_OUTCOME_KEYS = {
   reset: "mobile.server.providers.resetUsageDone",
@@ -55,6 +48,8 @@ const RESET_OUTCOME_KEYS = {
   noCredit: "mobile.server.providers.resetUsageNoCredit",
   alreadyRedeemed: "mobile.server.providers.resetUsageAlreadyRedeemed",
 } as const satisfies Record<ProviderUsageResetOutcome, string>;
+
+const isSavedClaudeKey = (account: ProviderAccountStatus) => account.id === CLAUDE_API_KEY_ACCOUNT_ID;
 
 export function ServerProviderAccountScreen() {
   const { t } = useText();
@@ -69,6 +64,9 @@ export function ServerProviderAccountScreen() {
     ? accounts.list.data?.pools?.find((entry) => entry.provider === provider)?.pool
     : undefined;
   const offRow = rows.find((row) => row.id === provider && row.status?.off === true);
+  const providerRow = rows.find((row) => row.id === provider);
+  const primarySignIn =
+    providerRow && (!providerRow.runtime || providerRow.runtime.phase === "ready") ? providerRow.signIn : null;
   if (!available)
     return (
       <ServerUnavailablePage
@@ -108,9 +106,12 @@ export function ServerProviderAccountScreen() {
       accounts={admin.accounts}
       pool={pool}
       usageResets={admin.usageResets}
+      primarySignIn={primarySignIn}
       signOut={
         account.id === DEFAULT_PROVIDER_ACCOUNT_ID &&
-        account.state === "connected" &&
+        (account.state === "connected" ||
+          account.state === "error" ||
+          (account.state === "signed-out" && list.some(isSavedClaudeKey))) &&
         admin.signOut &&
         rows.some((row) => row.id === provider && providerSignOutOffered(row))
           ? admin.signOut
@@ -138,6 +139,7 @@ function AccountPage({
   accounts,
   pool,
   usageResets,
+  primarySignIn,
   signOut,
   offNote,
   onChanged,
@@ -151,6 +153,7 @@ function AccountPage({
   accounts: NonNullable<ProviderAdmin["accounts"]>;
   pool: ProviderAccountPool | undefined;
   usageResets: ProviderAdmin["usageResets"];
+  primarySignIn: "code" | "relay" | null;
   signOut: ProviderAdmin["signOut"];
   offNote: string | null;
   onChanged: () => Promise<void>;
@@ -227,6 +230,14 @@ function AccountPage({
   const apiKeyAccount = provider === "claude" && account.id === CLAUDE_API_KEY_ACCOUNT_ID;
   const inPool = pool !== undefined && !apiKeyAccount && !keyAccount && !pool.leftOut.includes(account.id);
   const removable = account.id !== DEFAULT_PROVIDER_ACCOUNT_ID && !apiKeyAccount;
+  const primary = account.id === DEFAULT_PROVIDER_ACCOUNT_ID;
+  const signInAgain = primary
+    ? account.usesApiKey === true
+      ? null
+      : primarySignIn
+    : accounts.canSignIn(provider)
+      ? "relay"
+      : null;
   const codeSignIn =
     account.id !== DEFAULT_PROVIDER_ACCOUNT_ID &&
     !apiKeyAccount &&
@@ -288,16 +299,26 @@ function AccountPage({
             </SettingsRow>
           </SettingsSection>
         ) : null
-      ) : offNote && (accounts.canSignIn(provider) || codeSignIn) ? (
+      ) : offNote && (signInAgain || codeSignIn) ? (
         <SettingsNote>{offNote}</SettingsNote>
-      ) : accounts.canSignIn(provider) || codeSignIn ? (
-        <SettingsSection footer={t("mobile.server.providers.relayHint")}>
-          {accounts.canSignIn(provider) ? (
+      ) : signInAgain || codeSignIn ? (
+        <SettingsSection
+          footer={t(
+            signInAgain === "code" ? "mobile.server.providers.connectHint" : "mobile.server.providers.relayHint",
+          )}
+        >
+          {signInAgain ? (
             <SettingsRow
               disclosure={false}
               disabled={pending !== null}
               leading={<RowIcon icon={RefreshCw} tone="accent" />}
-              onPress={() => openSignIn({ serverId, provider, method: "relay", account: account.id })}
+              onPress={() =>
+                openSignIn(
+                  primary
+                    ? { serverId, provider, method: signInAgain }
+                    : { serverId, provider, method: signInAgain, account: account.id },
+                )
+              }
             >
               <Typography.Paragraph className="text-accent">
                 {t("mobile.server.providers.accountSignInAgain")}
@@ -385,7 +406,12 @@ function AccountPage({
             onPress={() =>
               showConfirmSheet(
                 t("mobile.server.providers.disconnectTitle", { name }),
-                t("mobile.server.providers.disconnectBody", { provider: agentProviderName(provider) }),
+                t(
+                  list.some(isSavedClaudeKey)
+                    ? "mobile.server.providers.disconnectUsesKeyBody"
+                    : "mobile.server.providers.disconnectBody",
+                  { provider: agentProviderName(provider) },
+                ),
                 [
                   { text: t("common.cancel"), style: "cancel" },
                   {

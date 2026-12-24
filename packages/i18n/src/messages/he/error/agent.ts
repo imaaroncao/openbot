@@ -2,11 +2,16 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/error/agent";
 
 export const messages = {
+  "error.agent.followUpsChange": "לא ניתן לשנות את הפרואקטיביות. יש לבדוק את הרשאות הגישה ולנסות שוב.",
+  "error.agent.followUpsStale": "הפרואקטיביות השתנתה במכשיר אחר. יש לטעון אותה מחדש.",
+  "error.agent.followUpsRead": "לא ניתן לטעון את הפרואקטיביות.",
   "error.agent.historyUnavailable":
     "ההיסטוריה אינה זמינה לבקשה הזו. יש לקרוא שוב את ההיסטוריה האחרונה, או להשתמש ב-channel_history לעבודה בערוץ.",
   "error.agent.historyArgumentsInvalid":
     "ארגומנטים שגויים להיסטוריה: {detail} תקן את הארגומנטים ונסה שוב. openbot.tool_describe מחזיר את הסכמה.",
   "error.agent.toolRequestInvalid": "ארגומנטים לא תקינים לגילוי כלים. יש להשתמש בסכימה המוצהרת ובשם כלי מקורי מלא.",
+  "error.agent.mcpTaskToolsOff":
+    "הכלי לא רץ. הכלים של OpenBot כבויים במשימה ששלח שרת אחר או אפליקציה. רק האצלה פועלת, כשהגישה של השולח מתירה אותה. אין לנסות כלים אחרים של OpenBot במשימה הזו. יש לתת את התשובה כטקסט. אם כלי של השרת ששלח את המשימה מקבל קבצים, אפשר לשלוח בו קבצים.",
   "error.agent.toolCallArgumentsNotObject":
     "הכלי לא רץ. ב-tool_call, arguments חייב להיות אובייקט JSON ולא טקסט. יש לשלוח את הקריאה שוב עם arguments כאובייקט.",
   "error.agent.toolCallDiscoveryTool":
@@ -77,6 +82,7 @@ export const messages = {
   "error.agent.reasoningEffortUnsupported":
     'המודל "{model}" אינו תומך ברמת החשיבה "{effort}". הרמות הנתמכות: {efforts}.',
   "error.agent.reasoningEffortNotConfigurable": 'למודל "{model}" אין הגדרה של רמת חשיבה, ולכן אי אפשר לשנות אותה.',
+  "error.agent.providerNotConnected": "{provider} אינו מחובר. יש לחבר אותו בהגדרות השרת ← ספקים.",
   "error.agent.noStartingModelInSettings":
     "אין מודל זמין ב-{provider}, וגם לאף ספק מחובר אחר אין. יש להתחבר לספק, או לשנות את ספק ברירת המחדל בהגדרות השרת ← ספקים.",
   "error.agent.noStartingModel":
@@ -132,6 +138,7 @@ export const messages = {
   "error.agent.profileNotStarted": "הספק לא הצליח להתחיל ליצור את הפרופיל.",
   "error.agent.deletionBusy": "מחיקת הסוכן כבר מתבצעת.",
   "error.agent.stopBeforeDelete": "יש לעצור את הסוכן ולבטל את ההודעות שלו בתור לפני המחיקה.",
+  "error.agent.setupGuideProtected": "אפשר להסתיר או להעביר את הסוכן של OpenBot. אי אפשר למחוק אותו.",
   "error.agent.deleteIncomplete": "לא ניתן היה להסיר את נתוני הסוכן לגמרי. יש לנסות למחוק את הסוכן שוב.",
   "error.agent.deleteFolderInUse":
     "עבודה של סוכן אחר עדיין משתמשת בתיקייה של הסוכן הזה. יש למחוק את הסוכן שוב כשהעבודה הזו מסתיימת, או אחרי הפעלה מחדש של OpenBot.",
@@ -190,6 +197,7 @@ export const messages = {
     "Claude לא יכול להשתמש בארגז חול במחשב הזה, ולכן מצב סביבת עבודה בלבד לא עובד איתו. יש לבחור גישה מלאה או ספק אחר בהגדרות הסוכן.",
   "error.agent.claudeSandboxBlocked":
     "מצב סביבת עבודה בלבד דורש את ארגז החול של Claude, ש-Claude לא מצליח להפעיל במחשב הזה, ולכן הפקודות של הסוכן נכשלות. יש לבחור גישה מלאה או ספק אחר בהגדרות הסוכן.",
+  "error.agent.claudeModelRestricted": "הארגון שלך לא מאפשר את {requested}, ולכן Claude משתמש ב-{effective}.",
   "error.agent.screenCaptureOff": "צילום מסך כבוי עבור הסוכן הזה. המשתמש יכול להפעיל שליטה במחשב בהגדרות הסוכן.",
   "error.agent.screenCaptureUnavailable": "צילום מסך אינו זמין במחשב הזה.",
   "error.agent.screenCaptureShared":
@@ -222,6 +230,10 @@ export const messages = {
   "error.agent.screenCaptureEmptyWindows":
     "Windows החזירה תמונה ריקה. יש לבקש מהמשתמש לבטל את נעילת המחשב ולסגור תוכן מוגן. גם מדיניות של הארגון יכולה לחסום צילום מסך.",
   "error.agent.screenCaptureFailed": "צילום המסך נכשל. יש לנסות שוב.",
+  "error.agent.screenCaptureDenied":
+    "שולחן העבודה לא אפשר ל-OpenBot לצלם את המסך. יש לאפשר צילומי מסך ל-OpenBot בהגדרות הפרטיות של שולחן העבודה ולנסות שוב.",
+  "error.agent.screenCaptureMonitorUnknown":
+    "OpenBot לא יכול לזהות איזה מסך המערכת צילמה. אפשר לצרף צילום מסך לצ׳אט במקום זאת.",
   "error.agent.terminalNoAgent": "התיקייה של הסוכן הזה לא נמצאת במחשב הזה.",
   "error.agent.terminalFailed": "לא ניתן היה להפעיל את המסוף.",
   "error.agent.retryUnavailable": "אי אפשר לנסות שוב את התור הזה עכשיו.",

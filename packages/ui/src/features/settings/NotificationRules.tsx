@@ -91,6 +91,7 @@ export interface NotificationRulesTarget {
 export interface NotificationRulesProps {
   servers: readonly NotificationRulesServer[];
   defaults: NotificationDefaults | null;
+  onlyMyAgentsAvailable?: boolean | undefined;
   onSetDefaults: (defaults: NotificationDefaults) => Promise<void>;
   onSetException: (serverId: string, exception: NotificationException) => Promise<void>;
   onRemoveException: (serverId: string, scope: NotificationScope, id: string) => Promise<void>;
@@ -500,6 +501,20 @@ export function NotificationRules(props: NotificationRulesProps) {
               }))
             }
           />
+          <Show when={props.onlyMyAgentsAvailable}>
+            <div class="notification-rules-group">
+              <span class="notification-rules-group-label">{t("settings.notificationRules.groupAgents")}</span>
+              <ItemGroup class="settings-modal-card">
+                <SwitchField
+                  checked={shownDefaults()?.onlyMyAgents === true}
+                  disabled={!shownDefaults()}
+                  onChange={(checked) => changeDefaults((defaults) => ({ ...defaults, onlyMyAgents: checked }))}
+                  label={t("settings.notificationRules.onlyMyAgents")}
+                  description={t("settings.notificationRules.onlyMyAgentsDetail")}
+                />
+              </ItemGroup>
+            </div>
+          </Show>
         </div>
       </SettingsSection>
 
@@ -681,7 +696,7 @@ function AddExceptionMenu(props: {
           <DropdownMenu.Content class="notification-rules-menu">
             <For each={groups()} keyed={(group) => group.server.id}>
               {(group) => (
-                <DropdownMenu.Sub overlap gutter={4}>
+                <DropdownMenu.Sub gutter={4}>
                   <DropdownMenu.SubTrigger>
                     <TargetFace server={group().server} scope="server" />
                     <span>{group().server.name}</span>

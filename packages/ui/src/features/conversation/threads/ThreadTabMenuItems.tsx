@@ -1,6 +1,7 @@
-import { Archive, ArrowRightToLine, CircleX, ContextMenu, PanelRight, PencilLine, Trash2, X } from "@openbot/ui";
+import { Archive, ArchiveRestore, ContextMenu, PanelRight, PencilLine, Trash2 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { Show } from "solid-js";
+import { TabCloseMenu } from "./TabCloseMenu";
 import { type ThreadHeaderProps, threadBusy } from "./thread-types";
 
 export function ThreadTabMenuItems(props: {
@@ -12,15 +13,16 @@ export function ThreadTabMenuItems(props: {
   const tabs = () => props.header.tabs;
   const target = () => tabs().find((thread) => thread.id === props.threadId);
   const index = () => tabs().findIndex((thread) => thread.id === props.threadId);
-  const hasOthers = () => tabs().some((thread) => thread.id !== props.threadId);
-  const hasTabsToTheRight = () => index() < tabs().length - 1;
   const isSide = () => target()?.kind === "side";
   const busy = () => {
     const thread = target();
-    return thread ? threadBusy(thread.status) : false;
+    return thread ? threadBusy(thread) : false;
   };
   const canDelete = () => isSide() && props.header.onDelete !== undefined;
   const canMoveToSide = () => isSide() && props.header.onMoveToSide !== undefined;
+  const canRemove = () => isSide() && (props.header.onArchive !== undefined || canDelete());
+  const canRestore = () => target()?.kind === "archived" && props.header.onArchive !== undefined;
+  const hasOtherActions = () => props.onRename !== undefined || canMoveToSide() || canRemove() || canRestore();
   return (
     <>
       <Show when={props.onRename}>
@@ -41,19 +43,24 @@ export function ThreadTabMenuItems(props: {
         </ContextMenu.Item>
         <ContextMenu.Separator />
       </Show>
-      <ContextMenu.Item onSelect={() => props.header.onClose(props.threadId)}>
-        <X class="agent-context-icon size-4" aria-hidden="true" />
-        <span>{t("conversation.threads.closeTab")}</span>
-      </ContextMenu.Item>
-      <ContextMenu.Item disabled={!hasOthers()} onSelect={() => props.header.onCloseOthers(props.threadId)}>
-        <CircleX class="agent-context-icon size-4" aria-hidden="true" />
-        <span>{t("conversation.threads.closeOthers")}</span>
-      </ContextMenu.Item>
-      <ContextMenu.Item disabled={!hasTabsToTheRight()} onSelect={() => props.header.onCloseToTheRight(props.threadId)}>
-        <ArrowRightToLine class="agent-context-icon size-4" aria-hidden="true" />
-        <span>{t("conversation.threads.closeRight")}</span>
-      </ContextMenu.Item>
-      <Show when={isSide() && (props.header.onArchive !== undefined || canDelete())}>
+      <TabCloseMenu
+        nested={hasOtherActions()}
+        onClose={() => props.header.onClose(props.threadId)}
+        onCloseOthers={() => props.header.onCloseOthers(props.threadId)}
+        onCloseLeft={() => props.header.onCloseToTheLeft(props.threadId)}
+        onCloseRight={() => props.header.onCloseToTheRight(props.threadId)}
+        hasOthers={tabs().some((thread) => thread.id !== props.threadId)}
+        hasLeft={index() > 0}
+        hasRight={index() < tabs().length - 1}
+      />
+      <Show when={canRestore()}>
+        <ContextMenu.Separator />
+        <ContextMenu.Item onSelect={() => props.header.onRestore(props.threadId)}>
+          <ArchiveRestore class="agent-context-icon size-4" aria-hidden="true" />
+          <span>{t("conversation.threads.restore")}</span>
+        </ContextMenu.Item>
+      </Show>
+      <Show when={canRemove()}>
         <ContextMenu.Separator />
         <Show when={props.header.onArchive}>
           {(archive) => (

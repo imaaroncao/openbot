@@ -3,8 +3,6 @@ import { isString } from "@openbot/contracts/runtime-values";
 
 export const BROWSER_VALUE_TEXT_LIMIT = 16_000;
 
-export const MCP_RESULT_TEXT_LIMIT = 40_000;
-
 const BROWSER_VALUE_PART = 12_000;
 
 const returnLess = (start: number): string =>
@@ -17,12 +15,15 @@ const BROWSER_STRING_MORE = (end: number): string =>
 
 export const BROWSER_VALUE_TOO_LARGE = `To get it, ${returnLess(0)}`;
 
-export const MCP_RESULT_MORE = (): string =>
-  "To read more, call the tool again with its pagination or filter arguments, such as a smaller page size or the next page. For a large file, clone the repository and read the file there.";
-
 export interface ModelTextCut {
   text: string;
   note: string;
+}
+
+export function splitsSurrogatePair(text: string, index: number): boolean {
+  const before = text.charCodeAt(index - 1);
+  const after = text.charCodeAt(index);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
 export function cutModelText(text: string, limit: number, more: (end: number) => string): ModelTextCut | null {

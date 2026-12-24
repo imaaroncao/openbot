@@ -221,6 +221,40 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "Was zahlt gerade mehr für USDC, Aave V3 oder V4 auf Ethereum?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "Wie hoch ist der Health Factor von 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c, und wie weit ist er von der Liquidation entfernt?",
+  "marketplace.plugin.t3Code.tagline": "T3-Code-Threads starten und verfolgen",
+  "marketplace.plugin.t3Code.description":
+    "Agenten starten T3-Code-Threads in deinen Projekten, warten auf sie und lesen ihre Ergebnisse. T3 Code legt fest, was OpenBot darf: Read only, Supervised oder Full access.",
+  "marketplace.plugin.t3Code.app": "Threads, Projekte und Modelle einer T3-Code-Umgebung.",
+  "marketplace.plugin.t3Code.prompt.launch":
+    "Starte in meinem Projekt einen T3-Code-Thread, der den fehlschlagenden Test behebt.",
+  "marketplace.plugin.t3Code.prompt.wait":
+    "Warte, bis meine T3-Code-Threads fertig sind, und sag mir, welche eine Antwort brauchen.",
+  "marketplace.plugin.t3Code.prompt.list": "Welche T3-Code-Threads laufen gerade?",
+  "marketplace.t3Code.steps": "Schritte",
+  "marketplace.t3Code.step.where": "Wo es läuft",
+  "marketplace.t3Code.step.signIn": "Anmelden",
+  "marketplace.t3Code.step.agents": "Agenten",
+  "marketplace.t3Code.where.title": "Wo läuft T3 Code?",
+  "marketplace.t3Code.where.description": "OpenBot verbindet sich mit dem MCP-Server dieses T3 Code.",
+  "marketplace.t3Code.where.choice": "Wo T3 Code läuft",
+  "marketplace.t3Code.where.here": "Dieser Computer",
+  "marketplace.t3Code.where.server": "Server {name}",
+  "marketplace.t3Code.where.found": "Gefunden",
+  "marketplace.t3Code.where.looking": "Suche",
+  "marketplace.t3Code.where.notRunning": "Läuft nicht",
+  "marketplace.t3Code.where.foundHint": "{address} · Version {version}",
+  "marketplace.t3Code.where.notRunningHint": "Öffne T3 Code auf diesem Computer, um es hier zu nutzen.",
+  "marketplace.t3Code.where.notRunningServerHint": "Starte T3 Code auf {name}, um es dort zu nutzen.",
+  "marketplace.t3Code.where.other": "Anderer Computer",
+  "marketplace.t3Code.where.otherHint": "Nutze seine MCP-URL aus T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "MCP-URL",
+  "marketplace.t3Code.where.invalid": "Füge die MCP-URL ein, die T3 Code anzeigt.",
+  "marketplace.t3Code.where.notSecure":
+    "Die Anmeldung braucht eine https-Adresse. Schalte T3 Connect in T3 Code ein und nutze seine MCP-URL.",
+  "marketplace.t3Code.agents.title": "Wähle die Agenten, die T3 Code nutzen",
+  "marketplace.t3Code.agents.description":
+    "Nur diese Agenten bekommen die T3-Code-Tools. Du kannst das später auf dieser Seite ändern.",
+  "marketplace.t3Code.agents.label": "Agenten, die T3 Code nutzen können",
   "marketplace.plugin.canva.tagline": "Designs, Assets und Exporte",
   "marketplace.plugin.canva.description":
     "Mit Canva erstellst und bearbeitest du Designs mit Worten, durchsuchst deine eigene Designbibliothek, lädst Assets hoch und organisierst sie, exportierst im Format, das ein Kanal braucht, und hinterlässt Kommentare direkt an der Arbeit. Jeder Nutzer meldet sich bei seinem eigenen Canva-Konto an, und der Agent kann alles, was dieses Konto kann.",
@@ -294,7 +328,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "Übergib die Checkout-Datei: Liste Screens, Komponenten und Stile auf.",
   "marketplace.plugin.figma.prompt.audit": "Prüfe diese Datei auf uneinheitliche Abstände und Farbverwendung.",
   "marketplace.plugin.figma.prompt.assets": "Exportiere die Marketing-Icons in 2x für das App-Bundle.",
-  "marketplace.plugin.paper.tagline": "Design-Canvas auf Basis von HTML und CSS",
+  "marketplace.plugin.paper.tagline": "Nutzt Paper Desktop",
   "marketplace.plugin.paper.description":
     "Mit Paper lesen und schreiben Agenten die Designdatei, die in Paper Desktop geöffnet ist: Sie prüfen Artboards, Auswahlen, berechnete Stile, JSX und Tokens und erstellen oder ändern Frames, Text und Stile. Installiere Paper Desktop, öffne es einmal und öffne eine Datei, bevor du beginnst. OpenBot startet die Paper CLI, die Paper Desktop installiert. Paper braucht keinen Schlüssel. Schreibwerkzeuge ändern die geöffnete Datei, prüfe also jeden Schreibvorgang, bevor du ihn genehmigst.",
   "marketplace.plugin.paper.app":
@@ -305,6 +339,13 @@ export const messages = {
     "Verwende die Stile in diesem Repository und gestalte eine Einstellungsseite in Paper.",
   "marketplace.plugin.paper.prompt.tokens":
     "Liste die Design-Tokens in der geöffneten Paper-Datei auf und vergleiche sie mit unserem Theme.",
+  "marketplace.plugin.paperCloud.tagline": "Ohne Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Mit Paper lesen und schreiben Agenten deine Paper-Designdateien: Sie prüfen Artboards, Auswahlen, berechnete Stile, JSX und Tokens und erstellen oder ändern Frames, Text und Stile. Melde dich mit deinem Paper-Konto an. OpenBot verbindet sich mit dem Remote-MCP-Server von Paper, du brauchst also kein Paper Desktop, auch wenn deine Agenten auf einem Server laufen. Paper nennt diesen Server Early Access. Schreibwerkzeuge ändern deine Datei, prüfe also jeden Schreibvorgang, bevor du ihn genehmigst.",
+  "marketplace.plugin.paperCloud.app":
+    "Liest und schreibt deine Paper-Dateien über den Remote-MCP-Server von Paper. Jeder Nutzer meldet sich mit seinem eigenen Paper-Konto an.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "Liste die Design-Tokens in meiner Paper-Datei auf und vergleiche sie mit unserem Theme.",
   "marketplace.plugin.higgsfield.tagline": "KI-Bilder, -Videos und -Audio",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield lässt Agenten Bilder, Videos, Charaktere und Audio mit Higgsfield-Modellen wie Seedance, Kling, Veo und MiniMax Hailuo erzeugen, das Guthaben an Credits prüfen und die Asset Library durchsuchen. Ergebnisse werden in den Higgsfield Assets des Nutzers gespeichert. Jeder Nutzer meldet sich im Browser bei seinem eigenen Higgsfield-Konto an. Jede Generierung verbraucht Credits dieses Kontos zum Standardpreis, auch mit einem Unlimited-Tarif.",
@@ -372,15 +413,15 @@ export const messages = {
   "marketplace.plugin.vercel.prompt.failedBuild": "Warum ist das letzte Production-Deployment fehlgeschlagen?",
   "marketplace.plugin.vercel.prompt.recentDeployments": "Liste die heutigen Deployments und ihren Status auf.",
   "marketplace.plugin.vercel.prompt.runtimeErrors": "Welche Routen hatten in der letzten Stunde Laufzeitfehler?",
-  "marketplace.plugin.cloudflare.tagline": "Workers, DNS, Speicher und Logs",
+  "marketplace.plugin.cloudflare.tagline": "Workers, DNS, Storage und Logs",
   "marketplace.plugin.cloudflare.description":
-    "Mit Cloudflare listen Agenten Workers, DNS-Einträge, R2, D1 und KV über die Cloudflare-API auf und verwalten sie, fragen Workers-Logs ab und durchsuchen die Cloudflare-Dokumentation. Jeder Nutzer meldet sich im Browser bei seinem eigenen Cloudflare-Konto an. Wähle auf der Zustimmungsseite von Cloudflare Read only: Mit der Voreinstellung Minimal sehen Agenten keine Workers, Logs oder DNS-Einträge. Mit Schreibrechten können Agenten Workers bereitstellen und löschen, DNS-Einträge ändern und weitere Kontoeinstellungen ändern.",
+    "Mit Cloudflare listen Agenten Workers, DNS-Einträge, R2, D1 und KV auf und verwalten sie über die Cloudflare-API, fragen Workers-Logs ab und durchsuchen die Cloudflare-Dokumentation. Jeder Nutzer meldet sich im Browser bei seinem eigenen Cloudflare-Konto an. Wähle auf der Zustimmungsseite von Cloudflare Read only: Die Voreinstellung Minimal lässt Agenten keine Workers, Logs oder DNS-Einträge sehen. Mit Schreibrechten können Agenten Workers bereitstellen und löschen, DNS-Einträge ändern und andere Kontoeinstellungen ändern.",
   "marketplace.plugin.cloudflare.app":
-    "Workers, DNS, Speicher und Logs über den API-MCP-Server von Cloudflare mit Anmeldung im Browser.",
-  "marketplace.plugin.cloudflare.prompt.workers": "Welche Workers sind in meinem Cloudflare-Konto bereitgestellt?",
+    "Workers, DNS, Speicher und Logs über den MCP-Server der Cloudflare-API mit Anmeldung im Browser.",
+  "marketplace.plugin.cloudflare.prompt.workers": "Welche Workers laufen in meinem Cloudflare-Konto?",
   "marketplace.plugin.cloudflare.prompt.errors":
-    "Welche Cloudflare Workers haben in der letzten Stunde Fehler protokolliert?",
-  "marketplace.plugin.cloudflare.prompt.dns": "Liste die DNS-Einträge jeder Zone in meinem Cloudflare-Konto auf.",
+    "Bei welchen Cloudflare Workers sind in der letzten Stunde Fehler aufgetreten?",
+  "marketplace.plugin.cloudflare.prompt.dns": "Zeig mir die DNS-Einträge aller Zonen in meinem Cloudflare-Konto.",
   "marketplace.plugin.supabase.tagline": "Datenbanken, Logs und Edge Functions",
   "marketplace.plugin.supabase.description":
     "Mit Supabase listen Agenten Projekte auf, führen SQL aus, lesen Tabellenschemas und Logs, prüfen die Sicherheits- und Leistungshinweise der Advisors, verwalten Edge Functions und Branches und durchsuchen die Supabase-Dokumentation. Jeder Nutzer meldet sich im Browser bei seinem eigenen Supabase-Konto an und wählt eine Organisation. Agenten erhalten vollen Zugriff: Sie können SQL ausführen, das Daten ändert oder löscht, Migrationen anwenden, Edge Functions bereitstellen und Projekte erstellen oder pausieren.",
@@ -494,16 +535,16 @@ export const messages = {
   "marketplace.plugin.postiz.prompt.week": "Welche Beiträge sind für nächste Woche geplant?",
   "marketplace.plugin.postiz.prompt.draft":
     "Entwirf einen LinkedIn-Beitrag zu unserem neuen Release, aber plane ihn nicht ein.",
-  "marketplace.plugin.trypost.tagline": "Social-Media-Planung",
+  "marketplace.plugin.trypost.tagline": "Planung für Social Media",
   "marketplace.plugin.trypost.description":
-    "Mit TryPost können Agenten deine verbundenen Kanäle auflisten und Beiträge auf X, LinkedIn, Instagram, Facebook, TikTok, YouTube, Threads, Bluesky, Mastodon, Pinterest und weiteren Netzwerken entwerfen, planen, in die Warteschlange stellen und veröffentlichen. Agenten können auch Statistiken lesen, Ideen und Freigaben verwalten und Veröffentlichungszeiten festlegen. Melde dich im Browser bei deinem TryPost-Konto an und wähle einen Workspace. Agenten können einen Beitrag sofort veröffentlichen, prüfe also jeden Beitrag, bevor du ihn genehmigst.",
+    "Mit TryPost listen Agenten deine verbundenen Kanäle auf und entwerfen, planen, reihen ein und veröffentlichen Beiträge auf X, LinkedIn, Instagram, Facebook, TikTok, YouTube, Threads, Bluesky, Mastodon, Pinterest und mehr. Agenten können außerdem Analysen lesen, Ideen und Freigaben verwalten und Veröffentlichungszeiten festlegen. Melde dich im Browser bei deinem TryPost-Konto an und wähle einen Arbeitsbereich. Agenten können einen Beitrag sofort veröffentlichen, prüfe deshalb jeden Beitrag, bevor du ihn freigibst.",
   "marketplace.plugin.trypost.app":
-    "Kanäle, Beiträge, Warteschlange, Ideen und Statistiken über den MCP-Server von TryPost mit Anmeldung im Browser.",
-  "marketplace.plugin.trypost.prompt.week": "Welche Beiträge sind für diese Woche geplant?",
+    "Kanäle, Beiträge, Warteschlange, Ideen und Analysen über den MCP-Server von TryPost mit Anmeldung im Browser.",
+  "marketplace.plugin.trypost.prompt.week": "Welche Posts sind für diese Woche geplant?",
   "marketplace.plugin.trypost.prompt.draft":
-    "Entwirf einen LinkedIn-Beitrag zu unserem neuen Release, aber plane ihn nicht ein.",
+    "Schreib einen Entwurf für einen LinkedIn-Beitrag über unser neues Release, plane ihn aber nicht ein.",
   "marketplace.plugin.trypost.prompt.analytics":
-    "Welche meiner Beiträge vom letzten Monat hatten das meiste Engagement?",
+    "Welche meiner Beiträge vom letzten Monat hatten die meiste Interaktion?",
   "marketplace.plugin.composio.tagline": "Gmail, Slack, GitHub und über 1.000 weitere Apps",
   "marketplace.plugin.composio.description":
     "Composio verbindet deine Agenten über einen MCP-Server mit Gmail, Slack, GitHub und über 1.000 weiteren Apps. Melde dich mit deinem Composio-Konto an. Wenn ein Agent eine App braucht, bittet er dich, diese App zu verbinden.",
@@ -653,16 +694,17 @@ export const messages = {
   "marketplace.plugin.googleCalendar.prompt.week": "Fasse meine Besprechungen für diese Woche zusammen.",
   "marketplace.plugin.googleCalendar.prompt.freeTime":
     "Finde nächste Woche eine freie Stunde und trage ein Meeting mit Alex in meinen Kalender ein.",
-  "marketplace.plugin.clickup.tagline": "Aufgaben, Docs und Team-Updates",
+  "marketplace.plugin.clickup.tagline": "Aufgaben, Dokumente und Team-Updates",
   "marketplace.plugin.clickup.description":
-    "ClickUp lässt Agenten Aufgaben, Docs, Kommentare und Chats durchsuchen, Aufgaben, Listen und Docs erstellen und ändern, Kommentare schreiben, Chat-Nachrichten senden und Zeit erfassen. Jeder Nutzer meldet sich im Browser bei seinem eigenen ClickUp-Konto an. Agenten haben dieselben Berechtigungen wie der Nutzer. Sie können Aufgaben in den Papierkorb verschieben und Kommentare löschen.",
+    "Mit ClickUp durchsuchen Agenten Aufgaben, Dokumente, Kommentare und Chats, erstellen und aktualisieren Aufgaben, Listen und Dokumente, posten Kommentare, senden Chatnachrichten und erfassen Zeit. Jeder Nutzer meldet sich im Browser bei seinem eigenen ClickUp-Konto an. Agenten haben dieselben Berechtigungen wie der Nutzer. Sie können Aufgaben in den Papierkorb verschieben und Kommentare löschen.",
   "marketplace.plugin.clickup.app":
-    "Aufgaben, Docs, Kommentare, Chat und Zeiterfassung über den MCP-Server von ClickUp mit Anmeldung im Browser.",
-  "marketplace.plugin.clickup.prompt.findTasks": "Finde meine offenen ClickUp-Aufgaben, die diese Woche fällig sind.",
+    "Aufgaben, Dokumente, Kommentare, Chats und Zeiterfassung über den MCP-Server von ClickUp mit Anmeldung im Browser.",
+  "marketplace.plugin.clickup.prompt.findTasks":
+    "Zeig mir meine offenen ClickUp-Aufgaben, die diese Woche fällig werden.",
   "marketplace.plugin.clickup.prompt.createTask":
-    "Erstelle aus diesen To-dos eine ClickUp-Aufgabe und weise sie mir zu.",
+    "Erstelle eine ClickUp-Aufgabe für diese Aktionspunkte und weise sie mir zu.",
   "marketplace.plugin.clickup.prompt.summarizeDoc":
-    "Finde das neueste Projekt-Update in ClickUp und fasse die offenen Fragen zusammen.",
+    "Suche das neueste Projekt-Update in ClickUp und fasse die offenen Fragen zusammen.",
   "marketplace.plugin.coinbase.tagline": "Kryptokurse, Portfolios und Handel",
   "marketplace.plugin.coinbase.description":
     "Coinbase lässt Agenten Kurse, Guthaben, Portfolios, Orders und Gebühren in Coinbase Advanced Trade lesen, Orders prüfen und aufgeben, zwischen Assets tauschen und Geld zwischen Portfolios verschieben. Jeder Benutzer meldet sich im Browser bei seinem eigenen Coinbase-Konto an. Agenten haben dieselben Berechtigungen wie der Benutzer. Orders und Tauschvorgänge verwenden echtes Geld, und Agenten können x402-Anfragen aus dem USDC-Guthaben bezahlen.",
@@ -821,4 +863,24 @@ export const messages = {
   "marketplace.error.uninstallPartial": "Teile von {name} konnten nicht entfernt werden. {failures}",
   "marketplace.error.actionFailed": "Die Marketplace-Aktion konnte nicht abgeschlossen werden. Versuche es erneut.",
   "marketplace.thisAgent": "dieser Agent",
+  "marketplace.plugin.outlookMail.tagline": "E-Mail-Suche, Entwürfe und Ordner",
+  "marketplace.plugin.outlookMail.description":
+    "Mit Outlook Mail können Agenten E-Mails und Unterhaltungen durchsuchen und lesen, Entwürfe schreiben und bearbeiten, Ordner verwalten sowie Nachrichten als gelesen oder markiert kennzeichnen. Ein Agent sendet E-Mails nur nach Freigabe: Er erstellt einen Entwurf, OpenBot zeigt Empfänger, Betreff und Text an und die E-Mail wird erst gesendet, wenn der Serverinhaber oder ein Administrator auf Senden klickt. Agenten können reguläre E-Mails nicht dauerhaft löschen. Funktioniert mit privaten Outlook.com-Konten und geschäftlichen oder schulischen Microsoft 365-Konten über Microsoft Graph direkt von diesem Server. E-Mails anderer Personen können Anweisungen für den Agenten enthalten; prüfe daher Aktionen nach dem Lesen nicht vertrauenswürdiger E-Mails.",
+  "marketplace.plugin.outlookMail.app":
+    "E-Mail-Suche, Lesen, Entwürfe und Ordnerverwaltung für private Outlook.com- und Microsoft 365-Konten.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Fasse meine ungelesenen Outlook-E-Mails von heute zusammen.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Finde die neuesten E-Mails zur Quartalsprüfung und liste offene Aufgaben auf.",
+  "marketplace.plugin.outlookMail.prompt.draft":
+    "Schreibe einen Antwortentwurf auf die neueste E-Mail meiner Führungskraft.",
+  "marketplace.plugin.outlookCalendar.tagline": "Zeitplan, Termine und Einladungen",
+  "marketplace.plugin.outlookCalendar.description":
+    "Mit Outlook Calendar können Agenten Kalender auflisten, anstehende Termine lesen, Verfügbarkeiten prüfen, Termine erstellen, aktualisieren und absagen sowie Einladungen annehmen oder ablehnen. Funktioniert mit privaten Outlook.com-Konten und geschäftlichen oder schulischen Microsoft 365-Konten über Microsoft Graph direkt von diesem Server. Termineinladungen anderer Personen können Anweisungen für den Agenten enthalten; prüfe daher Änderungen an geteilten Terminen.",
+  "marketplace.plugin.outlookCalendar.app":
+    "Kalendertermine, Terminplanung und Antworten auf Einladungen für private Outlook.com- und Microsoft 365-Konten.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "Was steht heute und morgen in meinem Outlook-Kalender?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Plane morgen Nachmittag ein 30-minütiges Projekt-Sync in meinem Outlook-Kalender.",
+  "marketplace.plugin.outlookCalendar.prompt.invites":
+    "Zeige die Kalendereinladungen, auf die ich noch nicht geantwortet habe.",
 } as const satisfies PartialTranslation<typeof source>;

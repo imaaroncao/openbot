@@ -1,8 +1,9 @@
 # Session truth copy
 
-Status: read phase. `SESSION_TRUTH_MODE` is `read` in production and `off` in `env.preview` and
-`env.test`. `SESSION_TRUTH_SOURCE` is `d1` everywhere. `ACTIVITY_TRUTH_MODE` is `off` in
-production and `env.preview`, and `object` in `env.test` (see [Activity truth](#activity-truth)).
+Status: object source. `SESSION_TRUTH_MODE` is `read` in production and `off` in `env.preview` and
+`env.test`. `SESSION_TRUTH_SOURCE` is `object` in production (from 2026-12-12, `d1` before) and `d1`
+in `env.preview` and `env.test`. `ACTIVITY_TRUTH_MODE` is `object` in production (from 2026-12-12,
+`off` before) and `env.test`, and `off` in `env.preview` (see [Activity truth](#activity-truth)).
 With `SESSION_TRUTH_SOURCE` `d1`, D1 stays the source of truth in every mode. In `read` mode, the
 object can give the answer of the access-token check, and D1 gives every other answer. Step 5.4 of
 the D1 load plan. With `SESSION_TRUTH_SOURCE` `object`, the object is the source of truth for each
@@ -193,7 +194,8 @@ session ticket and the session start use the object only through `TICKET_TRUTH_M
 The object answer has the profile fields, so a valid read makes no D1 statement. When the last use
 in the object is from an earlier UTC day, the read also updates `last_used_at` in D1 and touches the
 object. So in read mode, D1 and the object each write the last use at most once a day. A sampled read is checked against the D1 primary
-(`read.verified` and `diff.read.*`). Sessions that changed in the last 60 s are skipped.
+(`read.verified` and `diff.read.*`). Sessions that changed in the last 120 s (the change list bound of the
+session cache) are skipped.
 
 With `TRUTH_LOCAL_CACHE` `on`, a valid object answer is kept in the Cache API of the location for
 at most 60 s. See [Local answer cache](host-truth-shadow.md#local-answer-cache).
@@ -214,13 +216,38 @@ mark. D1 keeps the token directory, and stays the journal of each write in this 
 write commits in D1, and the Worker then syncs the object before it answers (`changedNow`). The
 change list (`auth_session_changes`) and the triggers stay until B2b.
 
+D1 migration 0112 adds `users.follow_up_preferences`. It holds the person's switches, topic
+codes, alert hours, time zone and revision number. The new trigger records changes in
+`auth_session_changes`. Closing the account clears the field. The account service never receives
+the list, drafts, priorities or message references.
+
+On the first profile write, the object checks `PRAGMA table_info(truth_profile)` if the old
+row has no preferences field. It adds the nullable column in the same storage transaction if
+it is missing. This check is safe to repeat. [Cloudflare does not support
+`PRAGMA user_version` in Durable Objects SQLite](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/).
+An older Worker can omit the field in a snapshot. The object keeps the existing value for
+the same account in that case.
+
 ### Session check
 
 1. The session cache answers first, as before: an entry that is at most 10 minutes old and that the
    change list does not invalidate.
 2. The Worker finds the owner of a token in the token directory. An access token has its user.
-3. It calls `sessionTruthRead` (or `sessionTruthWatchRead` for a watch ticket). `valid` gives the
-   session; `invalid` and `missing` give 401.
+   For a session token, the Worker then looks for the cached answer of the session (`linked` in
+   `session-cache.ts`). It uses this answer only when the token hash and the user agree. The answer
+   keeps its read time and its place in the change list, so the limits of step 1 do not change.
+   The Worker reads only the shared copy. A revoke that goes through `#sessionsChanged` with a
+   session ID (app sign-out, phone sign-out, removed device, ended session) deletes that copy, so in the
+   same location this step gives no answer after it. The other revokes (browser sign-out, company
+   sign-in removal, owner transfer, hosted server revoke, new phone sign-in on the same device) do
+   not delete it.
+   For them, the change list refuses the copy in 120 s or less.
+3. It calls `sessionTruthRead` (or `sessionTruthWatchRead` for a watch ticket). The first
+   `sessionTruthRead` for a WebSocket upgrade has a 5 s limit. Other reads keep the 2 s limit.
+   A valid answer gives the session. An invalid or missing session gives 401 after the checks
+   below. For an upgrade the Worker checks session and access token expiry again after the wait. An expired
+   credential gives 401. If the session reaches the idle limit during the read, the Worker
+   returns 503 so the next attempt can check the session again.
 4. For `unsynced`, `stale`, `uncertain`, a change after the sync time, or `missing` for a session
    that is newer than the last repair, the Worker syncs the user from D1 and reads again.
 5. When the object does not answer, or the repair does not make it valid, the Worker uses the
@@ -237,7 +264,42 @@ write for each session each day.
 A revoke reaches the object before the response: the auth repository, sign-out, an owner transfer,
 a hosted server claim or delete, and a company sign-in all wait for the sync. When the sync fails,
 the Worker marks the user stale, and the outbox and the change-list cron repair it. So a revoke
-takes effect in at most 60 s, and the existing auth-event path tells the clients.
+takes effect in at most 120 s (the change list bound of the session cache), and the existing auth-event path tells the clients.
+
+### Read of the own account
+
+`GET /v1/me`, `GET /v1/mobile-auth/session` and `GET /api/browser/session` give a client its own name,
+picture, chat color and Proactivity settings. A client reads them when the `profile` event of the
+[live connection](account-live.md) says that they changed. With an open live connection, its next
+read comes up to 60 minutes later. An answer from a Worker instance that has not loaded the change
+yet would thus keep the old settings on that client for up to 60 minutes.
+
+These three reads use the mode `fresh`. The Worker skips step 1 and the `linked` answer of step 2, and makes its own
+object read, never a shared one. The object has the change before the event leaves, because each
+write waits for the sync. The answer goes into the cache for the other routes. When the object does
+not answer, step 5 applies as for every other read. The counter is `answer.auth.fresh`.
+
+The cost is one object read for each of these requests: at the start of a client, at a `profile`
+event, and at the check of 15 minutes (60 minutes with a live connection). With
+`SESSION_TRUTH_SOURCE` `d1`, `fresh` reads as `primary` does, so the 120 s limit applies.
+
+### Fewer object reads
+
+These rules decrease the calls to the object and add no time before a revoke takes effect:
+
+- When a check by session token reads the object, the Worker keeps the answer under the token key
+  and also under the session key. So a next check by access token of the same session uses the
+  cache. The cache checks each entry against the session and the user (not against the key), so the
+  second key has the same invalidation as the first.
+- When two or more checks in one isolate read the same session of the same user at the same time,
+  they share one object read. The Worker removes the shared read when it settles, and it shares a
+  read for at most 2 s. A check that starts after that reads the object again. The read again after
+  a repair is never shared. Only a check with a cache mark shares a read. A strict check, such as
+  the check of an account write, has no cache mark: it always makes its own object read, so it sees
+  a revoke that a shared read in flight started before.
+- `POST /v2/remote/sessions/` finds the owner of the caller token from the session check of the same
+  request when that check read the object. When the session cache answered the check, the route
+  reads the object as before.
 
 ### Backfill and check before the switch
 
@@ -269,7 +331,8 @@ prune and the support queries read D1 as before. D1 has each write in this step.
 
 - A user with more than 500 open web sessions: the snapshot has the newest 500, so an older session
   is `missing` in the object and gets 401. The snapshot keeps the open sessions first.
-- The ticket truth (`TICKET_TRUTH_MODE`) and the session start keep their own path.
+- The ticket truth (`TICKET_TRUTH_MODE`) and the session start keep their own path. The `/v1/live`
+  ticket uses the same ticket truth as the HTTP ticket route.
 
 ## Activity truth
 
@@ -385,7 +448,7 @@ made or revoked in the last 60 s are skipped. The object counts each difference 
 
 `diff.*` and the failure kinds are written at once. The other counts collect in the isolate. With
 `TRUTH_COUNTER_SINK` `d1`, the isolate writes them by the `*/1` cron or by the next count after
-300 s. With `object`, it sends them to the counter sink after 60 s (see
+300 s. With `object`, it sends them to the counter sink after 300 s (see
 [Counter sink](#counter-sink)). Read them with a read-only query:
 
 ```sql
@@ -408,8 +471,13 @@ same object (see [host truth counter sink](host-truth-shadow.md#counter-sink)).
 | Value | Effect |
 | --- | --- |
 | `d1` (`preview`) | Each isolate writes its counts to D1 with one upsert. This is the earlier behaviour. |
-| `object` (production since 2026-12-05, and `test`) | Each isolate sends its counts to the sink after 60 s, or by the `*/1` cron. The sink adds them and writes all of them to D1 with one batch about once a minute (alarm). |
+| `object` (production since 2026-12-05, and `test`) | Each isolate sends its counts to the sink after 300 s, or by the `*/1` cron. The sink adds them and writes all of them to D1 with one batch about once a minute (alarm). |
 
+- Each isolate has one buffer for all counters of the main Worker that wait: the host, ticket and
+  membership truth reads go to `host_truth_differences`, and the session truth and billing copy
+  counts go to `session_truth_counters`. One flush sends both tables, so an isolate makes at most
+  one sink call for each table in 300 s, plus the `*/1` cron. The objects Worker has its own buffer
+  for the `object.*` counts.
 - The sink uses the same upsert SQL and the same tables (`session_truth_counters`,
   `host_truth_differences`), so the gate queries do not change.
 - The sink removes a count only after the D1 batch succeeds. When the batch fails, it tries again

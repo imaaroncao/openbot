@@ -3,8 +3,15 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { bugReportPlatform, type Feedback, type FeedbackPhone } from "@openbot/contracts/feedback";
-import { AGENT_PROVIDERS } from "@openbot/contracts/ipc";
+import {
+  bugReportPlatform,
+  type Feedback,
+  type FeedbackPhone,
+  feedbackIssue,
+  parseFeedback,
+} from "@openbot/contracts/feedback";
+import { AGENT_PROVIDERS, settingLinkEvent } from "@openbot/contracts/ipc";
+import { TRANSLATED_LOCALES, translateFor } from "@openbot/i18n";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
@@ -28,8 +35,11 @@ const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
 
+const { projectChatMessages } = await import("../apps/mobile/src/features/chat/model/chat-messages");
+
 const CALL_MARK = "FEEDBACK-CALL";
 const PERSON = { id: "local", name: "Alex" };
+const MEMBER = { id: "member", name: "Sam" };
 const REFUSAL = "Only a person's message";
 const TURN_MS = 20_000;
 
@@ -44,14 +54,41 @@ const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", f
 let buffer = "";
 let threads = 0;
 let turns = 0;
+let toolCalls = 0;
+let activeTurn = null;
 const waiting = new Map();
+const steered = [];
 process.stdout.on("error", (error) => {
   if (error.code === "EPIPE") process.exit(0);
   throw error;
 });
 const log = (entry) => appendFileSync(LOG, JSON.stringify(entry) + "\\n");
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+const callsIn = (text) =>
+  text.includes(${JSON.stringify(CALL_MARK)}) ? [...text.matchAll(/<<ARGS([\\s\\S]*?)ARGS>>/g)] : [];
+const inputText = (params) => (params.input || []).map((item) => item.text || "").join("\\n");
+const runCalls = (threadId, turnId, calls, index = 0) => {
+  if (index >= calls.length) return finish(threadId, turnId);
+  const id = "tool-" + ++toolCalls;
+  const { __tool, ...args } = JSON.parse(calls[index][1].replace(/\\\\"/g, '"'));
+  waiting.set(id, { turnId, next: () => runCalls(threadId, turnId, calls, index + 1) });
+  return write({
+    id,
+    method: "item/tool/call",
+    params: {
+      threadId,
+      turnId,
+      callId: "call-" + id,
+      namespace: "openbot",
+      tool: "tool_call",
+      arguments: { name: "openbot." + __tool, arguments: args },
+    },
+  });
+};
 const finish = (threadId, turnId) => {
+  const more = steered.splice(0).flatMap(callsIn);
+  if (more.length > 0) return runCalls(threadId, turnId, more);
+  activeTurn = null;
   const item = { type: "agentMessage", id: "message-" + turnId, text: "Done.", phase: "final_answer" };
   write({ method: "item/completed", params: { threadId, turnId, item } });
   write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
@@ -74,27 +111,19 @@ const answer = (message) => {
     case "thread/read": return write({ id: message.id, result: { thread: { id: params.threadId, turns: [] } } });
     case "turn/start": {
       const turnId = "turn-" + (++turns);
-      const text = (params.input || []).map((item) => item.text || "").join("\\n");
+      const text = inputText(params);
+      activeTurn = turnId;
       write({ id: message.id, result: { turn: { id: turnId, status: "inProgress", items: [] } } });
       write({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turnId } } });
-      const calls = text.includes(${JSON.stringify(CALL_MARK)}) ? [...text.matchAll(/<<ARGS([\\s\\S]*?)ARGS>>/g)] : [];
-      const match = calls.at(-1);
-      if (!match) return setTimeout(() => finish(params.threadId, turnId), 20);
-      const id = "tool-" + turnId;
-      waiting.set(id, { threadId: params.threadId, turnId });
-      const { __tool, ...args } = JSON.parse(match[1].replace(/\\\\"/g, '"'));
-      return write({
-        id,
-        method: "item/tool/call",
-        params: {
-          threadId: params.threadId,
-          turnId,
-          callId: "call-" + turnId,
-          namespace: "openbot",
-          tool: "tool_call",
-          arguments: { name: "openbot." + __tool, arguments: args },
-        },
-      });
+      const calls = callsIn(text);
+      if (!calls.length) return setTimeout(() => finish(params.threadId, turnId), 20);
+      return runCalls(params.threadId, turnId, calls);
+    }
+    case "turn/steer": {
+      if (activeTurn !== params.expectedTurnId)
+        return write({ id: message.id, error: { code: -32600, message: "no active turn to steer" } });
+      steered.push(inputText(params));
+      return write({ id: message.id, result: { turnId: params.expectedTurnId } });
     }
     case "turn/interrupt": {
       write({ id: message.id, result: {} });
@@ -118,7 +147,7 @@ process.stdin.on("data", (chunk) => {
         const turn = waiting.get(message.id);
         waiting.delete(message.id);
         log({ turnId: turn.turnId, result: message.result ?? null, error: message.error ?? null });
-        finish(turn.threadId, turn.turnId);
+        turn.next();
       }
     }
     newline = buffer.indexOf("\\n");
@@ -190,6 +219,8 @@ const report: {
 
 await writeFile(fakeCodex, FAKE_CODEX, { mode: 0o755 });
 const sent: Feedback[] = [];
+const questionReady = Promise.withResolvers<void>();
+const checkedIssues: number[] = [];
 const database = new OpenBotDatabase(userData);
 const store = new AgentStore(userData, home, database);
 const mailbox = new MailboxStore(userData, store.sharedRoot, store.database);
@@ -200,31 +231,39 @@ const agents = new AgentService({
   preferredProvider: "codex",
   offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
   timezone: () => "UTC",
+  channelRemotePerson: (personId) => personId === MEMBER.id,
   feedbackFacts: { platform: bugReportPlatform(process.platform), version: "0.0.0-e2e", os: "e2e (arm64)" },
   feedback: {
     signedIn: () => true,
-    similar: () => Effect.succeed([]),
+    similar: (title) => Effect.succeed(title === "Search unavailable" ? null : []),
+    followUp: (number) =>
+      Effect.promise(async () => {
+        checkedIssues.push(number);
+        await questionReady.promise;
+        return number === 9001 ? { id: 901, question: "frequency" as const } : null;
+      }),
     send: (feedback) =>
       Effect.sync(() => {
         sent.push(feedback);
         return {
           status: "sent" as const,
-          url: "https://github.com/nightly-labs/openbot/issues/9001",
+          url: "https://github.com/openbot-hub/openbot/issues/9001",
           number: 9001,
-          comment: false,
+          comment: feedback.sameAs !== null,
         };
       }),
     withdraw: () => Effect.die(new Error("No report is removed in this check.")),
   },
 });
 
-const approvals: { requestId: string | number; threadId: string; reason: string | null }[] = [];
+const approvals: { requestId: string | number; threadId: string; reason: string | null; command: string | null }[] = [];
 agents.on("event", (event) => {
   if (event.type === "approval")
     approvals.push({
       requestId: event.approval.requestId,
       threadId: event.approval.threadId,
       reason: event.approval.reason,
+      command: event.approval.command,
     });
 });
 
@@ -303,7 +342,7 @@ try {
   pass("A declined card sends nothing", fromOwner.text.includes('"declined"') && sent.length === 0, fromOwner.text);
 
   const phoneIndex = toolLogs().length;
-  const phoneCall = `${CALL_MARK} <<ARGS${JSON.stringify({ __tool: "send_feedback", kind: "bug", title: "The phone app stays on Reconnecting", text: "The phone app never connects while the VPN is on.", surface: "Phone app" })}ARGS>>`;
+  const phoneCall = `${CALL_MARK} <<ARGS${JSON.stringify({ __tool: "send_feedback", kind: "bug", title: "The phone app stays on Reconnecting", text: "The phone app never connects while the VPN is on.", surface: "Phone app", occurrences: 2, frequency: "Every time" })}ARGS>>`;
   await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: phoneCall }, PERSON));
   const phoneCard = await waitFor("the card of the phone report", () => approvals[1]);
   pass(
@@ -349,6 +388,17 @@ try {
   );
   const fromPhone = await logged("send_feedback for the phone app", phoneIndex);
   const report0 = sent[0];
+  const decoded = parseFeedback(report0);
+  pass(
+    "Two failures with no attempt total do not become Every time in the preview or public report",
+    phoneCard.command?.includes("Frequency: 2 occurrences") === true &&
+      !phoneCard.command.includes("Every time") &&
+      decoded?.kind === "bug" &&
+      decoded.occurrences === 2 &&
+      decoded.frequency === null &&
+      feedbackIssue(decoded).body.includes("### Frequency\n\n2 occurrences") &&
+      !feedbackIssue(decoded).body.includes("Every time"),
+  );
   const sentPhone = report0?.kind === "bug" ? report0.phone : null;
   pass(
     "The phone's accept sends the report with the phone's system, version, device, network and log",
@@ -372,6 +422,267 @@ try {
       sentPhone.log.includes("GET https://[host]/v1/hosts/[id]/state -> failed from [public-ip]"),
   );
 
+  await waitFor(
+    "the phone turn to end",
+    () => !agents.listQueue(agent.id).deliveries.some((item) => item.status === "running"),
+  );
+  const notice = sourceText("status.agent.feedbackFrequency", { issue: "9001" });
+  const original = await runCauseEffect(agents.readConversation(agent.id));
+  await runCauseEffect(agents.readConversationFor(agent.id, PERSON.id));
+  await runCauseEffect(agents.readConversationPageFor(agent.id, PERSON.id, { type: "latest" }, 20));
+  pass("Background conversation reads do not contact GitHub", checkedIssues.length === 0);
+  await runCauseEffect(agents.readConversationPageFor(agent.id, PERSON.id, { type: "latest" }, 20, undefined, "chat"));
+  await waitFor("a check when the user opens the chat", () => checkedIssues.includes(9001));
+  await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "Continue with a different task." }, PERSON));
+  await waitFor("the later turn to finish", () => {
+    const rows = database.readConversation(agent.id, original.threadId).messages;
+    return (
+      rows.some((row) => row.text === "Continue with a different task.") &&
+      rows.at(-1)?.author === "assistant" &&
+      !agents.listQueue(agent.id).deliveries.some((item) => item.status === "running")
+    );
+  });
+  questionReady.resolve();
+  await waitFor("the maintainer question in the original chat", () =>
+    database.readConversation(agent.id, original.threadId).messages.some((message) => message.text === notice),
+  );
+  const conversation = await runCauseEffect(agents.readConversationFor(agent.id, PERSON.id));
+  const last = projectChatMessages(conversation.messages).at(-1);
+  pass(
+    "The phone shows the question after the latest reply",
+    last?.kind === "notice" && last.notice === "feedback-request" && last.text === notice,
+  );
+  pass("The user and background reads share one check per report", checkedIssues.length === 1);
+  pass(
+    "The original chat receives the question once",
+    conversation.messages.filter((message) => message.text === notice).length === 1,
+  );
+  const answerIndex = toolLogs().length;
+  const answer = {
+    __tool: "send_feedback",
+    kind: "bug",
+    title: "Chat loading fails",
+    text: "A chat does not load.",
+    details: "Open the chat twice.",
+    frequency: "Every time",
+    regression: "Yes",
+    found_by: "agent",
+    verification: "observed",
+    surface: "Desktop app",
+    same_as: 9001,
+  };
+  await runCauseEffect(
+    agents.sendMessage({ agentId: agent.id, text: `${CALL_MARK} <<ARGS${JSON.stringify(answer)}ARGS>>` }, PERSON),
+  );
+  const replyCard = await waitFor("a fresh approval for the follow-up", () => approvals[2]);
+  pass("The follow-up waits for consent", sent.length === 1);
+  await runCauseEffect(agents.respondToApproval({ requestId: replyCard.requestId, decision: "accept" }));
+  const replied = await logged("follow-up comment", answerIndex);
+  const reply = sent[1];
+  pass(
+    "The approved comment adds observed facts to the original issue",
+    replied.success &&
+      reply?.kind === "bug" &&
+      reply.sameAs === 9001 &&
+      reply.frequency === "Every time" &&
+      reply.regression === "Yes" &&
+      reply.foundBy === "agent",
+  );
+  const searchIndex = toolLogs().length;
+  await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: callText("Search unavailable") }, PERSON));
+  const unavailable = await logged("search unavailable", searchIndex);
+  pass(
+    "A failed search does not create an issue or ask for approval",
+    unavailable.text.includes("search_unavailable") && approvals.length === 3 && sent.length === 2,
+  );
+  for (const [title, verification] of [
+    ["Provider returned HTTP 503", "external"],
+    ["A DNS warning appeared near a failed reply", "uncertain"],
+    ["Missing verification", undefined],
+  ] as const) {
+    const index = toolLogs().length;
+    const discovery = { __tool: "send_feedback", kind: "bug", title, text: title, found_by: "agent", verification };
+    await runCauseEffect(
+      agents.sendMessage({ agentId: agent.id, text: `${CALL_MARK} <<ARGS${JSON.stringify(discovery)}ARGS>>` }, PERSON),
+    );
+    const result = await logged(title, index);
+    pass(
+      `${title} does not prompt the user or send a report`,
+      result.text.includes("needs_evidence") && approvals.length === 3 && sent.length === 2,
+    );
+  }
+  const failureIndex = toolLogs().length;
+  const image = { __tool: "read_image", path: "missing.png" };
+  const proposal = {
+    __tool: "send_feedback",
+    kind: "bug",
+    title: "Image preview unavailable",
+    text: "Cannot open the attachment.",
+    operation: "read_image",
+    found_by: "agent",
+    verification: "reproduced",
+  };
+  const calls = [image, image, proposal].map((args) => `<<ARGS${JSON.stringify(args)}ARGS>>`).join(" ");
+  await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: `${CALL_MARK} ${calls}` }, PERSON));
+  const once = await logged("first failure", failureIndex);
+  const twice = await logged("second failure", failureIndex + 1);
+  pass(
+    "Only a repeated failure prompts a safe check",
+    !once.success &&
+      !twice.success &&
+      !once.text.includes("Do not retry unchanged") &&
+      twice.text.includes("Do not retry unchanged"),
+  );
+  const evidence = await waitFor("the image report preview", () => approvals[3]);
+  pass(
+    "The preview includes the repeated failure count",
+    evidence.command?.includes("openbot.read_image (2 failed)") === true,
+  );
+  await runCauseEffect(agents.respondToApproval({ requestId: evidence.requestId, decision: "decline" }));
+  await logged("declined image report", failureIndex + 2);
+  const unrelatedIndex = toolLogs().length;
+  const unrelated = {
+    ...proposal,
+    title: "Calendar sync is unavailable",
+    text: "No updates.",
+    operation: "sync_calendar",
+  };
+  await runCauseEffect(
+    agents.sendMessage({ agentId: agent.id, text: `${CALL_MARK} <<ARGS${JSON.stringify(unrelated)}ARGS>>` }, PERSON),
+  );
+  const distinct = await waitFor("a different report", () => approvals[4]);
+  pass("An unrelated report excludes the image failure", !distinct.command?.includes("read_image"));
+  await runCauseEffect(agents.respondToApproval({ requestId: distinct.requestId, decision: "decline" }));
+  await logged("declined unrelated report", unrelatedIndex);
+  pass("The declined reports sent no data", sent.length === 2);
+  const searchStart = toolLogs().length;
+  const settings = [
+    ...new Set(
+      TRANSLATED_LOCALES.flatMap((locale) => {
+        const t = translateFor(locale);
+        return [t("followUps.title"), t("followUps.list")];
+      }),
+    ),
+    "proactive mode",
+    "proactivity",
+    "proactivité",
+    "follow ups",
+    "如何设置主动性",
+  ];
+  const settingCalls = [...settings, "proactivity.enabled"].map(
+    (setting) => `<<ARGS${JSON.stringify({ __tool: "show_setting", setting })}ARGS>>`,
+  );
+  await runCauseEffect(
+    agents.sendMessage({ agentId: agent.id, text: `${CALL_MARK} ${settingCalls.join(" ")}` }, PERSON),
+  );
+  for (const [index, setting] of settings.entries()) {
+    const match = await logged(setting, searchStart + index);
+    assert.ok(match.success, setting);
+    const result = JSON.parse(match.text);
+    assert.equal(result.status, "matches", setting);
+    assert.equal(result.matches[0]?.id, "proactivity.enabled", setting);
+  }
+  const shown = await logged("show Proactivity", searchStart + settings.length);
+  assert.ok(shown.success);
+  assert.equal(JSON.parse(shown.text).status, "shown");
+  const updated = await runCauseEffect(agents.readConversationFor(agent.id, PERSON.id));
+  const cards = updated.messages.filter((message) => settingLinkEvent(message)?.settingId === "proactivity.enabled");
+  pass("The localized names of Proactivity and Follow-ups find one setting and show one card", cards.length === 1);
+  const mobile = projectChatMessages(updated.messages);
+  pass(
+    "The phone offers the same settings link",
+    mobile.some((row) => row.id === cards[0]?.id && row.kind === "proactivity-setting"),
+  );
+  const idle = () =>
+    waitFor("the turn to end", () =>
+      agents
+        .listQueue(agent.id)
+        .deliveries.every((delivery) => !["queued", "starting", "running"].includes(delivery.status)),
+    );
+  const say = (text: string, person = PERSON) =>
+    runCauseEffect(agents.sendMessage({ agentId: agent.id, text }, person));
+  const nextCard = async (label: string, send: () => Promise<unknown>) => {
+    const shownBefore = approvals.length;
+    await send();
+    return waitFor(label, () => approvals[shownBefore]);
+  };
+  const steerDelivered = (text: string) =>
+    waitFor(`${text} to reach the running turn`, () =>
+      agents.listQueue(agent.id).deliveries.some((item) => item.text === text && item.status === "running"),
+    );
+  await idle();
+  const sentBefore = sent.length;
+  for (const [name, surface] of [
+    ["feedback card", "Desktop app"],
+    ["phone feedback card", "Phone app"],
+  ] as const) {
+    const bug = (title: string) =>
+      `${CALL_MARK} <<ARGS${JSON.stringify({ __tool: "send_feedback", kind: "bug", title, text: "It fails.", surface })}ARGS>>`;
+    const index = toolLogs().length;
+    const old = await nextCard(`the ${name}`, () => say(bug(`Old ${name}`)));
+    const memberText = `A member asks about the ${name}.`;
+    await say(memberText, MEMBER);
+    await steerDelivered(memberText);
+    pass(
+      `A message from another member keeps the owner's ${name}`,
+      agents.pendingApproval(old.requestId) !== undefined && toolLogs().length === index,
+    );
+    const answered = database
+      .readConversation(agent.id, original.threadId)
+      .messages.findLast((row) => row.author === "assistant" && row.status === "completed");
+    assert.ok(answered, "The chat has an earlier answer.");
+    await runCauseEffect(
+      agents.setMessageReaction(
+        { agentId: agent.id, messageId: answered.id, emoji: surface === "Phone app" ? "👍" : "❤️" },
+        PERSON,
+      ),
+    );
+    pass(
+      `A reaction from the owner keeps the ${name}`,
+      agents.pendingApproval(old.requestId) !== undefined && toolLogs().length === index,
+    );
+    await runCauseEffect(agents.respondToApproval({ requestId: old.requestId, decision: "decline" }));
+    await logged(`declined ${name}`, index);
+    await idle();
+
+    const again = await nextCard(`the second ${name}`, () => say(bug(`Old ${name}`)));
+    const changed = await nextCard(`the changed ${name}`, () => say(bug(`New ${name}`)));
+    const closed = await logged(`${name} closed by a message`, index + 1);
+    pass(
+      `A message closes the ${name}, sends nothing and tells the agent to follow it`,
+      closed.success &&
+        closed.text.includes('"not_sent"') &&
+        agents.pendingApproval(again.requestId) === undefined &&
+        sent.length === sentBefore,
+      closed.text,
+    );
+    pass(
+      `The agent shows a new ${name} with the changes in the same turn`,
+      changed.command?.includes(`New ${name}`) === true,
+    );
+    await runCauseEffect(agents.respondToApproval({ requestId: changed.requestId, decision: "decline" }));
+    const declined = await logged(`declined changed ${name}`, index + 2);
+    pass(
+      `After Not now on the ${name}, the user can ask for it again`,
+      declined.text.includes("When the user later asks to send it, call send_feedback again"),
+      declined.text,
+    );
+    await idle();
+  }
+
+  const otherIndex = toolLogs().length;
+  const removal = `${CALL_MARK} <<ARGS${JSON.stringify({ __tool: "withdraw_feedback", issue: 9001 })}ARGS>>`;
+  const other = await nextCard("the card of another action", () => say(removal));
+  const unrelatedText = "What does this card do?";
+  await say(unrelatedText);
+  await steerDelivered(unrelatedText);
+  pass(
+    "A message does not close the card of another action",
+    agents.pendingApproval(other.requestId) !== undefined && toolLogs().length === otherIndex,
+  );
+  await runCauseEffect(agents.respondToApproval({ requestId: other.requestId, decision: "decline" }));
+  await logged("declined removal", otherIndex);
+  pass("The messages sent no report", sent.length === sentBefore);
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
@@ -385,3 +696,4 @@ try {
   process.stdout.write(`${report.passed ? "PASS" : "FAIL"} ${join(OUT, "report.json")}\n`);
   if (report.error) process.stdout.write(`${report.error}\n`);
 }
+process.exit(report.passed ? 0 : 1);

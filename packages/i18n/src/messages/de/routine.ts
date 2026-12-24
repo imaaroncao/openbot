@@ -9,6 +9,7 @@ export const messages = {
   "routine.kind.monthly": "Monatlich",
   "routine.kind.yearly": "Jährlich",
   "routine.kind.custom": "Benutzerdefiniert",
+  "routine.kind.interval": "Intervall",
   "routine.feed.calendarName": "OpenBot-Routinen",
   "routine.feed.eventAgent": "Agent: {name}",
   "routine.feed.eventChannel": "Kanal: {name}",
@@ -102,6 +103,8 @@ export const messages = {
   "routine.picker.cronExpression": "Cron-Ausdruck",
   "routine.picker.lateMonthDay": "Wird in Monaten ohne den {day}. Tag übersprungen.",
   "routine.picker.cronHint": "Fünf Felder: Minute, Stunde, Tag des Monats, Monat, Wochentag.",
+  "routine.picker.intervalFirstRun": "Erste Ausführung: {start}",
+  "routine.picker.intervalStarted": "Gestartet: {start}",
   "routine.history.title": "Verlauf",
   "routine.history.empty": "Noch keine Ausführungen.",
   "routine.history.manualRun": "Manuell · {time}",
@@ -125,6 +128,16 @@ export const messages = {
   "routine.history.ranLate": "Verspätet ausgeführt um {time}",
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "Die Webhook-Anfragen konnten nicht geladen werden.",
+  "routine.card.running": { one: "{count} Routine läuft", other: "{count} Routinen laufen" },
+  "routine.card.ran": { one: "{count} Routine ausgeführt", other: "{count} Routinen ausgeführt" },
+  "routine.card.settings": "Routineneinstellungen",
+  "routine.card.stopped": { one: "{count} gestoppt", other: "{count} gestoppt" },
+  "routine.card.showEarlier": {
+    one: "{count} frühere Ausführung zeigen",
+    other: "{count} frühere Ausführungen zeigen",
+  },
+  "routine.card.progressLabel": "Abgeschlossene Routinen",
+  "routine.card.actions": "Weitere Aktionen für {name}",
   "routine.runStatus.queued": "In Warteschlange",
   "routine.runStatus.running": "Wird ausgeführt",
   "routine.runStatus.needsAttention": "Handlungsbedarf",
@@ -234,6 +247,9 @@ export const messages = {
   "routine.calendar.loadFailed": "Routinen konnten nicht geladen werden.",
   "routine.calendar.tomorrowAt": "Morgen um {time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "Workflow {name}, {time}, {status}",
+  "routine.calendar.openWorkflow": "Workflow {name} öffnen",
+  "routine.calendar.workflowEntryMeta": "Workflow · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "{name} öffnen",
   "routine.calendar.completed": "Abgeschlossen",
   "routine.calendar.new": "Neue Routine",
@@ -282,6 +298,7 @@ export const messages = {
   "routine.trigger.monthlyDescription": "Monatlich an einem gewählten Tag",
   "routine.trigger.yearlyDescription": "Jährlich an einem gewählten Datum",
   "routine.trigger.customDescription": "Nach einem Cron-Zeitplan",
+  "routine.trigger.intervalDescription": "In festem Zeitabstand",
   "routine.trigger.webhookDescription": "Wenn dieser Webhook eine Anfrage erhält",
   "routine.webhook.url": "Endpunkt",
   "routine.webhook.copyUrl": "Endpunkt kopieren",
@@ -316,6 +333,10 @@ export const messages = {
   "routine.webhook.secretWarning": "Kopiere dieses Geheimnis jetzt. Es wird nicht erneut angezeigt.",
   "routine.webhook.secretHidden": "Verborgen",
   "routine.webhook.copySecret": "Geheimnis kopieren",
+  "routine.webhook.secretUrl": "URL mit Geheimnis",
+  "routine.webhook.copySecretUrl": "URL mit Geheimnis kopieren",
+  "routine.webhook.secretUrlHint":
+    "Gib diese URL einem Absender, der die OpenBot-Signatur nicht erstellen kann, z. B. Tally oder Gumroad. Sie akzeptiert jeden JSON-Body oder einen Formular-Body.",
   "routine.webhook.regenerateSecret": "Signaturgeheimnis neu erstellen",
   "routine.webhook.regenerateTitle": "Signaturgeheimnis neu erstellen?",
   "routine.webhook.regenerateDescription":
@@ -348,6 +369,7 @@ export const messages = {
   "routine.settings.missedPolicy.skip": "Diese Ausführung überspringen",
   "routine.settings.missedPolicy.runOnce": "Einmal ausführen, wenn OpenBot öffnet",
   "routine.settings.runInThread": "In einem eigenen Thread ausführen",
+  "routine.settings.keepReportsInThread": "Berichte im Thread der Routine behalten",
   "routine.settings.runInSaveFailed":
     "Die Routine ist gespeichert, die Einstellung für den eigenen Thread aber nicht. Versuche es erneut.",
   "routine.settings.checkScript.label": "Prüfskript",
@@ -374,5 +396,17 @@ export const messages = {
   "routine.webhook.domainHint":
     "Ein Proxy auf dieser Domain muss jede Anfrage unverändert an hooks.openbot.run senden. Alle Webhook-Endpunkte auf diesem Server verwenden sie. Leer lassen, um die Standarddomain zu verwenden.",
   "routine.webhook.domainChecking": "Domain wird geprüft…",
+  "routine.end.cutoffNotice":
+    "Die Routine „{name}“ hat ihre Endzeit erreicht und wurde beendet. Es laufen keine weiteren Prüfungen.",
+  "routine.settings.endTime.label": "Endzeit",
+  "routine.settings.endTime.help":
+    "Zu dieser Zeit beendet OpenBot die Routine und schreibt ein Update in den Chat. Der Agent kann sie früher beenden, wenn die Aufgabe erledigt ist.",
+  "routine.settings.endTime.add": "Endzeit hinzufügen",
+  "routine.settings.endTime.remove": "Endzeit entfernen",
+  "routine.settings.endsAt": "Endet {time}",
+  "routine.settings.endedDone": "Abgeschlossen · {time}",
+  "routine.settings.endedCutoff": "Zur Endzeit beendet · {time}",
+  "routine.settings.endTime.resumeHint":
+    "Um die Routine fortzusetzen, lege eine spätere Endzeit fest oder entferne sie.",
   "routine.webhook.domainFailed": "Die Domain konnte nicht gespeichert werden.",
 } as const satisfies PartialTranslation<typeof source>;

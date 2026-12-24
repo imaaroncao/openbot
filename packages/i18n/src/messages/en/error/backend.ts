@@ -164,7 +164,11 @@ export const messages = defineMessages("error.backend", {
   "error.backend.routineGone": "This routine no longer exists.",
   "error.backend.routineCheckScriptInvalid":
     "The check script must be the name of a file in the agent's scripts folder.",
+  "error.backend.routineEndTimeInvalid": "The end time must be a valid date and time.",
+  "error.backend.routineEndTimePassed": "The end time must be in the future.",
   "error.backend.routineRunGone": "This routine run no longer exists.",
+  "error.backend.routineProviderFailures":
+    "Provider requests failed in the last three scheduled runs of “{name}”. The schedule is still active. Check the run history and the agent’s model.",
   "error.backend.routineRunFailedNoReason":
     "The run stopped with an error, but no reason came with it. Open the run to see what the agent did.",
   "error.backend.turnNotStarted": "The provider did not start this turn.",
@@ -179,6 +183,10 @@ export const messages = defineMessages("error.backend", {
   "error.backend.agentMemoryLimit": "An agent can have up to {limit} memories.",
   "error.backend.agentMemoryLimitReached":
     "You have {saved} of {limit} memories. To make room, update one memory by memoryId with the combined text of two related memories, then forget the other one, or forget a memory that is no longer true. Then try again.",
+  "error.backend.agentMemoryArchivesLeastUsed":
+    "You have {saved} of {limit} memories. When this memory is saved, your least recently used memory moves to the archive. search_memories also finds archived memories and restores them.",
+  "error.backend.agentMemoryArchiveFull":
+    "This agent has {limit} memories, and none of them can move to the archive. Delete or archive a memory first.",
   "error.backend.agentMemoryLimitExceeded":
     "You have {saved} memories, and the limit is {limit}. The user set the limit below the number of saved memories. Do not forget memories to make room. Tell the user that this memory was not saved.",
   "error.backend.channelHistoryArriving": "A shared message is still arriving. Resume when it is complete.",
@@ -254,6 +262,8 @@ export const messages = defineMessages("error.backend", {
   "error.backend.interruptSharedWork":
     "This agent's turn works on your message and also on a message from the user or another agent. Only the user can stop it, with Stop agent in that agent's chat.",
   "error.backend.interruptStarting": "This agent is still starting a turn. Try again after the turn starts.",
+  "error.backend.interruptStartingCancelled":
+    "Your queued requests were cancelled. The turn is still starting. To stop it, try again after it starts.",
   "error.backend.interruptNoSession":
     "OpenBot cannot interrupt this agent because its provider session is unavailable.",
   "error.backend.memoryTextRequired": "Memory text is required.",
@@ -274,6 +284,8 @@ export const messages = defineMessages("error.backend", {
   "error.backend.agentWaitOwnChatOnly":
     "Open a wait in your own chat or in a side thread. A channel or messaging conversation cannot wait.",
   "error.backend.agentWaitNoteRequired": "Give a short note that says what the wait is for.",
+  "error.backend.agentWaitUnknownFields":
+    "{fields}: not a field of openbot.await_event. Give only note, and routineId if necessary. OpenBot makes the waitId and gives it in the result.",
   "error.backend.agentWaitRoutineGone": "This agent has no routine with this id.",
   "error.backend.agentWaitNoRoutine":
     "Only a run of one of your routines wakes a wait, and you have no routine. Create one with openbot.create_routine, then open the wait.",
@@ -292,6 +304,7 @@ export const messages = defineMessages("error.backend", {
   "error.backend.mcpHeaderNameInvalid":
     "Header names cannot contain spaces or symbols such as : ( ) /. Use a name such as Authorization, and put the key or token in Value.",
   "error.backend.mcpServerNoAnswer": "The server did not answer in {seconds} seconds.",
+  "error.backend.mcpServerNoAnswerWithOutput": "The server did not answer in {seconds} seconds. It wrote: {detail}",
   "error.backend.mcpSignInNotAccepted": "The server did not accept that sign-in.",
   "error.backend.mcpSignInGrantRefused":
     "The server did not accept the sign-in. Sign in again. If the problem continues, make sure that your account is on the same site or region as this app.",
@@ -317,6 +330,8 @@ export const messages = defineMessages("error.backend", {
   "error.backend.mcpSignInAppSecretMissing":
     "The sign-in server needs a client secret. Enter the client secret in the sign-in app of this server, then sign in again.",
   "error.backend.mcpCommandNotFound": "Command not found: {command}",
+  "error.backend.mcpPaperDesktopMissing":
+    "OpenBot could not find Paper. Install Paper Desktop on the computer that runs OpenBot. Start Paper Desktop, open a file, then connect again. Or connect the Paper Cloud app, which works without Paper Desktop.",
   "error.backend.mcpProviderLimit":
     "This agent can use only a limited number of MCP servers. To use this server, turn off an MCP server that the agent does not need.",
   "error.backend.mcpRegistrationRefused":
@@ -332,6 +347,8 @@ export const messages = defineMessages("error.backend", {
   "error.backend.mcpSignInNotWebPage": "The sign-in address is not a web page.",
   "error.backend.mcpSignInRequired": "This server asks you to sign in. Choose Sign in to continue in your browser.",
   "error.backend.mcpSignInOnHost": "This server asks for a sign-in. Sign in to it in OpenBot on the host computer.",
+  "error.backend.mcpSignInRenewalUnreached":
+    "OpenBot could not renew the sign-in to this server now, because its sign-in service did not answer. You are still signed in. Try again in a few minutes.",
   "error.backend.mcpSignInNeedsHttps":
     "This server asks for a sign-in, and OpenBot signs in only over https. Change the URL to {url}.",
   "error.backend.mcpSignInOtherAddress":
@@ -352,6 +369,8 @@ export const messages = defineMessages("error.backend", {
   "error.backend.mcpServerFailedToStart": "The server did not start: {reason}",
   "error.backend.mcpServerProgramMissing":
     "OpenBot could not start the MCP server {name}, because its program is not installed on the computer that runs OpenBot. Install the app that gives {name} on that computer, or turn {name} off in Marketplace, Apps.",
+  "error.backend.mcpServerToolNameUnsupported":
+    "{provider} cannot use the MCP server {name} because it does not accept the tool name {tool}. Other providers can still use {name}.",
   "error.backend.mcpServerToolSchemaUnsupported":
     "{provider} cannot use the MCP server {name}, because its tool {tool} has an input format that {provider} does not support. {provider} agents work without {name}. Agents with other providers can still use it.",
   "error.backend.mcpServerToolCheckPending":
@@ -393,10 +412,22 @@ export const messages = defineMessages("error.backend", {
     "OpenBot could not start its local sign-in connection for this server. Restart OpenBot, then try again.",
   "error.backend.mcpOAuthSignInNeeded":
     "The sign-in to this MCP server has ended. The user must sign in to it again in OpenBot.",
+  "error.backend.mcpOAuthRenewalFailed":
+    "OpenBot could not renew the sign-in to this MCP server now. The sign-in is kept, and the next request tries again. If this error continues, the user can sign out of the server in OpenBot and sign in again.",
   "error.backend.mcpOAuthRequestRefused":
     "The MCP server refused this request, but the sign-in to it is still active. Possibly the account cannot use this tool, or the sign-in did not give all the necessary access. The user can examine the plan and the access of the account at the service, or sign in to the server again in OpenBot and allow all the access that it asks for.",
   "error.backend.mcpOAuthScopeNeeded":
     "The MCP server needs more access for this request than the sign-in gives. The sign-in is kept for the other tools. The user must sign in to the server again in OpenBot and allow the access that it asks for.",
+  "error.backend.mcpApprovalDeclined":
+    "The user did not approve this action in OpenBot, so the app did not do it. Do not try it again unless the user asks for it.",
+  "error.backend.mcpApprovalClosed":
+    "The approval for this action closed before the user answered, so the app did not do it. Ask the user before you try it again.",
+  "error.backend.mcpApprovalNobodyAnswers":
+    "This app asks for the user's approval for this action, but nobody can answer an approval in this conversation, for example in a chat-app conversation, or when OpenBot cannot tell which chat made the call. The app did not do it. Ask the user to do it in an OpenBot chat, or in the app itself.",
+  "error.backend.mcpOAuthScopeUnavailable":
+    "The MCP server needs more access for this request than the OpenBot Google sign-in can give. The sign-in is kept for the other tools, and a new sign-in cannot give this access. The user can do this action in the app itself, for example on its web page, or save their own sign-in app for this server in OpenBot.",
+  "error.backend.mcpApprovalUnavailable":
+    "This app asks for the user's approval for this action, but this agent cannot show the approval yet. Nothing was changed. The user can do this action in the app itself, for example on its web page.",
   "error.backend.mcpServerUnreachable": "OpenBot could not reach the server. Check the URL and your network.",
   "error.backend.mcpServerCertificateUntrusted":
     "OpenBot does not trust the security certificate of this server. Make sure that the computer that runs OpenBot trusts it. If you trusted it after OpenBot started, quit OpenBot on that computer and open it again.",
@@ -432,10 +463,20 @@ export const messages = defineMessages("error.backend", {
   "error.backend.libraryFolderMoveInvalid": "This folder cannot go there.",
   "error.backend.dashboardCardLimit": "The Dashboard can hold only {limit} cards.",
   "error.backend.dashboardCardGone": "The card does not exist or is already removed.",
+  "error.backend.customWidgetLimit": "This server can hold only {limit} Home Screen widgets.",
+  "error.backend.customWidgetGone": "The widget does not exist or is already removed.",
+  "error.backend.customWidgetPictureGone": "The widget picture does not exist or is already replaced.",
   "error.backend.dashboardCardSize": "The card cannot have this size.",
   "error.backend.dashboardChart": "The chart on the card is not valid.",
   "error.backend.dashboardContent": "The card title or content is empty or too long.",
   "error.backend.dashboardRefresh": "The automatic update needs a command and an interval from 10 seconds to 1 day.",
+  "error.backend.dashboardPageLimit": "The Dashboard can hold only {limit} pages.",
+  "error.backend.dashboardPageGone": "The page does not exist or is already removed.",
+  "error.backend.dashboardPagePublishUnavailable": "Sign in to OpenBot to publish a page.",
+  "error.backend.dashboardPageContent":
+    "The page title or text is empty or too long, or its sources or routine are not valid.",
+  "error.backend.dashboardPageMasked":
+    "OpenBot hides secrets when it shows a page, and it would hide part of the {field} text at line {line}, character {column}. A saved password, PIN or key can be part of a word or a colour there, or a field there can have a secret name such as key. Change that part, then write the page again.",
   "error.backend.workflowFolderLimit": "A server can have up to {limit} workflow folders.",
   "error.backend.workflowFolderPlacementLimit": "Too many workflows are in folders.",
   "error.backend.sectionNameDuplicate": "Section names must be unique.",
@@ -447,6 +488,9 @@ export const messages = defineMessages("error.backend", {
   "error.backend.sharedPathIsFolder": "Shared path is a folder, not a file.",
   "error.backend.pathIsFolder":
     "This link points to a folder, not a file. Ask the agent for a link to a file in the folder.",
+  "error.backend.spreadsheetTooLarge": "This workbook is too large to edit here. Open it in another app.",
+  "error.backend.spreadsheetSheetMissing": "This sheet is no longer in the workbook. Open the file again.",
+  "error.backend.spreadsheetEditFailed": "OpenBot could not change this workbook.",
   "error.backend.sharedPathNotFile": "Shared path is not a file.",
   "error.backend.workspaceFileOutside": "Workspace file must be inside the agent workspace.",
   "error.backend.workspacePathNotFile": "Workspace path is not a file.",
@@ -548,6 +592,8 @@ export const messages = defineMessages("error.backend", {
     "The page moved focus away from the target before typing. Nothing was typed. Take a fresh snapshot.",
   "error.backend.browserTypingFocusMovedWhileTyping":
     "The page moved focus away before all the text was typed. Only the first part of the text is in the field. Take a fresh snapshot and check the field before you type again.",
+  "error.backend.browserScreenshotViewportCut":
+    "The screenshot could not show the whole emulated viewport, because the browser view changed size during the capture. Take the screenshot again.",
   "error.backend.browserTypingSubmitSkipped":
     "The text is in the field, but the page moved focus away, so Enter was not sent. Do not type the text again. Take a fresh snapshot.",
   "error.backend.mcpServerHttpCredentials": "The server answered {status}. Check the API key or other credentials.",
@@ -596,11 +642,15 @@ export const messages = defineMessages("error.backend", {
   "error.backend.gmailDraftChanged":
     "The draft changed after OpenBot showed it, so it was not sent. Ask the agent to show it again.",
   "error.backend.gmailSendFailed": "Gmail did not send the draft: {reason}",
+  "error.backend.outlookSendFailed": "Outlook did not send the draft: {reason}",
   "error.backend.memorySourceSignedOut":
     "{name} is not signed in for this agent. Ask the user to sign in again in your settings.",
+  "error.backend.memorySourceUnavailable":
+    "{name} is not available for this agent. Ask the user to reconnect it in your settings.",
   "error.backend.webhookDomainInvalid": "Enter a domain name, for example hooks.example.com.",
   "error.backend.webhookDomainUnreachable":
     "OpenBot could not reach https://{domain}. Check the DNS record and the TLS certificate, then try again.",
   "error.backend.webhookDomainNotForwarded":
     "{domain} does not send webhook requests unchanged to hooks.openbot.run. Check the proxy, then try again.",
+  "error.backend.dashboardPageChanged": "The Dashboard page changed. Review it and try again.",
 });

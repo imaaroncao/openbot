@@ -5,9 +5,9 @@ import {
   type AgentStepActivity,
   agentStepActivity,
 } from "@openbot/contracts/ipc";
-import { markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
+import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 import { sourceText } from "@openbot/i18n/source";
-import type { AgentMessage, AgentProfile } from "@openbot/ui/data";
+import type { AgentProfile } from "@openbot/ui/data";
 import { type AgentActivityLabel, nextAgentActivityLabel } from "@openbot/ui/features/conversation/AgentActivity";
 import {
   agentActivityExitDelay,
@@ -43,8 +43,7 @@ export interface TurnRuntime {
 
 export interface ActivityStoreDeps {
   props: ConversationProps;
-  activeDeliveries: () => Array<{ id: string; turnId?: string | null }>;
-  shownMessages: () => readonly AgentMessage[];
+  activeDeliveries: () => Array<{ id: string }>;
   agentActivityLabels: Map<string, { activityId: string; label: AgentActivityLabel }>;
   turnRuntimes: Map<string, TurnRuntime>;
 }
@@ -81,27 +80,6 @@ export function createActivityStore(deps: ActivityStoreDeps) {
     if (current?.agent?.id === agentId) return current.activityId;
     return `${agentId}:message:${streamingMessage.id}`;
   });
-  const turnOutputShown = () => {
-    if (deps.props.activityDetail?.trim()) return true;
-    const turnId = deps.activeDeliveries()[0]?.turnId ?? deps.props.activeTurnId;
-    if (!turnId) return false;
-    const rows = deps.shownMessages();
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      const row = rows[index];
-      if (row?.turnId === turnId && row.author === "agent" && row.kind !== "thinking") return true;
-    }
-    return false;
-  };
-  const activityOutput = createMemo<{ activityId: string | null; shown: boolean }>(
-    (previous) => {
-      const activityId = activeActivityId();
-      if (!activityId) return previous ?? { activityId: null, shown: false };
-      if (previous?.activityId === activityId && previous.shown) return previous;
-      return { activityId, shown: turnOutputShown() };
-    },
-    { lazy: true },
-  );
-  const activeTurnOutputShown = () => activityOutput().shown;
   const latestActiveCommentary = createMemo(() => {
     const activeTurnId = deps.props.activeTurnId;
     if (!activeTurnId) return null;
@@ -113,7 +91,7 @@ export function createActivityStore(deps: ActivityStoreDeps) {
       if (message?.turnId !== activeTurnId || message.itemType !== "commentary") continue;
       const items = message.items ?? [message.body];
       for (let itemIndex = items.length - 1; itemIndex >= 0; itemIndex -= 1) {
-        const detail = markdownPreviewText(items[itemIndex] ?? "");
+        const detail = markdownPreviewText(markdownPreviewSource(items[itemIndex] ?? ""));
         if (detail) return detail;
       }
     }
@@ -173,13 +151,10 @@ export function createActivityStore(deps: ActivityStoreDeps) {
     }
     const known = deps.turnRuntimes.get(key);
     if (known?.turnId === turnId) return known;
-    const runtime = untrack(() => ({
-      turnId,
-      provider: agent.provider,
-      model: agent.model,
-      reasoningEffort: agent.reasoningEffort,
-      providerAccountId: agent.providerAccountId,
-    }));
+    const runtime = untrack((): TurnRuntime => {
+      const { provider, providerAccountId, model, reasoningEffort } = agent;
+      return { turnId, provider, model, reasoningEffort, providerAccountId };
+    });
     deps.turnRuntimes.set(key, runtime);
     return runtime;
   });
@@ -311,12 +286,13 @@ export function createActivityStore(deps: ActivityStoreDeps) {
     const agent = deps.props.agent;
     return state?.compaction?.status === "running" && state.agentId === agent?.id && state.threadId === agent?.threadId;
   };
-  const turnUpdate = () => {
+  const turnUpdate = createMemo(() => {
     const turnId = deps.props.activeTurnId;
     if (!turnId) return null;
     const parts: unknown[] = [
       turnId,
       deps.props.activityDetail,
+      deps.props.activityRunning,
       deps.props.turnStepLines?.[turnId]?.at(-1)?.id,
       compactionRunning(),
     ];
@@ -330,15 +306,15 @@ export function createActivityStore(deps: ActivityStoreDeps) {
         parts.push(subagent.id, subagent.status, subagent.steps.at(-1)?.id, subagent.steps.at(-1)?.text.length);
     }
     return parts.join("\u0000");
-  };
-  const [lastTurnUpdateAt, setLastTurnUpdateAt] = createSignal(Date.now());
-  createEffect(turnUpdate, () => {
-    setLastTurnUpdateAt(Date.now());
+  });
+  const lastTurnUpdateAt = createMemo(() => {
+    turnUpdate();
+    waitsForProvider();
+    return Date.now();
   });
   const [clock, setClock] = createSignal(Date.now());
   createEffect(waitsForProvider, (waiting) => {
     if (!waiting) return;
-    setLastTurnUpdateAt(Date.now());
     setClock(Date.now());
     const timer = window.setInterval(() => setClock(Date.now()), 1_000);
     return () => window.clearInterval(timer);
@@ -375,7 +351,6 @@ export function createActivityStore(deps: ActivityStoreDeps) {
     activeActivityDetail,
     activeStepActivity,
     thinkingAfterStep,
-    activeTurnOutputShown,
     agentActivity,
     activityLabel,
     runningTurnRuntime,

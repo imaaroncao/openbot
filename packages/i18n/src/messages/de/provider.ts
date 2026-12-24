@@ -63,7 +63,7 @@ export const messages = {
   "provider.action.signIn": "Anmelden",
   "provider.action.apiKey": "API-Schlüssel",
   "provider.action.signInWithCode": "Mit Code anmelden",
-  "provider.action.signInMainlandChina": "Mit {site} anmelden (China)",
+  "provider.action.signInWithCodeAt": "Mit Code anmelden ({site})",
   "provider.action.pasteAddress": "Adresse einfügen",
   "provider.aria.download": "{name} herunterladen",
   "provider.aria.cancel": "{name} abbrechen",
@@ -121,6 +121,10 @@ export const messages = {
   "provider.useApp.description":
     "Die Anmeldung bei {name} kehrt zu dem Computer zurück, der sie gestartet hat, und ein Browser-Tab kann sie nicht empfangen. Verbinde {name} in der OpenBot-App. Die App schließt die Anmeldung selbst ab.",
   "provider.useApp.download": "App herunterladen",
+  "provider.region.title": "Wo ist dein {name}-Konto?",
+  "provider.region.description": "Wähle die Website, auf der du dein {name}-Konto erstellt hast.",
+  "provider.region.mainlandChina": "{site} (China)",
+  "provider.region.global": "{site} (global)",
   "provider.picker.noEndpoints": "Noch keine Endpunkte",
   "provider.picker.customCounts": "{endpoints} · {agents}",
   "provider.picker.agentModel": "Agentenmodell",
@@ -189,6 +193,7 @@ export const messages = {
   "provider.effort.xhigh": "Sehr hoch",
   "provider.effort.max": "Maximal",
   "provider.effort.ultra": "Ultra",
+  "provider.effort.persistent": "Dauerhaft",
   "provider.museKey.title": "Meta-API-Schlüssel für Muse",
   "provider.museKey.description":
     "Speichere einen Meta-API-Schlüssel auf dem Host oder melde dich mit der Muse CLI an.",
@@ -201,7 +206,7 @@ export const messages = {
   "provider.geminiKey.label": "Gemini-API-Schlüssel",
   "provider.claudeKey.title": "Anthropic-API-Schlüssel",
   "provider.claudeKey.description":
-    "Speichere einen Anthropic-API-Schlüssel auf dem Host. Anthropic berechnet jede Anfrage über das API-Guthaben des Schlüssels, nicht über dein Claude-Abo. Um ihn für einen Agenten zu verwenden, wähle das Konto „API-Schlüssel“ im Modellmenü des Agenten. Wenn Claude nicht angemeldet ist, verwenden alle Agenten den Schlüssel.",
+    "Speichere einen Anthropic-API-Schlüssel auf dem Host. Anthropic berechnet jede Anfrage über das API-Guthaben des Schlüssels, nicht über dein Claude-Abo. Um ihn für einen Agenten zu verwenden, wähle das Konto „API-Schlüssel“ im Modellmenü des Agenten. Wenn du dich nie bei Claude angemeldet hast oder Claude trennst, verwenden alle Agenten den Schlüssel. Wenn deine Claude-Anmeldung abläuft, halten die Agenten dieses Kontos an, bis du dich erneut anmeldest.",
   "provider.claudeKey.label": "Anthropic-API-Schlüssel",
   "provider.codexAccountKey.description":
     "Codex speichert den Schlüssel auf diesem Computer nur für dieses Konto. OpenAI berechnet jede Anfrage über den Schlüssel, nicht über einen ChatGPT-Plan. Deine anderen Konten ändern sich nicht.",
@@ -221,6 +226,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "Jedes Cursor-Konto nach dem ersten verwendet einen API-Schlüssel. Erstelle einen Schlüssel im Cursor-Dashboard unter Integrations und füge ihn hier ein. Der Schlüssel wird auf dem Host gespeichert.",
   "provider.cursorKey.label": "Cursor-API-Schlüssel",
+  "provider.openCodeAccountKey.title": "OpenCode-Go-Konto hinzufügen",
+  "provider.openCodeAccountKey.description":
+    "Jedes OpenCode-Konto nach dem ersten nutzt einen OpenCode-Go-Schlüssel. Erstelle einen Schlüssel in der OpenCode-Konsole und füge ihn hier ein. Der Schlüssel wird auf diesem Computer gespeichert.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "Jedes OpenCode-Konto nach dem ersten nutzt einen OpenCode-Go-Schlüssel. Erstelle einen Schlüssel in der OpenCode-Konsole und füge ihn hier ein. Der Schlüssel wird auf dem Host gespeichert.",
   "provider.inceptionKey.title": "Inception-API-Schlüssel",
   "provider.inceptionKey.description":
     "Speichere einen Inception-API-Schlüssel auf diesem Computer, um die Mercury-Modelle zu verwenden. OpenBot führt sie in der Pi-CLI aus, die es herunterlädt.",
@@ -305,11 +315,16 @@ export const messages = {
   "provider.settings.accountsPooledDescription": "{count} von {max}. Agenten teilen sich diese Konten.",
   "provider.settings.disconnectTitle": "{name} trennen?",
   "provider.settings.disconnectOthers": "Die anderen {provider}-Konten warten, bis du {provider} wieder verbindest.",
+  "provider.settings.disconnectBackup":
+    "{agents} nutzen ein Ersatzmodell, wenn eines bereit ist. Sonst laufen sie erst wieder, wenn du dich erneut anmeldest.",
   "provider.settings.disconnectLocal":
     "OpenBot meldet {provider} auf diesem Computer ab. Die {provider}-CLI in deinem Terminal wird auch abgemeldet.",
   "provider.settings.disconnectHost": "OpenBot meldet {provider} auf dem Server ab.",
   "provider.settings.geminiKeyReplacesAccount":
     "Ein gespeicherter Gemini-API-Schlüssel wird statt einer Google-Anmeldung verwendet. Entferne den Schlüssel, um einen Google-Plan und seine Modelle zu nutzen.",
+  "provider.settings.claudeKeyAlternative":
+    "Oder nutzen Sie einen Anthropic-API-Schlüssel. Er funktioniert ohne Claude-Tarif. Anthropic rechnet jede Anfrage über den Schlüssel ab.",
+  "provider.settings.claudePlanHint": "Die Claude-Anmeldung braucht einen Claude-Tarif mit Claude Code.",
   "provider.settings.museKeyInUse":
     "Muse nutzt diesen Schlüssel, nicht deine Anmeldung. Entferne den Schlüssel, um deine Anmeldung zu nutzen.",
   "provider.settings.versionInstalledByUser": "{version} · von dir installiert",
@@ -332,6 +347,17 @@ export const messages = {
     "Wenn ein Chat mit 100K oder mehr Tokens Kontext mit einem 1-Stunden-Cache inaktiv ist, komprimiert der Agent den Kontext, bevor der Cache abläuft. Dann liest die nächste Nachricht nicht den ganzen Kontext erneut ohne Cache.",
   "provider.settings.cacheExpiryCompactionLoadFailed":
     "Die Komprimierungseinstellung dieses Servers konnte nicht geladen werden.",
+  "provider.settings.suggestions": "Vorschläge",
+  "provider.settings.promptSuggestions": "Nächste Nachricht vorschlagen",
+  "provider.settings.promptSuggestionsDescription":
+    "Nach der Antwort eines Agenten kann das Eingabefeld einen Vorschlag für die nächste Nachricht zeigen. Drücke Tab, um ihn zu übernehmen. Jeder Vorschlag braucht eine weitere kurze Modellanfrage.",
+  "provider.settings.promptSuggestionsLoadFailed":
+    "Die Vorschlagseinstellung dieses Servers konnte nicht geladen werden.",
+  "provider.settings.voice": "Sprache",
+  "provider.settings.voiceAudio": "Sprache als Audio senden",
+  "provider.settings.voiceAudioDescription":
+    "In einem Sprachgespräch hört das Modell deine Aufnahme, nicht nur das Transkript. Die Aufnahme wird mit dem Transkript gesendet, damit das Modell Fehler im Transkript korrigieren kann.",
+  "provider.settings.voiceAudioLoadFailed": "Die Spracheinstellung dieses Servers konnte nicht geladen werden.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "Mein Claude-Code-Setup verwenden",
   "provider.settings.claudeUserSetupDescription":

@@ -21,12 +21,12 @@ After switching from the isolated linker to the hoisted linker, move the old
 from the repository root. A normal install can retain old workspace symlinks and cause
 the local fingerprint to differ from the clean EAS installation.
 
-Expo 58.0.25 is patched in `patches/expo@58.0.25.patch` so a DOM component ignores a props
+Expo 58.1.2 is patched in `patches/expo@58.1.2.patch` so a DOM component ignores a props
 message that it sends before Android mounts its web view, or after Android removes it. Android
 rejects these calls, and the rejection shows as a console error. The DOM component asks for the
 props again when it is ready.
 
-expo-splash-screen 58.0.14 is patched in `patches/expo-splash-screen@58.0.14.patch` so Android 12
+expo-splash-screen 58.0.15 is patched in `patches/expo-splash-screen@58.0.15.patch` so Android 12
 and 13 get no splash exit animation listener. With the listener, the platform hides the starting
 window on the first draw, and the app crashes when that window is already gone. Gradle links the
 prebuilt AAR of an Expo module and ignores a patch to its Kotlin source, so
@@ -39,11 +39,20 @@ Expo modules by default, so a patch to Expo Swift code needs `expo.autolinking.i
 extend `NativeMethods`, which React Native 0.87 removed from its types, so `MaskedView` was not a
 valid JSX component. Remove the patch when a release fixes the types.
 
-react-native-screens 4.30.1 is patched in `patches/react-native-screens@4.30.1.patch` so the full
+react-native-screens 4.31.0 is patched in `patches/react-native-screens@4.31.0.patch` so the full
 screen swipe back of a chat waits for a gesture handler pan in the top screen to fail. The swipe back
 starts anywhere in the chat, and a swipe to the right on a message bubble still replies. Without
 the patch, no rule sets which of the two recognizers gets the swipe. Remove the patch when a
 release sets this failure requirement.
+The same patch tells UIKit to check the allowed orientations when the phone stays upright during
+a screen change. This lets the user open the agent browser in portrait and then turn the phone.
+Remove this part when the library refreshes the allowed orientations even if the current
+orientation is already allowed.
+
+The patch also sets `prefersEdgeAttachedInCompactHeight` on iPhone form sheets that allow
+landscape. This keeps the browser tabs and help sheets attached to the bottom when the phone
+turns sideways. Remove this part when the native stack exposes this UIKit option.
+
 If a row or pinned avatar is tapped during the native return transition, the app retains that
 tap until the list is focused and `transitionEnd` fires. It then invokes the original Link
 handler once, without a fixed delay.
@@ -163,16 +172,17 @@ tunnel:
 bun run mobile -- --tunnel
 ```
 
-The native UI does not depend on a native WebRTC module. A hidden Expo DOM component owns the browser
-`RTCPeerConnection` and its authenticated DataChannels, then forwards validated commands and live
-events to React Native. This keeps the production transport identical while remaining testable in
-Expo Go without a development build. Expo Go on Android does not include `@expo/dom-webview`, so there
+The native connection and the hidden Expo DOM component use the same Team client. If the WebRTC
+channels are still closed two seconds after Signal is ready, the client can also try the
+[encrypted WebSocket relay](../../remote/README.md#team-relay). The host and Signal must support it.
+The client starts authentication on the first available path. A new attempt can use WebRTC again.
+Expo Go on Android does not include `@expo/dom-webview`, so there
 the component uses `react-native-webview`. Native builds link that package for HTML pages
 (`html-page-view.native.tsx`), and iOS also uses it for the PDF preview (`pdf-preview.ios.tsx`). An Android
 build from before it was linked shows HTML pages with no scripts.
 
-Remote connection recovery starts the first attempt immediately, then waits 10 seconds after each failure. After
-five failures it waits two minutes before starting a new series. The agent list shows `Reconnecting`
+Remote connection recovery starts the first attempt immediately. The [Team client](../../docs/architecture/team-api.md)
+sets the time between retries. The agent list shows `Reconnecting`
 beside the server-list button in the header, with a smaller attempt counter and retry countdown below.
 The status disappears once connected. Chat shows a compact, centered `Reconnecting · x/5 · m:ss`
 above the composer, with the same animated digits and no banner. The composer and status float over
@@ -330,7 +340,68 @@ chat on screen is not marked as read. A refresh sends no connection analytics.
   and continue. Wait before you open the app: a run with the app in the foreground does nothing.
   On Android, `adb shell cmd jobscheduler run -f run.openbot.mobile <job id>` starts the job.
 
+## Android digital assistant
+
+In OpenBot, go to Settings > Digital assistant. Tap the picture to select an agent. Tap
+Set as default assistant and select OpenBot in Android. To change the default again, tap
+Open Android settings and select another assistant or None.
+
+Use the Android assistant button or gesture to open a panel over the current app. The
+button and gesture depend on the phone and its navigation settings. The bar uses your
+agent’s color in light and dark mode. Type a message or tap the waveform to start
+a voice conversation. If the server is offline, the panel queues messages in the same
+outbox as the chat. Tap Open chat for the full conversation. To return to the previous
+app, press Back or tap outside the panel. Closing the panel ends a call that you started
+there. Turn off Show over other apps to open the full chat directly.
+
+Offer a screenshot is off by default. To use it, turn it on and allow screen access in
+the Android digital assistant settings. Android requires **Use screen and app data** for
+screenshots. OpenBot ignores the separate app data. When you open the panel, Android
+can supply one image of the previous screen. Tap **Ask about this screen** to attach the
+image. If the panel already shows a reply, tap the attachment icon.
+Tap the preview to enlarge it. Remove it or tap Send to share it in the chat. A voice call
+does not send the image. Protected apps can block capture. Turning off the panel or signing
+out turns off Offer a screenshot.
+
+Start voice automatically is off by default. It applies to the selected agent on this phone.
+Changing the agent turns it off. A voice start needs an unlocked phone, an unlocked app,
+an online server and permission to chat. An existing call takes priority. OpenBot does not
+listen for a wake word. The first call waits for microphone access. If you select Immediately
+in App lock, you must unlock OpenBot after you leave it, even if you open the panel at once.
+
+Android binds the voice interaction service in `modules/shortcuts/android`. Only a system
+gesture can issue a single-use voice request. The app checks that OpenBot is still the active
+assistant when it consumes the request. A public `ACTION_ASSIST` intent alone can open the
+app without starting the microphone. The Android service needs a new native build.
+The panel uses a private translucent Android activity. A navigation sheet needs the main
+app window and cannot show the previous app behind it. The panel shares the app session
+and outbox. It does not need permission to draw over other apps.
+
+To check the flow on a test emulator, use the English `cache.seedSession` light workload
+and turn on gesture navigation. Select OpenBot as the default in Android. Open Settings >
+Digital assistant in OpenBot. Turn on Show over other apps, turn off Offer a screenshot
+and select None for the agent. With the device session open,
+run `bun scripts/mobile-assistant-e2e.ts <agent-device-command> <screen-height-in-pixels>`
+from the repository root. Use the command bound to that test emulator. To test the
+screenshot preview on a test account, turn on Use screen and app data in Android and add
+`--screenshot`. Turn that permission off after the test. The test changes
+the selection and checks the panel, screenshot and voice switches. It uses the corner swipe
+over Settings, Home and the agent list. It leaves Agent 2
+selected with voice off. The report is in `.openbot-build/mobile-assistant-e2e/report.json`.
+
+To check voice in the panel, use a test emulator with an online server. Select OpenBot as the
+default assistant, an agent, a speech model and a reply voice, and turn off Start voice
+automatically. Then run
+`bun scripts/mobile-assistant-voice-e2e.ts <agent-device-command> <adb-serial>`. It fails when voice
+opens an Android permission window although the app has microphone access: that window pauses the
+panel and ends the call. The report is in `.openbot-build/mobile-assistant-voice-e2e/report.json`.
+
 ## iOS shortcuts
+
+Go to Settings > Shortcuts in OpenBot and select an agent. Say “Siri, talk to my agent in
+OpenBot” or open Shortcuts and select OpenBot. On an iPhone with an Action Button, go to
+Settings > Action Button > Shortcut and select Talk to Agent under OpenBot. To remove the
+shortcut from the button, select another action there. Siri stays the system assistant.
 
 The Shortcuts app of iOS 26 and later has four OpenBot shortcuts: List Agents, Send Message, Open
 Agent and Talk to Agent. An older iOS has none: their cards need `SnippetIntent`.
@@ -356,7 +427,7 @@ start, and iOS suspends the app soon after the intent returns.
   to Agent does. The message button of an agent runs the hidden intent Message Agent: it asks for
   the text and sends it to that agent as Send Message does, and the app does not open.
 - The waveform button of the "Ask your agent" Home Screen widget (`OpenBotAgentActions`) runs Talk
-  with Agent for the agent of Settings > Shortcuts, so the app does not open. A widget button runs
+  with Agent for the agent of Settings > Shortcuts. A widget button runs
   its intent in the widget extension, but iOS runs an `AudioRecordingIntent` or a
   `LiveActivityIntent` in the app when the app has an intent with the same name. So
   `plugins/with-widget-intents.js` adds a copy of Talk with Agent that does nothing
@@ -368,8 +439,9 @@ start, and iOS suspends the app soon after the intent returns.
 - Open Agent opens the app on the chat of the agent of Settings > Shortcuts. With no agent, it opens
   Settings > Shortcuts. It uses the same `ShortcutBridge` path as the card buttons.
 - Talk to Agent starts a voice conversation with the agent of Settings > Shortcuts. The user can
-  put it on the Action Button. The app does not open: only the Live Activity shows the
-  conversation. The intents are `AudioRecordingIntent`s that run in the background only. They ask
+  put it on the Action Button. If OpenBot needs microphone access or Live Activities are off,
+  the call starts in the app. With microphone access and Live Activities on, the Live Activity
+  shows the call in the background. The `AudioRecordingIntent`s ask
   JavaScript through `ShortcutBridge.send` (`src/features/shortcuts/shortcut-voice-call.tsx`), which
   starts the call with the chosen recognition and reply voice, and answers when the microphone
   listens. GPT live voice is not used here: its session starts on the web view connection, which
@@ -403,8 +475,9 @@ start, and iOS suspends the app soon after the intent returns.
   background, it deactivates the session, sets it as mixable and activates it again. Each session
   change and failure goes to the device log (subsystem `run.openbot.mobile`, categories `VoiceAudio`
   and `VoiceIntent`).
-- When the call cannot start, the intent shows a short message and the app does not open: the app
-  lock is on, no agent is chosen, no voice is set up, or the microphone does not listen in time.
+- If the app is locked, the shortcut opens OpenBot. If no agent is selected, it opens Settings >
+  Shortcuts. If the background call has no reply voice or the microphone does not start in time,
+  the shortcut shows an error.
 - Send Message sends to the agent of Settings > Shortcuts with the sender of the share extension
   (`plugins/share-extension/ShareSender.swift` and the page `share-sender.html`, which the plugin
   also adds to the app target). A hidden web view with the Team client connects to the agent's
@@ -436,8 +509,9 @@ conversation settings and GPT live voice.
   SHA-256: Parakeet v3, Parakeet Ultra (the sherpa-onnx int8 conversion
   `tpmaerk/parakeet-ultra-sherpa-onnx-int8` of `moondream/parakeet-ultra`, loaded like Parakeet v3),
   Parakeet Unified, Qwen3-ASR, Whisper large-v3 turbo, Zipformer Thai (the int8 icefall GigaSpeech2
-  files, `loadZipformerRecognizer`) and SenseVoice Small (`loadSenseVoiceRecognizer`, automatic
-  language, digits for numbers).
+  files, `loadZipformerRecognizer`), Lomasub-open (the int8 files of `lomasub/lomasub-open-onnx`,
+  saved under the Whisper turbo file names and loaded with `loadWhisperRecognizer`) and SenseVoice
+  Small (`loadSenseVoiceRecognizer`, automatic language, digits for numbers).
 - Settings > Voice shows no settings of one model. Supertonic 3 (voice and Listen) and the phone
   recognizer (its language) have a Set up link on the model page when they are ready, which opens
   `settings/voice-model-setup?model=supertonic|phone-recognizer`.
@@ -531,7 +605,7 @@ src/
     search/             search model, controls, results, and screen
     servers/            server drawer and joining a server
     settings/           account settings screen
-    shortcuts/          iOS shortcuts: the data that the native intents read, and Settings > Shortcuts
+    shortcuts/          iOS shortcuts, Android digital assistant and their agent selection
     workspace/          remote directory, WebRTC transport, live events, and workspace state
   shared/
     components/         UI used by more than one feature
@@ -643,6 +717,109 @@ A Release build has no inspector. Build it with `EXPO_PUBLIC_OPENBOT_SCREEN_METR
 list. On Android, run `adb reverse tcp:<port> tcp:<port>` first. This mode records the blocked frame
 time and the wall time, but no CPU profile. `--startups-only` skips the event storms.
 For a host with many agents, seed the development profile with `bun run dev:seed --scale=agents:96`.
+
+### Chat open, media and streaming
+
+`scripts/mobile-chat-perf-e2e.ts` measures a Release build through
+`src/features/screen-metrics/chat-perf-probe.ts`. It has the same switch as the probes above and
+uses the same control channel. Build the app with `EXPO_PUBLIC_OPENBOT_SCREEN_METRICS=1` and
+`EXPO_PUBLIC_OPENBOT_WORKLOAD_CONTROL=http://127.0.0.1:<port>`, then run
+`bun scripts/mobile-chat-perf-e2e.ts --control=<port> --relaunch=<command> --settle-ms=3000`.
+
+- Chat open: the time until the rows of 5 agent chats and 3 channels show, and until the server
+  page arrives, for the first and the second open.
+- Media: the download time of the files `perf-small.png`, `perf-medium.png` and `perf-large.mp4`
+  in the chat `scale-001`. Add them to a seeded profile with your own data.
+- Model files: the time of a speech model file download from HuggingFace (`--platform=android`
+  uses the Android download call).
+- Streaming: a reply of 300 words at 50 words per second, sent through the event handler. The report
+  has the time until the first word shows and the time after the last word arrived until it shows.
+
+`--offline` opens the chats with the host stopped, and `--once` skips the second open. Use
+`--agents=` and `--channels=` to choose the chats and `--baseline=<earlier report>` to compare.
+It writes `.openbot-build/mobile-chat-perf/<label>.json`.
+
+### Workspace cache: start and background
+
+`scripts/mobile-workspace-cache-perf-e2e.ts` measures the encrypted workspace cache
+(`src/features/workspace/model/workspace-cache.ts`) in a Release build through
+`src/features/screen-metrics/workspace-cache-perf-probe.ts`. Build the app with
+`EXPO_PUBLIC_OPENBOT_SCREEN_METRICS=1`, `EXPO_PUBLIC_OPENBOT_WORKLOAD_CONTROL=http://127.0.0.1:<port>`
+and `EXPO_PUBLIC_OPENBOT_WORKLOAD_CONTROL_AT_BOOT=1`, then run
+`bun scripts/mobile-workspace-cache-perf-e2e.ts --control=<port> --relaunch=<command>`. On Android,
+run `adb reverse tcp:<port> tcp:<port>` first.
+
+The probe signs the app in to an account service that does not answer (`http://127.0.0.1:9`) and
+writes a cached workspace of 60 agents, 30 chats and 12 channels with 50 messages each. Use a
+simulator or emulator that is signed out: the probe does not replace a real session.
+
+- Cold start (`--cold-boots`): the script starts the app again and reads the times of the cache
+  marks in `src/features/screen-metrics/perf-marks.ts`. `cacheWaitMs` is the time that the start
+  path waits for the cache. `startToAgentsMs` and `startToPagesMs` go from the first workspace
+  render until the saved agents and chats are in the stores.
+- Background: the time of a full write and of a write after one chat changed (`light` and `heavy`
+  data), and the longest frame during each write.
+- Read: the time to read the saved workspace and all its chats with a new cache object.
+
+It writes `.openbot-build/mobile-workspace-cache-perf/<label>.json`. Use `--baseline=<earlier
+report>` to compare. `scripts/mobile-workspace-cache-e2e.ts` checks the upgrade and rollback of the
+cache files against the code of `main` and of the first released format.
+
+### Pinned agents with animations off
+
+`scripts/mobile-pinned-agents-e2e.ts` checks Home on Android with the system animations off and on:
+the pinned agents show after a cold start, a new pin shows its tile, and an unpin shows the row of the
+agent. Build the app as for the workspace cache test above, use a signed-out emulator in English, run
+`adb reverse tcp:<port> tcp:<port>`, then run
+`bun scripts/mobile-pinned-agents-e2e.ts <agent-device-command> --control=<port> --label=<name>`.
+It writes `report.json` and a screenshot of each start to
+`.openbot-build/mobile-pinned-agents-e2e/<name>/`.
+
+### Routine schedule
+
+`scripts/mobile-routines-perf-e2e.ts` measures how fast the Schedule screen of a server loads, through
+`src/features/screen-metrics/routines-perf-probe.ts`. It has the same switch and control channel as
+the probes above. Build the app with `EXPO_PUBLIC_OPENBOT_SCREEN_METRICS=1` and
+`EXPO_PUBLIC_OPENBOT_WORKLOAD_CONTROL=http://127.0.0.1:<port>`, open the agent list, then run
+`bun scripts/mobile-routines-perf-e2e.ts --control=<port> --label=<name>`.
+
+- For each added latency in `--latencies=` (default `0,150,400` ms), it opens the screen `--runs=`
+  times (default 3) with an empty cache, and one time with the cache. The latency is added before
+  each team request, so a slow network costs as much as its round trips.
+- The report gives the time to first display and completion, the number of team requests, blocked
+  frame time and the longest frame. Completion now means that all visible weeks are ready.
+  `runs` counts the rows that arrived. On a host with calendar pages, `representedRuns` gives the
+  full count for the visible dates. Use `--prefetch` to include opens after the side menu starts a read.
+
+Use an isolated host profile for measurements. Check the active state and trigger times of all
+sample routines before you start the host. A sample routine can start a real agent turn.
+Use `--baseline=<earlier report>` to compare full builds on the same device and data.
+The script writes `.openbot-build/mobile-routines-perf/<label>.json`.
+
+To compare a full day with the released route on a built local host, use
+`bun scripts/routine-calendar-pages-e2e.ts <development-connection-file> 2026-12-21T23:00Z 2026-12-22T23:00Z Europe/Warsaw`.
+Use a local development member connection. Keep that file private. The script reads every page
+for the day and writes counts and timings to `.openbot-build/routine-calendar-pages/`.
+
+### Many routines
+
+`scripts/mobile-routines-lag-perf-e2e.ts` measures how the number of routines on a server changes the
+app. It uses the same switch and control channel as the probes above, and
+`src/features/screen-metrics/drawer-perf-probe.tsx` for the side menu. Start `bun run dev`, build the
+app with `EXPO_PUBLIC_OPENBOT_SCREEN_METRICS=1` and
+`EXPO_PUBLIC_OPENBOT_WORKLOAD_CONTROL=http://127.0.0.1:<port>`, pair it, then run
+`bun scripts/mobile-routines-lag-perf-e2e.ts --control=<port> --routines=40 --active=on --schedule=interval --relaunch=<command>`.
+
+- Before it measures, it deletes all agent routines of the dev app over its debug port and makes
+  `--routines` new ones. `--active=on` turns them on. `--schedule=interval` runs them every 3 to 15
+  minutes, from 90 minutes after the start, so they start no agent turn during the run. Without it
+  they run daily. `--skip-setup` keeps the routines.
+- It starts the app again and records the blocked frames of the start, of 5 idle seconds, of 5 side
+  menu opens with an empty routine cache, of 3 Schedule page opens, of 5 chat opens and of an event
+  storm. For the side menu, it records the JavaScript and the UI thread frames and the team requests.
+
+It writes `.openbot-build/mobile-routines-lag/<label>.json`. The Android emulator draws about 30
+frames each second, so compare the side menu with the idle time of the same run.
 
 ## EAS
 
@@ -833,6 +1010,12 @@ use the same marketing version in `app.json` and the same notes in `apps/mobile/
 `bun run mobile:release:published android` when testers can install the build from Google Play.
 The signed `.aab` is saved as a GitHub Actions artifact for seven days before upload. If upload fails,
 upload that artifact in Play Console to avoid rebuilding.
+
+The bundle has no Android Auto: Google Play permits its templated messaging category only on the
+internal and closed testing tracks, and refuses a production release that has it. To give testers
+Android Auto, select `android_auto`. The workflow then uses the `production-android-auto` profile.
+Never promote such a build to production; build the release again without `android_auto`. See
+[Android Auto](../../docs/architecture/car-play.md#android-auto).
 
 A successful workflow means Google Play accepted the bundle on the selected track. Fastlane does not
 upload store metadata, screenshots or release notes. Write the release notes in Play Console.
@@ -1234,7 +1417,7 @@ of both platforms is required before release.
 ### Event catalog
 
 Every event has `surface=mobile`, `platform=ios|android`, `environment=production`,
-`event_schema_version=8`, `app_version` and `build_number`. Operation outcomes use `result` and,
+`event_schema_version=9`, `app_version` and `build_number`. Operation outcomes use `result` and,
 where available, `duration_ms`. Failure codes are fixed categories, never raw error text.
 
 | Event | Meaning |
@@ -1242,7 +1425,7 @@ where available, `duration_ms`. Failure codes are fixed categories, never raw er
 | `mobile_app_opened` | Cold start or return from background, with `signed_in`; iOS inactive overlays do not count as a new visit |
 | `mobile_app_started` | From generation 7, once per cold start in the foreground: the milliseconds from the start of the JavaScript bundle load (React Native `performance.rnStartupTiming.startTime`; the native launch before it is not included) to the loaded first-screen settings (`preferences_ms`), the loaded session (`session_ms`) and the first screen without the splash cover (`content_ms`), with `signed_in`. Not sent when the app launched in the background or went to the background before the first screen, or above 10 minutes |
 | `mobile_pairing_action` | Sign-in scanner opened, camera permission result, QR redemption result, scanner cancelled; `entry_point` is `qr` or `link` (a pairing link) |
-| `mobile_connection_action` | Initial connection attempt, reconnection attempt, or connection lost; result, duration and bounded loading stage. From generation 5, the milliseconds from the start of the attempt to the Signal socket (`signal_socket_ms`), the Signal answer (`signal_ms`), the open data channels (`channels_ms`) and the host sign-in (`auth_ms`), when the attempt made a new peer connection; `route`, the candidate types and transports of the selected WebRTC path (for example `relay/tcp -> host/udp`; for a relay candidate, the transport from the phone to the relay); and `vpn` (`off`, `on`, `proxy` for a tunnel address in `198.18.0.0/15` as Clash-type proxy apps use, or `unknown`), also on `lost`. No address or VPN name is sent. From generation 6, `ticket_ms` (the account service answered the connection ticket), `bridge_ms` (the connection web view was ready, sent only when the attempt waited for it), `compatibility_ms` (the host answered the compatibility check) and, on the first attempt after the app started, `launch_ms` (from the start of the JavaScript bundle load, React Native `performance.rnStartupTiming.startTime`, to the start of the attempt; not sent above 10 minutes). From generation 8, `transport`: `native` when the phone connected through React Native WebRTC in the app runtime, `web_view` when it used the hidden connection web view |
+| `mobile_connection_action` | Initial connection attempt, reconnection attempt, or connection lost; result, duration and bounded loading stage. From generation 5, the milliseconds from the start of the attempt to the Signal socket (`signal_socket_ms`), the Signal answer (`signal_ms`), the open data channels (`channels_ms`) and the host sign-in (`auth_ms`), when the attempt made a new peer connection; `route`, the candidate types and transports of the selected WebRTC path (for example `relay/tcp -> host/udp`; for a relay candidate, the transport from the phone to the relay); and `vpn` (`off`, `on`, `proxy` for a tunnel address in `198.18.0.0/15` as Clash-type proxy apps use, or `unknown`), also on `lost`. No address or VPN name is sent. From generation 6, `ticket_ms` (the account service answered the connection ticket), `bridge_ms` (the connection web view was ready, sent only when the attempt waited for it), `compatibility_ms` (the host answered the compatibility check) and, on the first attempt after the app started, `launch_ms` (from the start of the JavaScript bundle load, React Native `performance.rnStartupTiming.startTime`, to the start of the attempt; not sent above 10 minutes). From generation 8, `transport`: `native` when the app runtime managed the connection, `web_view` when it used the hidden connection web view. From generation 9, `route` can also be `websocket` for the encrypted WebSocket relay. Failed attempts include `failure_phase`. See the phases below. |
 | `conversation_opened` | One visible-visit outcome and time to readable conversation, including cached/offline reads; failures when no readable conversation is available |
 | `message_send` | Host receipt or failure, attachment count, reply flag, provider/model/reasoning metadata when known |
 | `agent_input_action` | Submission of a structured prompt answer or an approval decision (`accept` or `decline`); no answer contents, command or path |
@@ -1267,6 +1450,22 @@ where available, `duration_ms`. Failure codes are fixed categories, never raw er
 | `voice_turn` | One dictation session: result, listening time in `audio_duration_seconds`, time from stop to final text in `duration_ms`, and `transcription` (`local` or `cloud`) when known; no words |
 | `agent_template_action` | Agent template install from a link; `action=installed`, `entry_point=deep_link`, result, duration |
 | `analytics_preference_changed` | `enabled=false`, sent once before collection stops when the user turns analytics off; the app waits at most 2 seconds for it |
+
+For a failed connection, `failure_phase` gives the step where the attempt stopped. The app uses the
+error reference and the steps that finished. The `cause_code` field gives a fixed category for
+the cause. For example, a timeout gives `timeout` and a refused sign-in gives `authentication`.
+If the app cannot identify the cause, it sends `unknown`. It sends no error text or reference.
+
+| Phase | Meaning |
+| --- | --- |
+| `before_signal` | The app did not finish setup or get a ticket. |
+| `signal_socket` | The app tried to open the Signal socket. |
+| `signal` | The app opened the socket but could not complete signaling. |
+| `host_unavailable` | Signal reported that the host was unavailable. |
+| `ice` | The app could not set up a WebRTC path. |
+| `channels` | The app could not open the data channels. |
+| `auth` | The app could not authenticate the connection. |
+| `after_auth` | The app could not load the workspace after authentication, or lost a connection. |
 
 Use a mobile activation funnel from open → successful QR redemption → successful connection →
 conversation load or message send. Measure signed-in D1/D7 retention by OpenBot account ID. Eligible

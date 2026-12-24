@@ -54,8 +54,10 @@ import type {
   SetAppLogoColorPreferenceInput,
   SetDynamicIslandInteractiveInput,
   SetEnabledSkillInput,
+  SetupHistoryProvider,
   SubmitMarketplaceAgentInput,
   SubmitSkillInput,
+  TelemetryPreference,
   UninstallSkillInput,
   UpdatePreferenceChange,
   VerifyEmailCodeInput,
@@ -100,6 +102,7 @@ import {
   MAC_AUTOMATION_TARGETS,
   QUIT_GUARDS,
   RENDERER_TIMING_LIMITS,
+  SETUP_HISTORY_PROVIDERS,
 } from "@openbot/contracts/ipc";
 import { isReferralCode } from "@openbot/contracts/referral";
 import {
@@ -113,6 +116,11 @@ import {
 import { validateProfileName } from "@openbot/contracts/validation";
 import { parseAvatarImage } from "./avatar-inputs";
 import { isObject, optionalBoolean, requireString } from "./validation";
+
+export function parseSetupHistoryProvider(input: unknown): SetupHistoryProvider {
+  if (!isOneOf(SETUP_HISTORY_PROVIDERS, input)) throw new Error("Invalid setup history provider.");
+  return input;
+}
 
 export function parseSetup(input: unknown): SaveSetupInput {
   if (!isDynamicRecord(input)) throw new Error("Setup input is required.");
@@ -132,6 +140,11 @@ export function parseAnalyticsPreference(input: unknown): SetAnalyticsPreference
   if (!isDynamicRecord(input) || !isBoolean(input.enabled)) throw new Error("Analytics preference is required.");
   if (input.chosen !== undefined && !isBoolean(input.chosen)) throw new Error("Analytics choice is not valid.");
   return { enabled: input.enabled, ...(input.chosen ? { chosen: true } : {}) };
+}
+
+export function parseTelemetryPreference(input: unknown): TelemetryPreference {
+  if (!isDynamicRecord(input) || !isBoolean(input.off)) throw new Error("Telemetry preference is required.");
+  return { off: input.off };
 }
 
 function isCount(value: unknown, max: number): value is number {
@@ -204,9 +217,9 @@ export function parseExternalLinkPreference(input: unknown): ExternalLinkPrefere
 }
 
 export function parseRemoteSessionReusePreference(input: unknown): RemoteSessionReusePreference {
-  if (!isDynamicRecord(input) || !isBoolean(input.keepBetweenRuns))
-    throw new Error("The remote session setting is required.");
-  return { keepBetweenRuns: input.keepBetweenRuns };
+  const keepBetweenRuns = isDynamicRecord(input) ? input.keepBetweenRuns : undefined;
+  if (isBoolean(keepBetweenRuns)) return { keepBetweenRuns };
+  throw new Error("The remote session setting is required.");
 }
 
 export function parseRemoteNetworkRoutePreference(input: unknown): RemoteNetworkRoutePreference {
@@ -277,6 +290,7 @@ export function parseIdleRestartTarget(input: unknown): IdleRestartTarget {
 const APP_BEHAVIOR_SWITCHES = [
   "launchAtLogin",
   "keepRunningInBackground",
+  "showInDock",
   "keepAwake",
   "keepAwakeOnBattery",
   "useGpu",

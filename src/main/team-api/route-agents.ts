@@ -22,6 +22,7 @@ import {
   AGENT_MODEL_INPUTS_ROUTES,
 } from "@openbot/contracts/team-protocol/agent-model-inputs-v1";
 import { AGENT_WELCOME_CAPABILITY } from "@openbot/contracts/team-protocol/agent-welcome-v1";
+import { APPROVAL_REQUEST_SCOPE_CAPABILITY } from "@openbot/contracts/team-protocol/approval-request-scope-v1";
 import {
   BROWSER_SECRET_VAULT_CAPABILITY,
   BROWSER_SECRET_VAULT_ROUTES,
@@ -45,9 +46,11 @@ import { ForbiddenAttentionAnswer, InactiveAttentionRequest } from "../../backen
 import { runCauseEffect } from "../../backend/effect-boundary";
 import { parseSidebarLayoutAction } from "../ipc/agent-inputs";
 import type { ModelVisibility } from "../model-visibility";
+import { VaultInputError } from "../vault-inputs";
 import type {
   TeamApiAgents,
   TeamApiDashboard,
+  TeamApiDashboardPages,
   TeamApiLibraryFolders,
   TeamApiOptions,
   TeamApiSidebarLayout,
@@ -59,6 +62,7 @@ import {
   agentCreate,
   agentUpdate,
   approvalDecision,
+  approvalScope,
   browserTakeoverDecision,
   markerExclusionsForCapabilities,
   memberSender,
@@ -83,6 +87,7 @@ export interface AgentRouteDependencies {
   sidebarLayout: Pick<TeamApiSidebarLayout, "getSnapshot" | "mutate" | "removeAgent" | "withProfileAssignment">;
   libraryFolders?: Pick<TeamApiLibraryFolders, "removeAgent"> | undefined;
   dashboard?: Pick<TeamApiDashboard, "removeAgent"> | undefined;
+  dashboardPages?: Pick<TeamApiDashboardPages, "removeAgent"> | undefined;
   duplicateAgent: (agentId: string, operationId: string) => Effect.Effect<DuplicateAgentResult, AgentDuplicationFailed>;
   visibleModels?: Pick<ModelVisibility, "picker">;
   hiddenAgentIds: ReadonlySet<string>;
@@ -107,6 +112,7 @@ export async function routeAgents(
     sidebarLayout,
     libraryFolders,
     dashboard,
+    dashboardPages,
     duplicateAgent,
     visibleModels,
     hiddenAgentIds,
@@ -227,7 +233,7 @@ export async function routeAgents(
     const modelId = context.protocol < 6 ? V5_AGENT_MODEL : V6_AGENT_MODEL;
     const models = (await agents.listModels())
       .filter((model) => modelId.test(model.id))
-      .map(({ steersTurns: _steersTurns, ...model }) => model);
+      .map(({ steersTurns: _steersTurns, hearsAudio: _hearsAudio, ...model }) => model);
     if (!visibleModels)
       return json(
         200,
@@ -313,6 +319,7 @@ export async function routeAgents(
       await runCauseEffect(sidebarLayout.removeAgent(agentId));
       if (libraryFolders) await runCauseEffect(libraryFolders.removeAgent(agentId));
       if (dashboard) await runCauseEffect(dashboard.removeAgent(agentId));
+      if (dashboardPages) await runCauseEffect(dashboardPages.removeAgent(agentId));
       return empty(204);
     }
     if (action === "avatar") {
@@ -355,22 +362,22 @@ export async function routeAgents(
     const body = await readJson(request);
     const requestId = promptRequestId(body.requestId);
     requireRequestAgent(agents.agentIdForRequest(requestId));
+    const answers = promptAnswers(body.answers);
     const sender = memberSender(member);
-    await runCauseEffect(
-      agents.respondToPrompt(
-        { requestId, answers: promptAnswers(body.answers) },
-        { ...(sender ? { sender } : {}), privileged: member.role !== "member" },
-      ),
-    ).catch(refusedPromptAnswer);
+    const privileged = canAdministerServer(member.role);
+    const responder = sender ? { privileged, sender } : { privileged };
+    await runCauseEffect(agents.respondToPrompt({ requestId, answers }, responder)).catch(refusedPromptAnswer);
     return empty(204);
   }
   if (method === "POST" && url.pathname === TEAM_API_ROUTES.respond.approval) {
     const body = await readJson(request);
     const requestId = promptRequestId(body.requestId);
     requireRequestAgent(agents.agentIdForRequest(requestId));
+    const decision = approvalDecision(body.decision);
+    const scope = capabilities.has(APPROVAL_REQUEST_SCOPE_CAPABILITY) ? approvalScope(body.scope, decision) : undefined;
     await runCauseEffect(
       agents.respondToApproval(
-        { requestId, decision: approvalDecision(body.decision) },
+        { requestId, decision, ...(scope ? { scope } : {}) },
         { owner: member.role === "owner", person: { id: member.id, canAdminister: canAdministerServer(member.role) } },
       ),
     ).catch(refusedPromptAnswer);
@@ -445,10 +452,12 @@ function inactiveAsConflict(error: unknown): never {
 
 function refusedPromptAnswer(error: unknown): never {
   if (error instanceof ForbiddenAttentionAnswer) throw new HttpError(403, error.message);
+  if (error instanceof VaultInputError) throw new HttpError(400, error.message);
   return inactiveAsConflict(error);
 }
 
 const DELETE_REFUSALS = () => [
+  sourceText("error.agent.setupGuideProtected"),
   sourceText("error.agent.stopBeforeDelete"),
   sourceText("error.agent.deletionBusy"),
   sourceText("error.agent.deleteWhenFolderFree"),

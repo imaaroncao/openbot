@@ -30,10 +30,11 @@ export const messages = {
   "customProvider.error.modelIdRequired": "أدخل معرّف النموذج.",
   "customProvider.error.modelIdDuplicate": "يتضمن هذا المزوّد {id} بالفعل.",
   "customProvider.error.modelIdInvalid":
-    "لا يمكن استخدام معرّف النموذج هذا. أزل المسافات وعلامات الاقتباس وعلامات الترقيم الأخرى.",
+    "لا يمكن استخدام معرّف النموذج هذا. أزل علامات الاقتباس وعلامات الترقيم الأخرى.",
   "customProvider.error.contextWindowInvalid": "أدخل عددًا صحيحًا من الرموز من {min} إلى {max}.",
   "customProvider.error.maxOutputInvalid": "أدخل عددًا صحيحًا من الرموز من {min} إلى {max}.",
   "customProvider.error.maxOutputNeedsWindow": "يحتاج الحد الأقصى للإخراج إلى نافذة سياق.",
+  "customProvider.error.maxOutputAboveWindow": "يجب أن يكون الحد الأقصى للإخراج أقل من نافذة السياق.",
   "customProvider.error.headerNameRequired": "أدخل اسم الترويسة.",
   "customProvider.error.headerNameInvalid": "استخدم اسم ترويسة HTTP صالحًا.",
   "customProvider.error.headerDuplicate": "يعيّن هذا المزوّد {name} بالفعل.",

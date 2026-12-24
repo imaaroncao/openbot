@@ -1,18 +1,20 @@
-import { googleAppsCharged, googleAppsMonth } from "@openbot/contracts/google-apps-usage";
-import type {
-  AvatarImageInput,
-  HostedSitesDesktopApi,
-  HostStatus,
-  InviteSummary,
-  ServerAppearance,
-  ServerSummary,
-  TeamInviteSummary,
-  TeamPresenceMember,
-  UpdateTeamMemberInput,
+import {
+  type AvatarImageInput,
+  canAdministerServer,
+  type HostedSitesDesktopApi,
+  type HostStatus,
+  type InviteSummary,
+  type ServerAppearance,
+  type ServerSummary,
+  type TeamInviteSummary,
+  type TeamPresenceMember,
+  type UpdateTeamMemberInput,
 } from "@openbot/contracts/ipc";
+import { BACKGROUND_COMPACTION_CAPABILITY } from "@openbot/contracts/team-protocol/background-compaction-v1";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { EMAIL_CAPABILITY } from "@openbot/contracts/team-protocol/email-v1";
 import { GOOGLE_APPS_USAGE_CAPABILITY } from "@openbot/contracts/team-protocol/google-apps-usage-v1";
+import { OPENBOT_MCP_CAPABILITY } from "@openbot/contracts/team-protocol/openbot-mcp-v1";
 import type { AppTextKey } from "@openbot/i18n";
 import { classifyFailure } from "@openbot/telemetry";
 import {
@@ -64,7 +66,7 @@ import {
 } from "@openbot/ui/features/settings/stores/hosted-sites-store";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, flush, onCleanup, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { type ServerBrowserProfilesOptions, ServerBrowserProfilesPanel } from "../browser/ServerBrowserProfilesPanel";
 import type { CrmHost } from "../crm/crm-port";
@@ -82,12 +84,23 @@ import type { HostProviderEnvironmentOptions, ProviderEnvironmentSource } from "
 import type { HostDefaultProviderOptions, HostDefaultProviderSource } from "../settings/provider-host-default";
 import type { HostModelVisibilityOptions, ProviderModelVisibilitySource } from "../settings/provider-model-visibility";
 import type { HostPromptCacheTtlOptions, ProviderPromptCacheSource } from "../settings/provider-prompt-cache";
+import type {
+  HostPromptSuggestionsOptions,
+  ProviderPromptSuggestionsSource,
+} from "../settings/provider-prompt-suggestions";
+import type { HostVoiceAudioOptions, ProviderVoiceAudioSource } from "../settings/provider-voice-audio";
 import { type ServerVaultOptions, ServerVaultPanel } from "../vault/ServerVaultPanel";
+import { type LinkServer, type OpenBotMcpCalls, OpenBotMcpPanel } from "./OpenBotMcpPanel";
 import type { ServerAgentLimitOptions } from "./ServerAgentLimitSetting";
 import { createServerAgentsSection, type ServerAgentDefaultsOptions } from "./ServerAgentsSection";
 import { createServerAuditSection, type ServerAuditOptions } from "./ServerAuditSection";
+import {
+  type ServerBackgroundCompactionOptions,
+  ServerBackgroundCompactionSetting,
+} from "./ServerBackgroundCompactionSetting";
 import type { ServerBrowsingMemoryOptions } from "./ServerBrowsingMemorySetting";
 import { type CompanySignInCalls, createServerCompanySignInSection } from "./ServerCompanySignInSection";
+import type { ServerComputerAccessOptions } from "./ServerComputerAccessSetting";
 import { ServerCrmSetting } from "./ServerCrmSetting";
 import { ServerDesktopPanel } from "./ServerDesktopPanel";
 import { ServerEmailSetting } from "./ServerEmailSetting";
@@ -120,7 +133,12 @@ import { type ServerTransferOptions, ServerTransferPanel } from "./ServerTransfe
 import type { ServerTurnLimitsOptions } from "./ServerTurnLimitsSetting";
 import { type ServerUpdateOptions, ServerUpdatePanel } from "./ServerUpdatePanel";
 import type { ServerVoiceModelOptions } from "./ServerVoiceModelSetting";
-import { PROVIDER_SEARCH_NAMES, serverCanAdminister, serverRoleCanAdminister } from "./server-capabilities";
+import {
+  PROVIDER_SEARCH_NAMES,
+  serverCanAdminister,
+  serverRoleCanAdminister,
+  serverSupportsCapability,
+} from "./server-capabilities";
 import type { ServerSettingsSectionHost } from "./server-settings-section";
 
 export interface ServerSettingsModalProps {
@@ -175,18 +193,24 @@ export interface ServerSettingsModalProps {
   browsingMemory?: ServerBrowsingMemoryOptions | undefined;
   hostPromptCacheTtl?: HostPromptCacheTtlOptions | undefined;
   claudeUserSetup?: HostClaudeUserSetupOptions | undefined;
+  promptSuggestions?: HostPromptSuggestionsOptions | undefined;
+  voiceAudio?: HostVoiceAudioOptions | undefined;
   compactionSizes?: HostContextCompactionSizesOptions | undefined;
   providerEnvironment?: HostProviderEnvironmentOptions | undefined;
   hostModelVisibility?: HostModelVisibilityOptions | undefined;
   hostDefaultProvider?: HostDefaultProviderOptions | undefined;
   agentAccess?: ServerAgentAccessOptions | undefined;
+  openbotMcp?: OpenBotMcpCalls | undefined;
+  linkServers?: (() => readonly LinkServer[]) | undefined;
   serverAudit?: ServerAuditOptions | undefined;
   agentDefaults?: ServerAgentDefaultsOptions | undefined;
   routineFeed?: ServerRoutineFeedOptions | undefined;
   browserProfiles?: ServerBrowserProfilesOptions | undefined;
+  computerAccess?: ServerComputerAccessOptions | undefined;
   vault?: ServerVaultOptions | undefined;
   crm?: CrmHost | undefined;
   email?: EmailHost | undefined;
+  backgroundCompaction?: ServerBackgroundCompactionOptions | undefined;
   initialSection?: ServerSettingsSection | null;
   initialSectionRequest?: number | undefined;
   onSectionChange?: ((section: ServerSettingsSection) => void) | undefined;
@@ -212,6 +236,7 @@ export type ServerSettingsSection =
   | "vault"
   | "members"
   | "roles"
+  | "openbot-mcp"
   | "audit"
   | "desktop"
   | "storage"
@@ -234,6 +259,7 @@ const sections = {
   vault: { title: "server.settings.vaultTitle", description: "server.settings.vaultDescription" },
   members: { title: "server.settings.membersTitle", description: "server.settings.membersDescription" },
   roles: { title: "server.settings.rolesTitle", description: "server.settings.rolesDescription" },
+  "openbot-mcp": { title: "server.mcp.title", description: "server.mcp.description" },
   audit: { title: "server.settings.auditTitle", description: "server.settings.auditDescription" },
   desktop: { title: "server.settings.desktopTitle", description: "server.settings.desktopDescription" },
   storage: { title: "server.settings.storageTitle", description: "server.settings.storageDescription" },
@@ -256,6 +282,7 @@ const SECTION_ROWS: Partial<Record<Section, readonly AppTextKey[]>> = {
     "server.settings.name",
     "server.settings.logo",
     "server.settings.remoteChatContent",
+    "server.settings.email",
     "server.settings.hostKeyTitle",
     "server.settings.leaveTitle",
     "server.settings.removeTitle",
@@ -289,7 +316,7 @@ const SECTION_ROWS: Partial<Record<Section, readonly AppTextKey[]>> = {
   providers: ["provider.settings.accounts", "provider.account.add"],
   storage: ["settings.backgroundProcesses.title"],
   "google-apps": ["settings.googleApps.limit.title", "settings.googleApps.balance.title"],
-  experimental: ["server.settings.experimentalCrm", "server.settings.experimentalEmail"],
+  experimental: ["server.settings.experimentalCrm", "server.settings.backgroundCompaction"],
 };
 
 const NAV_SECTIONS: ReadonlyArray<{ value: Section; icon: typeof Settings; group?: AppTextKey }> = [
@@ -304,6 +331,7 @@ const NAV_SECTIONS: ReadonlyArray<{ value: Section; icon: typeof Settings; group
   { value: "sites", icon: Globe2, group: "server.settings.group.agents" },
   { value: "members", icon: UsersRound, group: "server.settings.group.people" },
   { value: "roles", icon: ShieldCheck, group: "server.settings.group.people" },
+  { value: "openbot-mcp", icon: Blocks, group: "server.settings.group.people" },
   { value: "audit", icon: History, group: "server.settings.group.people" },
   { value: "storage", icon: HardDrive, group: "server.settings.group.server" },
   { value: "google-apps", icon: Blocks, group: "server.settings.group.server" },
@@ -361,6 +389,17 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
     const options = props.claudeUserSetup;
     if (!options || !actionsAvailable() || !serverCanAdminister(props.server, "claude-user-setup-v1")) return undefined;
     return { ...options, serverId: props.server.id, remote: !local() };
+  }
+  function promptSuggestionsSource(): ProviderPromptSuggestionsSource | undefined {
+    const options = props.promptSuggestions;
+    if (!options || !actionsAvailable() || !serverCanAdminister(props.server, "prompt-suggestion-v1")) return undefined;
+    return { ...options, serverId: props.server.id };
+  }
+  function voiceAudioSource(): ProviderVoiceAudioSource | undefined {
+    const options = props.voiceAudio;
+    if (!options || !actionsAvailable() || !serverCanAdminister(props.server, "voice-message-audio-v1"))
+      return undefined;
+    return { ...options, serverId: props.server.id };
   }
   function compactionSizesSource(): ProviderContextCompactionSizesSource | undefined {
     const options = props.compactionSizes;
@@ -426,18 +465,24 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
     if (!props.email || !actionsAvailable() || !serverCanAdminister(props.server, EMAIL_CAPABILITY)) return undefined;
     return props.email;
   }
-  const experimentalAvailable = () => Boolean(crmHost() || emailHost());
-  function googleAppsOptions(): ServerGoogleAppsOptions | undefined {
-    const options = props.googleApps;
-    if (
-      !options ||
-      !googleAppsCharged(googleAppsMonth(new Date())) ||
-      !actionsAvailable() ||
-      !serverCanAdminister(props.server, GOOGLE_APPS_USAGE_CAPABILITY)
-    )
+  function backgroundCompactionOptions(): ServerBackgroundCompactionOptions | undefined {
+    const options = props.backgroundCompaction;
+    if (!options || !actionsAvailable() || !serverCanAdminister(props.server, BACKGROUND_COMPACTION_CAPABILITY))
       return undefined;
     return options;
   }
+  const experimentalAvailable = () => Boolean(crmHost() || backgroundCompactionOptions());
+  function googleAppsOptions(): ServerGoogleAppsOptions | undefined {
+    const options = props.googleApps;
+    if (!options || !actionsAvailable() || !serverCanAdminister(props.server, GOOGLE_APPS_USAGE_CAPABILITY))
+      return undefined;
+    return options;
+  }
+  const mcpAvailable = () =>
+    Boolean(props.openbotMcp) &&
+    actionsAvailable() &&
+    (local() ||
+      (canAdministerServer(props.server.role) && serverSupportsCapability(props.server, OPENBOT_MCP_CAPABILITY)));
   const availableInitialSection = (): Section | null =>
     props.initialSection === "updates" && !props.hostUpdate ? null : (props.initialSection ?? null);
   const published = () => (local() ? props.hostStatus?.phase === "online" : props.server.state === "online");
@@ -498,6 +543,8 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
         return Boolean(props.vault);
       case "roles":
         return roles.available();
+      case "openbot-mcp":
+        return mcpAvailable();
       case "audit":
         return audit.available();
       case "desktop":
@@ -564,10 +611,17 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
     const count = matchingSections().length + (marketplaceAppsMatches() ? 1 : 0);
     return count > 0 ? t("app.settingsPage.resultCount", { count }) : t("app.settingsPage.noResults");
   };
+  const openLinkedSection = (value: Section) => {
+    if (props.sectionQuery?.trim()) {
+      props.onFirstSectionOpened?.();
+      flush();
+    }
+    setSection(value);
+  };
   const members = createServerMembersSection(
     host,
     {
-      onSetUpDesktop: () => setSection("desktop"),
+      onSetUpDesktop: () => openLinkedSection("desktop"),
       saveIdentityDraft: general.saveIdentityDraft,
     },
     roles,
@@ -651,7 +705,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
   );
 
   createEffect(
-    () => section() === "audit" && !audit.available(),
+    () => (section() === "audit" && !audit.available()) || (section() === "openbot-mcp" && !mcpAvailable()),
     (gone) => {
       if (gone) setSection("members");
     },
@@ -715,6 +769,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
         value === "vault" ||
         value === "members" ||
         value === "roles" ||
+        value === "openbot-mcp" ||
         value === "audit" ||
         value === "desktop" ||
         value === "storage" ||
@@ -856,7 +911,24 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
         }
       >
         <Tabs.Content value="general" class="settings-modal-tab-panel server-settings-panel" data-tab="general">
-          <general.Panel />
+          <general.Panel
+            features={
+              <Show when={emailHost()}>
+                {(email) => (
+                  <SettingsSection title={t("server.settings.email")}>
+                    <ItemGroup class="settings-modal-card">
+                      <ServerEmailSetting
+                        host={email()}
+                        disabled={Boolean(busy())}
+                        defaultMailbox={serverHasEmailMultiAccount(props.server)}
+                        run={run}
+                      />
+                    </ItemGroup>
+                  </SettingsSection>
+                )}
+              </Show>
+            }
+          />
         </Tabs.Content>
         <Show when={memory.available()}>
           <Tabs.Content value="memory" class="settings-modal-tab-panel server-settings-panel" data-tab="memory">
@@ -902,6 +974,28 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
         <Show when={roles.available()}>
           <Tabs.Content value="roles" class="settings-modal-tab-panel server-settings-panel" data-tab="roles">
             <roles.Panel />
+          </Tabs.Content>
+        </Show>
+        <Show when={mcpAvailable()}>
+          <Tabs.Content
+            value="openbot-mcp"
+            class="settings-modal-tab-panel server-settings-panel"
+            data-tab="openbot-mcp"
+          >
+            <Show when={props.open && section() === "openbot-mcp" && props.server.id} keyed>
+              {(serverId) => (
+                <Show when={props.openbotMcp}>
+                  {(calls) => (
+                    <OpenBotMcpPanel
+                      serverId={serverId}
+                      calls={calls()}
+                      onCopyError={host.showCopyError}
+                      servers={props.linkServers?.()}
+                    />
+                  )}
+                </Show>
+              )}
+            </Show>
           </Tabs.Content>
         </Show>
         <Show when={audit.available()}>
@@ -991,6 +1085,8 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
                   onDetailChange={setProviderDetail}
                   promptCache={promptCacheSource()}
                   claudeUserSetup={claudeUserSetupSource()}
+                  promptSuggestions={promptSuggestionsSource()}
+                  voiceAudio={voiceAudioSource()}
                   compactionSizes={compactionSizesSource()}
                   providerEnvironment={providerEnvironmentSource()}
                   modelVisibility={modelVisibilitySource()}
@@ -1022,7 +1118,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
                     {...agentImport()}
                     hermes={hermesFolderPlace()}
                     onServer={!local()}
-                    onOpenTransfer={props.instanceTransfer ? () => setSection("transfer") : undefined}
+                    onOpenTransfer={props.instanceTransfer ? () => openLinkedSection("transfer") : undefined}
                     onDetailChange={setImportDetail}
                   />
                 )}
@@ -1074,13 +1170,12 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
                 <Show when={crmHost()}>
                   {(crm) => <ServerCrmSetting host={crm()} disabled={Boolean(busy())} run={run} />}
                 </Show>
-                <Show when={emailHost()}>
-                  {(email) => (
-                    <ServerEmailSetting
-                      host={email()}
+                <Show when={backgroundCompactionOptions()}>
+                  {(options) => (
+                    <ServerBackgroundCompactionSetting
+                      {...options()}
+                      serverId={props.server.id}
                       disabled={Boolean(busy())}
-                      defaultMailbox={serverHasEmailMultiAccount(props.server)}
-                      run={run}
                     />
                   )}
                 </Show>

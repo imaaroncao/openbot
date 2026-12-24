@@ -3,16 +3,21 @@ import {
   DISCORD_EMBED_LIMITS,
   DISCORD_EMBED_TEXT_LIMIT,
   DISCORD_EMBEDS_LIMIT,
+  DISCORD_POST_TAGS_LIMIT,
+  DISCORD_THREAD_NAME_LIMIT,
   type DiscordEmbed,
   discordEmbedTextLength,
 } from "@openbot/contracts/signal-protocol/discord-api";
 import { z } from "zod";
-import type { ContextEntry, HistoryFilter } from "./messaging-types";
+import { splitsSurrogatePair } from "../model-text-limit";
+import type { ContextEntry, HistoryFilter, PostChange } from "./messaging-types";
 
 const HISTORY_DEFAULT = 30;
 const HISTORY_LIMIT = 100;
-const HISTORY_MESSAGE_CHARACTERS = 2_000;
-const HISTORY_CHARACTERS = 24_000;
+const HISTORY_MESSAGE_CHARACTERS = 16_000;
+const HISTORY_HEAD_SHARE = 0.75;
+const HISTORY_BYTES = 32_000;
+const HISTORY_SHORTEST_CUT = 100;
 const HISTORY_QUERY_CHARACTERS = 200;
 const POST_CHARACTERS = 8_000;
 
@@ -102,8 +107,33 @@ const postSchema = z
     (post) => post.text !== undefined || Boolean(post.embeds?.length) || Boolean(post.files?.length),
     "Give text, files, embeds, or more than one.",
   );
+const postName = z.string().trim().min(1).max(DISCORD_THREAD_NAME_LIMIT);
+const otherChanges = z.enum(["lock", "unlock", "close", "reopen", "pin", "unpin", "delete"]);
+const postTags = z.array(z.string().trim().min(1).max(DISCORD_THREAD_NAME_LIMIT)).max(DISCORD_POST_TAGS_LIMIT);
+const changePostShape = {
+  connection: postShape.connection,
+  place: postShape.place,
+  action: z.enum(["rename", "tags", ...otherChanges.options]),
+  name: postName.optional(),
+  tags: postTags.optional(),
+};
+const changePostSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    connection: postShape.connection,
+    place: postShape.place,
+    action: z.literal("rename"),
+    name: postName,
+  }),
+  z.strictObject({
+    connection: postShape.connection,
+    place: postShape.place,
+    action: z.literal("tags"),
+    tags: postTags,
+  }),
+  z.strictObject({ connection: postShape.connection, place: postShape.place, action: otherChanges }),
+]);
 
-const MESSAGING_OUTBOUND_TOOLS = new Set(["messaging_list_places", "messaging_post"]);
+const MESSAGING_OUTBOUND_TOOLS = new Set(["messaging_list_places", "messaging_post", "messaging_change_post"]);
 
 export function isMessagingOutboundCall(tool: string, args: unknown): boolean {
   if (MESSAGING_OUTBOUND_TOOLS.has(tool)) return true;
@@ -144,6 +174,11 @@ export const MESSAGING_TOOL_DEFINITIONS: readonly { name: string; description: s
     description: `Post markdown as OpenBot to a place of a connected Slack workspace, Discord server, Telegram or WhatsApp chat, such as a report from a routine. Get connection and place ids from messaging_list_places. files: local files from your workspace or the OpenBot shared directory, sent after any text. replyTo puts the post in a thread: a Slack thread ts, a Discord or Telegram message id, or t<topic id> for a Telegram forum topic. embeds: Discord only, up to ${DISCORD_EMBEDS_LIMIT} Discord embed objects; text is then optional. Everyone in the place sees the post. A Slack or Discord <@user id>, Telegram @username, or Telegram or WhatsApp @<user id> pings that person. Your final answer still goes only to the conversation you answer. Works in any turn.`,
     shape: postShape,
   },
+  {
+    name: "messaging_change_post",
+    description: `Discord only: change a forum post or thread. place: its id. action: rename (with name, max ${DISCORD_THREAD_NAME_LIMIT} characters), lock, unlock, close, reopen, pin, unpin, tags (with tags: all tag names, max ${DISCORD_POST_TAGS_LIMIT}; forum posts) or delete (for good). Only the OpenBot user or a member with Manage Threads there can ask; the tool checks it.`,
+    shape: changePostShape,
+  },
 ];
 
 export type MessagingToolCall =
@@ -162,7 +197,8 @@ export type MessagingOutboundToolCall =
       text: string;
       files: string[];
       embeds: DiscordEmbed[];
-    };
+    }
+  | { tool: "messaging_change_post"; connection: string; place: string; change: PostChange };
 
 export function parseMessagingOutboundTool(tool: string, args: unknown): MessagingOutboundToolCall | { error: string } {
   switch (tool) {
@@ -183,6 +219,12 @@ export function parseMessagingOutboundTool(tool: string, args: unknown): Messagi
             embeds: parsed.data.embeds ?? [],
           }
         : invalid(parsed.error, "unknown argument.");
+    }
+    case "messaging_change_post": {
+      const parsed = changePostSchema.safeParse(args ?? {});
+      if (!parsed.success) return invalid(parsed.error, "unknown argument.");
+      const { connection, place, ...change } = parsed.data;
+      return { tool, connection, place, change };
     }
     case "messaging_history": {
       const parsed = z.strictObject(placeHistoryShape).safeParse(args ?? {});
@@ -248,27 +290,70 @@ interface HistoryMessage {
   direction?: "incoming" | "outgoing";
 }
 
-export function boundedHistory(messages: readonly ContextEntry[]): HistoryMessage[] {
+export interface BoundedHistory {
+  messages: HistoryMessage[];
+  olderBefore: string | null;
+}
+
+export function boundedHistory(messages: readonly ContextEntry[]): BoundedHistory {
   const kept: HistoryMessage[] = [];
-  let characters = 0;
-  for (const message of [...messages].reverse()) {
-    const text =
-      message.text.length > HISTORY_MESSAGE_CHARACTERS
-        ? `${message.text.slice(0, HISTORY_MESSAGE_CHARACTERS)}…`
-        : message.text;
-    const files = (message.files ?? []).map((file) => ({ name: file.name, ...(file.path ? { path: file.path } : {}) }));
-    characters += message.id.length + text.length + message.authorName.length + JSON.stringify(files).length;
-    if (characters > HISTORY_CHARACTERS) break;
-    kept.unshift({
-      id: message.id,
-      author: message.authorName,
-      sentAt: message.sentAt,
-      text,
-      ...(files.length ? { files } : {}),
-      ...(message.direction ? { direction: message.direction } : {}),
-    });
+  let bytes = 0;
+  for (const group of sameTimeGroups(messages)) {
+    let shown = group.map((message) => historyMessage(message, HISTORY_MESSAGE_CHARACTERS));
+    if (bytes + historyBytes(shown) > HISTORY_BYTES) {
+      if (kept.length) return { messages: kept, olderBefore: kept[0]?.sentAt ?? null };
+      shown = groupThatFits(group);
+    }
+    kept.unshift(...shown);
+    bytes += historyBytes(shown);
   }
-  return kept;
+  return { messages: kept, olderBefore: null };
+}
+
+function groupThatFits(group: readonly ContextEntry[]): HistoryMessage[] {
+  let cut = Math.min(HISTORY_MESSAGE_CHARACTERS, Math.floor(HISTORY_BYTES / group.length));
+  let shown = group.map((message) => historyMessage(message, cut));
+  while (historyBytes(shown) > HISTORY_BYTES && cut > HISTORY_SHORTEST_CUT) {
+    cut = Math.max(HISTORY_SHORTEST_CUT, Math.floor(cut / 2));
+    shown = group.map((message) => historyMessage(message, cut));
+  }
+  return shown;
+}
+
+function sameTimeGroups(messages: readonly ContextEntry[]): ContextEntry[][] {
+  const groups: ContextEntry[][] = [];
+  const newestFirst = [...messages].reverse().sort((left, right) => Date.parse(right.sentAt) - Date.parse(left.sentAt));
+  for (const message of newestFirst) {
+    const group = groups.at(-1);
+    if (group?.[0]?.sentAt === message.sentAt) group.unshift(message);
+    else groups.push([message]);
+  }
+  return groups;
+}
+
+function historyMessage(message: ContextEntry, maxCharacters: number): HistoryMessage {
+  const files = (message.files ?? []).map((file) => ({ name: file.name, ...(file.path ? { path: file.path } : {}) }));
+  return {
+    id: message.id,
+    author: message.authorName,
+    sentAt: message.sentAt,
+    text: historyText(message.text, maxCharacters),
+    ...(files.length ? { files } : {}),
+    ...(message.direction ? { direction: message.direction } : {}),
+  };
+}
+
+function historyText(text: string, maxCharacters: number): string {
+  if (text.length <= maxCharacters) return text;
+  const headEnd = Math.floor(maxCharacters * HISTORY_HEAD_SHARE);
+  const tailStart = text.length - (maxCharacters - headEnd);
+  const head = splitsSurrogatePair(text, headEnd) ? headEnd - 1 : headEnd;
+  const tail = splitsSurrogatePair(text, tailStart) ? tailStart + 1 : tailStart;
+  return `${text.slice(0, head)}\n[${tail - head} characters left out. This tool cannot show them.]\n${text.slice(tail)}`;
+}
+
+function historyBytes(messages: readonly HistoryMessage[]): number {
+  return Buffer.byteLength(JSON.stringify(messages));
 }
 
 function invalid(error: z.ZodError, unknownKeys = "the tool works only on this conversation."): { error: string } {

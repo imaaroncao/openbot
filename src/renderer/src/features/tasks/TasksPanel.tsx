@@ -100,7 +100,7 @@ export function TasksPanel(props: TasksPanelProps) {
       }}
       sendShortcut={deviceSendShortcut(platform.appInfo()?.platform)}
       responseStyle={responseStyle()}
-      onRead={(input, messageId) => threads.markTaskRead(input.agentId, input.taskId, messageId)}
+      taskReadHandler={threads.taskReadHandler}
       onRespondApproval={respondApproval}
       approvalCard={(approval) =>
         nearPaymentCard(
@@ -165,7 +165,8 @@ function createTasksVoice(controls: TasksVoiceControls): TasksVoiceAdapter {
     setConversationErrors: (update) => showError(update({})[key()] ?? null),
     setComposerError: showError,
     setComposerFocusRequest: () => controls.focus(),
-    clearConversationError: () => {},
+    clearConversationError: () => controls.clearError(),
+    replaceConversationError: (_target, shown, next) => controls.replaceError(shown, next),
     setConversationError: (_target, message) => showError(message),
     viewIsMounted: () => mounted,
     hooks: {

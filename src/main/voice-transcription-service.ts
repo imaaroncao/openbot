@@ -7,6 +7,7 @@ import {
   AUTOMATIC_VOICE_LANGUAGE,
   type CloudVoiceModelId,
   type CloudVoiceModelInfo,
+  DEFAULT_VOICE_MODEL_ID,
   type DictationKeyProvider,
   ELEVENLABS_VOICE_MODEL_ID,
   type GroqVoiceModelId,
@@ -28,6 +29,7 @@ import {
   type VoiceStreamTranscript,
   type VoiceTranscriptionResult,
 } from "@openbot/contracts/ipc";
+import { encodeVoiceServerWav } from "@openbot/contracts/voice-server";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Exit, Fiber, Scope, Semaphore } from "effect";
@@ -79,6 +81,7 @@ export const MODEL_ENGINES: Record<LocalVoiceModelId, VoiceTranscriptionEngine> 
   "qwen3-asr-0.6b": "qwen3-asr",
   "sense-voice-small": "sense-voice",
   "zipformer-thai": "zipformer-transducer",
+  "lomasub-open": "whisper",
 };
 const LANGUAGE_ENGINES: readonly VoiceTranscriptionEngine[] = ["whisper", "cohere-transcribe"];
 const LEADING_SILENCE_SAMPLES: Record<LocalVoiceModelId, number> = {
@@ -91,9 +94,14 @@ const LEADING_SILENCE_SAMPLES: Record<LocalVoiceModelId, number> = {
   "qwen3-asr-0.6b": 0,
   "sense-voice-small": 0,
   "zipformer-thai": 0,
+  "lomasub-open": 0,
 };
 
+const MODEL_LANGUAGES: Partial<Record<LocalVoiceModelId, string>> = { "lomasub-open": "th" };
+
 function hostLanguage(modelId: LocalVoiceModelId, language: VoiceSettings["language"]): string {
+  const fixed = MODEL_LANGUAGES[modelId];
+  if (fixed) return fixed;
   if (!LANGUAGE_ENGINES.includes(MODEL_ENGINES[modelId])) return "";
   const model = VOICE_MODELS.find((candidate) => candidate.id === modelId);
   const used = model ? modelLanguage(model, language) : language;
@@ -194,6 +202,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
       "qwen3-asr-0.6b": model("qwen3-asr-0.6b"),
       "sense-voice-small": model("sense-voice-small"),
       "zipformer-thai": model("zipformer-thai"),
+      "lomasub-open": model("lomasub-open"),
     };
   }
 
@@ -256,7 +265,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   }).bind(this);
 
   readonly transcribe = Effect.fn("VoiceTranscription.transcribe")(
-    (audio: Uint8Array): Effect.Effect<VoiceTranscriptionResult, VoiceOperationError> =>
+    (audio: Uint8Array, meetModel?: VoiceModelId): Effect.Effect<VoiceTranscriptionResult, VoiceOperationError> =>
       Effect.gen({ self: this }, function* () {
         return yield* this.#queue.withPermit(
           Effect.acquireUseRelease(
@@ -266,34 +275,45 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
             () =>
               Effect.gen({ self: this }, function* () {
                 const settings = this.#preferences.get();
-                const { modelId } = settings;
-                if (isGroqVoiceModelId(modelId))
-                  return yield* this.#transcribeAtGroq(audio, modelId, settings.language);
+                const modelId = meetModel ?? settings.modelId;
+                const language = meetModel ? AUTOMATIC_VOICE_LANGUAGE : settings.language;
+                if (isGroqVoiceModelId(modelId)) {
+                  const recording = meetModel ? encodeVoiceServerWav(audio, VOICE_AUDIO_LIMITS.sampleRate) : audio;
+                  return yield* this.#transcribeAtGroq(recording, modelId, language);
+                }
+                if (meetModel === ELEVENLABS_VOICE_MODEL_ID) return yield* this.#transcribeMeetAtScribe(audio);
                 if (!isLocalVoiceModelId(modelId))
                   return yield* new VoiceOperationError({
                     cause: new Error(sourceText("error.voice.transcriptionFailed")),
                   });
-                const modelStatus = yield* this.downloadModel(modelId);
+                const modelStatus = yield* meetModel && modelId !== DEFAULT_VOICE_MODEL_ID
+                  ? this.#status(modelId)
+                  : this.downloadModel(modelId);
                 if (modelStatus.phase !== "ready")
                   return yield* new VoiceOperationError({
                     cause: new Error(modelStatus.message ?? sourceText("error.voice.modelUnavailable")),
                   });
                 const startedAt = Date.now();
-                const pcm = audio.slice(WAV_HEADER_BYTES);
+                const pcm = meetModel ? audio : audio.slice(WAV_HEADER_BYTES);
                 const audioSeconds = (pcm.byteLength / BYTES_PER_SECOND).toFixed(1);
                 return yield* Effect.gen({ self: this }, function* () {
-                  const text = yield* this.#request(pcm, modelId, settings.language);
+                  const text = yield* this.#request(pcm, modelId, language);
                   if (text.length > INPUT_LIMITS.messageText)
                     return yield* new VoiceOperationError({ cause: new Error("The voice transcript is too long.") });
                   logger.info(`Voice transcription of ${audioSeconds}s completed in ${Date.now() - startedAt}ms.`);
                   return { text };
                 }).pipe(
-                  Effect.mapError((error) => {
-                    logger.error(
-                      `Voice transcription of ${audioSeconds}s failed after ${Date.now() - startedAt}ms.`,
-                      errorCategory(error.cause),
-                    );
-                    return new VoiceOperationError({ cause: userFacingError(error.cause) });
+                  Effect.catch((error) => {
+                    const category = errorCategory(error.cause);
+                    if (category === "not-understood") {
+                      logger.info(`Voice transcription of ${audioSeconds}s gave only a repeat loop.`);
+                      if (meetModel) return Effect.succeed({ text: "" });
+                    } else
+                      logger.error(
+                        `Voice transcription of ${audioSeconds}s failed after ${Date.now() - startedAt}ms.`,
+                        category,
+                      );
+                    return Effect.fail(new VoiceOperationError({ cause: userFacingError(error.cause) }));
                   }),
                 );
               }),
@@ -303,8 +323,34 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
               }),
           ),
         );
-      }).pipe(Effect.forkIn(this.#scope, { startImmediately: true }), Effect.flatMap(Fiber.join)),
+      }).pipe(
+        Effect.forkIn(this.#scope, { startImmediately: true }),
+        Effect.flatMap((fiber) =>
+          meetModel ? Fiber.join(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber))) : Fiber.join(fiber),
+        ),
+      ),
   );
+
+  readonly hasSpeech = Effect.fn("VoiceTranscription.hasSpeech")(function* (
+    this: VoiceTranscriptionService,
+    pcm: Uint8Array,
+  ) {
+    const fiber = yield* this.#queue
+      .withPermit(
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            this.#busy = true;
+          }),
+          () => this.#hasSpeech(pcm),
+          () =>
+            Effect.sync(() => {
+              this.#busy = false;
+            }),
+        ),
+      )
+      .pipe(Effect.forkIn(this.#scope, { startImmediately: true }));
+    return yield* Fiber.join(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)));
+  }).bind(this);
 
   readonly setApiKey = Effect.fn("VoiceTranscription.setApiKey")(function* (
     this: VoiceTranscriptionService,
@@ -413,6 +459,47 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
         };
   }
 
+  readonly #transcribeMeetAtScribe = Effect.fn("VoiceTranscription.transcribeMeetAtScribe")(function* (
+    this: VoiceTranscriptionService,
+    pcm: Uint8Array,
+  ) {
+    const apiKey = this.#apiKeys.elevenlabs.get();
+    if (!apiKey)
+      return yield* new VoiceOperationError({
+        cause: new Error(
+          sourceText("error.voice.cloud.keyRequired", { provider: VOICE_KEY_PROVIDER_NAMES.elevenlabs }),
+        ),
+      });
+    if (!(yield* this.#hasSpeech(pcm))) return { text: "" };
+    if (this.#apiKeys.elevenlabs.get() !== apiKey) return yield* streamError(new Error("Speech provider changed."));
+    const text = yield* Effect.acquireUseRelease(
+      Effect.try({
+        try: () =>
+          new ScribeRealtimeSession({
+            url: scribeRealtimeUrl(AUTOMATIC_VOICE_LANGUAGE),
+            apiKey,
+            open: this.#openStreamSocket,
+            onText: () => undefined,
+          }),
+        catch: streamError,
+      }),
+      (session) =>
+        Effect.tryPromise({
+          try: async () => {
+            await session.ready;
+            for (let offset = 0; offset < pcm.byteLength; offset += BYTES_PER_SECOND)
+              session.append(pcm.subarray(offset, offset + BYTES_PER_SECOND));
+            return session.finish();
+          },
+          catch: streamError,
+        }),
+      (session) => Effect.sync(() => session.cancel()),
+    );
+    if (text.length > INPUT_LIMITS.messageText)
+      return yield* new VoiceOperationError({ cause: new Error("The voice transcript is too long.") });
+    return { text };
+  });
+
   #transcribeAtGroq(
     audio: Uint8Array,
     modelId: GroqVoiceModelId,
@@ -447,7 +534,14 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
       ),
     );
     return this.#hasSpeech(audio.slice(WAV_HEADER_BYTES)).pipe(
-      Effect.flatMap((speech) => (speech ? upload : Effect.succeed({ text: "" }))),
+      Effect.flatMap((speech) => {
+        if (!speech) return Effect.succeed({ text: "" });
+        if (this.#apiKeys.groq.get() !== apiKey)
+          return Effect.fail(
+            new VoiceOperationError({ cause: new Error(sourceText("error.voice.transcriptionFailed")) }),
+          );
+        return upload;
+      }),
     );
   }
 
@@ -553,7 +647,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
       Effect.map((answer) => !("speech" in answer) || answer.speech),
       Effect.tapError((error) =>
         Effect.sync(() =>
-          logger.warn("The speech check failed, so the recording is transcribed.", errorCategory(error.cause)),
+          logger.warn("The speech check failed, so the recording counts as speech.", errorCategory(error.cause)),
         ),
       ),
       Effect.orElseSucceed(() => true),
@@ -600,6 +694,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     this.#host = host;
     host.onResponse((response) => {
       if (this.#host !== host) return;
+      if ("detail" in response) logger.warn("The voice host could not load the voice runtime.", response.detail);
       this.#settle(response.id, responseResult(response));
     });
     host.onExit(() => {
@@ -679,9 +774,7 @@ function streamError(cause: unknown): VoiceOperationError {
   });
 }
 
-function errorCategory(
-  error: unknown,
-): "unknown" | "timeout" | "runtime-unavailable" | "model-load-failed" | "inference-failed" | "host-exited" {
+function errorCategory(error: unknown): "unknown" | "timeout" | VoiceTranscriptionFailure | "host-exited" {
   if (error instanceof HostFailure) return error.category;
   if (!(error instanceof Error)) return "unknown";
   if (error.message === sourceText("error.voice.transcriptionTimedOut")) return "timeout";
@@ -691,7 +784,9 @@ function errorCategory(
 function userFacingError(error: unknown): Error {
   if (error instanceof Error && error.message === sourceText("error.voice.transcriptionTimedOut")) return error;
   if (error instanceof HostFailure && error.category === "runtime-unavailable") {
-    return new Error(sourceText("error.voice.prepareRequired"));
+    return new Error(sourceText("error.voice.runtimeLoadFailed"));
   }
+  if (error instanceof HostFailure && error.category === "not-understood")
+    return new Error(sourceText("error.voice.notUnderstood"));
   return new Error(sourceText("error.voice.transcriptionFailed"));
 }

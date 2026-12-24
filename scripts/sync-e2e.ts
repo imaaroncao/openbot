@@ -12,6 +12,7 @@ import {
   type AgentNotificationLevelsSnapshot,
   CHANNEL_CHATS_CAPABILITY,
   CHANNEL_DELETE_CAPABILITY,
+  type CrmSettings,
   type SidebarPinsSnapshot,
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
@@ -52,16 +53,20 @@ import {
   type SyncCollectionSpec,
   WORKFLOWS_SYNC_COLLECTION,
 } from "@openbot/contracts/team-protocol/sync-collections";
+import { SYNC_LOG_META_CAPABILITY } from "@openbot/contracts/team-protocol/sync-log-meta-v1";
+import { AGENT_MESSAGES_SYNC_LOG } from "@openbot/contracts/team-protocol/sync-logs";
 import {
   decodeSyncServerMessage,
   SYNC_CAPABILITY,
+  type SyncClientMessage,
   type SyncKeyVersion,
   type SyncServerMessage,
+  syncName,
 } from "@openbot/contracts/team-protocol/sync-v1";
 import { TEAM_OPEN_PROVIDERS_CAPABILITY } from "@openbot/contracts/team-protocol/v8";
 import { TEAM_ABSENT_CAPABILITIES_HEADER, TEAM_PROTOCOL_V10 } from "@openbot/contracts/team-protocol/v10";
 import { WORKFLOWS_CAPABILITY, WORKFLOWS_ROUTES } from "@openbot/contracts/team-protocol/workflows-v1";
-import { createSyncClient, type SyncClient } from "@openbot/team-client/sync-client";
+import { createSyncClient, type SyncClient, type SyncCollectionOptions } from "@openbot/team-client/sync-client";
 import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { AgentService } from "../src/backend/agent-service";
@@ -82,6 +87,8 @@ import { SidebarPinStore } from "../src/main/sidebar-pin-store";
 import type { TeamApiAgentAccess, TeamApiBrowser, TeamApiOptions } from "../src/main/team-api/dependencies";
 import { TeamApiServer } from "../src/main/team-api-server";
 import { TeamStore } from "../src/main/team-store";
+import { syncConvergenceCase } from "./sync-convergence-case";
+import { syncHubCases } from "./sync-hub-cases";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/sync");
 const HOST_VERSION = "0.0.0-e2e";
@@ -316,6 +323,11 @@ let agents: AgentService | null = null;
 let workflows: WorkflowsHandle | null = null;
 let crm: CrmHandle | null = null;
 let crmCustomerReads = 0;
+let crmKeyedReads = 0;
+let crmSettings: CrmSettings = { enabled: false };
+let workflowListReads = 0;
+let workflowListHold: { readonly started: () => void; readonly released: Promise<void> } | null = null;
+const channelKeyedReads: string[][] = [];
 let port = 0;
 
 type Received = { type: string; sync: SyncServerMessage | null };
@@ -436,6 +448,7 @@ async function openSync(
 type Changes = Extract<SyncServerMessage, { type: "sync-changes" }>;
 type Unavailable = Extract<SyncServerMessage, { type: "sync-unavailable" }>;
 type Barrier = Extract<SyncServerMessage, { type: "sync-barrier" }>;
+type LogChanges = Extract<SyncServerMessage, { type: "sync-log-changes" }>;
 
 function changesOf(collection: string) {
   return (message: SyncServerMessage): message is Changes =>
@@ -628,6 +641,10 @@ const syncMessagesAfter = (socket: SyncSocket, from: number) =>
   socket.received.slice(from).filter((entry) => entry.sync);
 
 try {
+  for (const hubCase of syncHubCases) await step(hubCase.name, () => hubCase.run());
+  await step("hub convergence: after random changes, drops and slow clients, each client has the host data", () =>
+    syncConvergenceCase(1_000),
+  );
   await runCauseEffect(sidebar.initialize());
   await runCauseEffect(agentStore.initialize());
   await runCauseEffect(mailbox.initialize());
@@ -659,6 +676,12 @@ try {
     timezone: () => "UTC",
   });
   agents = service;
+  const channelStore = service.channels.store;
+  const channelSummaries = channelStore.summaries.bind(channelStore);
+  channelStore.summaries = (memberId, channelIds) => {
+    channelKeyedReads.push([...channelIds]);
+    return channelSummaries(memberId, channelIds);
+  };
   workflows = await Effect.runPromise(
     createWorkflows({
       store: new WorkflowStore({ database, nextDueAt: workflowScheduleDueAt(() => "UTC") }),
@@ -680,7 +703,20 @@ try {
       timezone: () => "UTC",
     }),
   );
-  crm = await Effect.runPromise(createCrm({ database, changed: () => service.notifyCrmChanged() }));
+  crm = await Effect.runPromise(
+    createCrm({
+      database,
+      settings: {
+        get: () => crmSettings,
+        set: (settings) =>
+          Effect.sync(() => {
+            crmSettings = { enabled: settings.enabled };
+            return crmSettings;
+          }),
+      },
+      changed: (customerIds) => service.notifyCrmChanged(customerIds),
+    }),
+  );
   const createInvite: TeamApiOptions["createInvite"] = (input) =>
     Effect.gen(function* () {
       const identity = team.getIdentity();
@@ -730,6 +766,17 @@ try {
     },
     workflows: {
       ...workflows,
+      listWithGraphs: () => {
+        workflowListReads += 1;
+        const list = workflows?.listWithGraphs() ?? Effect.die(new Error("The workflows are closed."));
+        const hold = workflowListHold;
+        if (!hold) return list;
+        hold.started();
+        return Effect.andThen(
+          Effect.promise(() => hold.released),
+          list,
+        );
+      },
       rotateWorkflowSecret: () => Effect.die(new Error("No webhook secret rotates in this check.")),
     },
     crm: {
@@ -737,6 +784,10 @@ try {
       customers: (input) => {
         crmCustomerReads += 1;
         return crm?.customers(input) ?? Effect.die(new Error("The CRM is closed."));
+      },
+      customersByIds: (customerIds) => {
+        crmKeyedReads += 1;
+        return crm?.customersByIds(customerIds) ?? Effect.die(new Error("The CRM is closed."));
       },
     },
   });
@@ -796,8 +847,13 @@ try {
 
   await step("update: a rename sends only the changed channel with a new version", async () => {
     const previous = ledger.get("channel-visible");
+    const keyedFrom = channelKeyedReads.length;
     await saveChannel(ownerToken, "channel-visible", true, { name: "visible-renamed", members: [visibleAgent.id] });
     const diff = await live.diff();
+    assert.ok(
+      channelKeyedReads.slice(keyedFrom).some((ids) => isDeepStrictEqual(ids, ["channel-visible"])),
+      "The rename did not read only the renamed channel.",
+    );
     assert.deepEqual([...diff.upserts.keys()], ["channel-visible"]);
     const version = diff.upserts.get("channel-visible")?.version;
     assert.ok(version && version !== previous, "The version did not change.");
@@ -957,6 +1013,102 @@ try {
       await socket.close();
       client.dispose();
       return { values: channels.values().map((channel) => channel.name), shownDuringRun };
+    },
+  );
+
+  await step(
+    "seeded store: a client seeded with saved entries sends them as have, stays idle until synced, gets only the changes, and drops an invalid seed",
+    async () => {
+      const synced = (collection: { status(): string; subscribe(listener: () => void): () => void }) =>
+        new Promise<void>((resolveSynced) => {
+          if (collection.status() === "synced") return resolveSynced();
+          const stop = collection.subscribe(() => {
+            if (collection.status() !== "synced") return;
+            stop();
+            resolveSynced();
+          });
+        });
+      const seeded = async (
+        initial: SyncCollectionOptions<ReturnType<typeof CHANNELS_SYNC_COLLECTION.decode>> | undefined,
+      ) => {
+        const sent: SyncClientMessage[] = [];
+        const received: SyncServerMessage[] = [];
+        let socket: SyncSocket | null = null;
+        const client = createSyncClient({
+          send: async (message) => {
+            assert.ok(socket, "The client sent before the socket opened.");
+            sent.push(message);
+            socket.send(message);
+          },
+        });
+        const channels = client.collection(CHANNELS_SYNC_COLLECTION, null, initial);
+        return {
+          client,
+          channels,
+          sent,
+          received,
+          open: async () => {
+            socket = await openSync(memberToken, SYNC_CAPABILITIES, (message) => {
+              received.push(message);
+              client.receive(message);
+            });
+            return socket;
+          },
+        };
+      };
+      const first = await seeded(undefined);
+      const firstSocket = await first.open();
+      first.client.resubscribe();
+      await synced(first.channels);
+      const saved = first.channels.entries();
+      assert.ok(saved.length > 1, "The synced store has too few channels for this step.");
+      first.client.dispose();
+      await firstSocket.close();
+      await saveChannel(ownerToken, "channel-open", true, { name: "open-seeded", members: [] });
+
+      const second = await seeded({ initial: saved });
+      assert.equal(second.channels.status(), "idle", "A seeded store must stay idle before it subscribes.");
+      assert.equal(second.channels.entries().length, saved.length, "The store did not keep the seed.");
+      const secondSocket = await second.open();
+      second.client.resubscribe();
+      const subscribe = second.sent.find((message) => message.type === "sync-subscribe");
+      assert.ok(subscribe?.type === "sync-subscribe");
+      assert.equal(subscribe.have.length, saved.length, "The first subscribe did not send the seed as have.");
+      await synced(second.channels);
+      const upserted = second.received.flatMap((message) =>
+        message.type === "sync-changes" && message.collection === CHANNELS_SYNC_COLLECTION.name
+          ? message.upserts.map((upsert) => upsert.key)
+          : [],
+      );
+      assert.deepEqual(upserted, ["channel-open"], "The host sent more than the changed channel.");
+      assert.equal(second.channels.get("channel-open")?.name, "open-seeded");
+      const listed = await listChannels(memberToken);
+      assert.deepEqual(
+        second.channels
+          .values()
+          .map((channel) => channel.id)
+          .sort(),
+        [...listed.keys()].sort(),
+        "The seeded store does not hold the HTTP list.",
+      );
+      second.client.dispose();
+      await secondSocket.close();
+
+      const [entry] = saved;
+      assert.ok(entry);
+      const third = await seeded({
+        initial: [...saved, { key: "channel-not-this-one", version: entry.version, entity: entry.entity }],
+      });
+      assert.equal(third.channels.entries().length, 0, "An invalid seed was kept.");
+      const thirdSocket = await third.open();
+      third.client.resubscribe();
+      const fresh = third.sent.find((message) => message.type === "sync-subscribe");
+      assert.ok(fresh?.type === "sync-subscribe");
+      assert.equal(fresh.have.length, 0, "An invalid seed was sent as have.");
+      await synced(third.channels);
+      third.client.dispose();
+      await thirdSocket.close();
+      return { seeded: saved.length, upserted };
     },
   );
 
@@ -1261,11 +1413,16 @@ try {
       sameRows(WORKFLOWS_SYNC_COLLECTION, await subscribe(owner, WORKFLOWS), await readWorkflows(ownerToken));
       sameRows(WORKFLOWS_SYNC_COLLECTION, await subscribe(member, WORKFLOWS), await readWorkflows(memberToken));
       const memberFrom = member.received.length;
+      const listFrom = workflowListReads;
       const detail = record(await ok("POST", WORKFLOWS_ROUTES.create, ownerToken, { title: "Sync check" }), "workflow");
       const workflowId = text(record(detail.summary, "workflow summary").id, "workflow id");
       const eventAt = await arrived(member, memberFrom, "workflows-changed");
       const ownerPush = await owner.settled(WORKFLOWS);
       const memberPush = await member.settled(WORKFLOWS);
+      const createListReads = workflowListReads - listFrom;
+      assert.equal(createListReads, 0, "A new workflow made sync read every workflow.");
+      assert.deepEqual(upsertKeys(ownerPush), [workflowId]);
+      assert.deepEqual(upsertKeys(memberPush), [workflowId]);
       assert.ok(ownerPush.upserts.has(workflowId), "The owner did not get the new workflow.");
       assert.ok(memberPush.upserts.has(workflowId), "The member did not get the new workflow.");
       const memberHttp = await readWorkflows(memberToken);
@@ -1273,14 +1430,16 @@ try {
         isDeepStrictEqual(memberPush.upserts.get(workflowId)?.value, memberHttp.get(workflowId)),
         "The synced workflow differs from HTTP.",
       );
+      const deleteFrom = workflowListReads;
       await ok("POST", WORKFLOWS_ROUTES.delete, ownerToken, { workflowId });
       await arrived(member, memberFrom + eventAt + 1, "workflows-changed");
       assert.deepEqual((await member.settled(WORKFLOWS)).deletes, [workflowId]);
       assert.deepEqual((await owner.settled(WORKFLOWS)).deletes, [workflowId]);
+      assert.equal(workflowListReads - deleteFrom, 0, "A workflow delete made sync read every workflow.");
       const old = await openSync(memberToken, without(WORKFLOWS_CAPABILITY));
       await unavailable(old, WORKFLOWS);
       await Promise.all([owner.close(), member.close(), old.close()]);
-      return { workflowId, eventAt, ownerMessages: ownerPush.messages };
+      return { workflowId, eventAt, ownerMessages: ownerPush.messages, createListReads };
     },
   );
 
@@ -1296,6 +1455,8 @@ try {
         );
       sameRows(CRM_CUSTOMERS_SYNC_COLLECTION, await subscribe(owner, CUSTOMERS), await readCustomers());
       const from = owner.received.length;
+      const fullFrom = crmCustomerReads;
+      const keyedFrom = crmKeyedReads;
       const created = record(
         await ok("POST", CRM_ROUTES.apply, ownerToken, {
           kind: "customer-create",
@@ -1307,19 +1468,69 @@ try {
       const eventAt = await arrived(owner, from, "crm-changed");
       const pushed = await owner.settled(CUSTOMERS);
       assert.deepEqual(upsertKeys(pushed), [customerId]);
+      assert.equal(crmCustomerReads - fullFrom, 0, "A new customer made sync read every customer.");
+      assert.ok(crmKeyedReads > keyedFrom, "A new customer did not read the changed customer by its ID.");
       const http = await readCustomers();
       assert.ok(
         isDeepStrictEqual(pushed.upserts.get(customerId)?.value, http.get(customerId)),
         "The synced customer differs from HTTP.",
       );
       const deleteFrom = owner.received.length;
+      const deleteReadsFrom = crmCustomerReads;
       await ok("POST", CRM_ROUTES.apply, ownerToken, { kind: "customer-delete", customerId });
       await arrived(owner, deleteFrom, "crm-changed");
       assert.deepEqual((await owner.settled(CUSTOMERS)).deletes, [customerId]);
+      assert.equal(crmCustomerReads - deleteReadsFrom, 0, "A customer delete made sync read every customer.");
       const member = await openSync(memberToken, SYNC_CAPABILITIES);
       await unavailable(member, CUSTOMERS);
       await Promise.all([owner.close(), member.close()]);
       return { customerId, eventAt };
+    },
+  );
+
+  await step(
+    "crm: an agent proposal sends crm-changed and reads no customer, and its approval updates only that customer",
+    async () => {
+      const CUSTOMERS = CRM_CUSTOMERS_SYNC_COLLECTION.name;
+      assert.ok(crm, "The CRM is closed.");
+      await ok("POST", CRM_ROUTES.setSettings, ownerToken, { enabled: true });
+      await ok("POST", CRM_ROUTES.apply, ownerToken, { kind: "agent-access", agentIds: [visibleAgent.id] });
+      const created = record(
+        await ok("POST", CRM_ROUTES.apply, ownerToken, {
+          kind: "customer-create",
+          customer: { name: "Proposal customer", currency: "EUR", statusId: "customer", notes: "" },
+        }),
+        "customer",
+      );
+      const customerId = text(created.id, "customer id");
+      const owner = await openSync(ownerToken, SYNC_CAPABILITIES);
+      await subscribe(owner, CUSTOMERS);
+      const from = owner.received.length;
+      const fullFrom = crmCustomerReads;
+      const keyedFrom = crmKeyedReads;
+      const { proposalId } = await Effect.runPromise(
+        crm.agentPropose(visibleAgent.id, {
+          change: { kind: "customer-update", customerId, patch: { name: "Proposed name" } },
+          reason: "Sync check",
+          threadId: null,
+        }),
+      );
+      await arrived(owner, from, "crm-changed");
+      await quiet(owner, from, CUSTOMERS);
+      const proposalReads = crmCustomerReads - fullFrom + (crmKeyedReads - keyedFrom);
+      assert.equal(proposalReads, 0, "An agent proposal made sync read the CRM customers.");
+      const decideFrom = owner.received.length;
+      await ok("POST", CRM_ROUTES.apply, ownerToken, { kind: "proposal-decide", proposalId, approve: true });
+      await arrived(owner, decideFrom, "crm-changed");
+      const approved = await owner.settled(CUSTOMERS);
+      assert.deepEqual(upsertKeys(approved), [customerId]);
+      assert.equal(record(approved.upserts.get(customerId)?.value, "customer").name, "Proposed name");
+      assert.equal(crmCustomerReads - fullFrom, 0, "An approved proposal made sync read every customer.");
+      await ok("POST", CRM_ROUTES.apply, ownerToken, { kind: "customer-delete", customerId });
+      await owner.settled(CUSTOMERS);
+      await ok("POST", CRM_ROUTES.setSettings, ownerToken, { enabled: false });
+      await owner.close();
+      return { customerId, proposalId, proposalReads };
     },
   );
 
@@ -1341,6 +1552,81 @@ try {
       assert.equal(renameReads, 0, "An agent rename read the CRM customers again.");
       await owner.close();
       return { subscribeReads, renameReads };
+    },
+  );
+
+  await step(
+    "messages: a final answer and the turn end reach a client that is busy with another read, with no later change",
+    async () => {
+      const log = syncName(AGENT_MESSAGES_SYNC_LOG.name, visibleAgent.id);
+      const threadId = agentStore.ensureThreadIdNow(visibleAgent.id);
+      const isLogChange = (entry: SyncServerMessage | null): entry is LogChanges =>
+        entry?.type === "sync-log-changes" && entry.log === log;
+      const lastTurn = (socket: SyncSocket) =>
+        record(socket.received.flatMap(({ sync }) => (isLogChange(sync) ? [sync.meta] : [])).at(-1), "page meta")
+          .activeTurnId;
+      const rowKeys = (socket: SyncSocket) =>
+        socket.received.flatMap(({ sync }) => (isLogChange(sync) ? sync.rows.map((row) => row.key) : []));
+      const hasRow = (key: string) => (entry: Received) =>
+        isLogChange(entry.sync) && entry.sync.rows.some((row) => row.key === key);
+      const write = (id: string, activeTurnId: string | null) => {
+        database.persistConversationChanges({
+          agentId: visibleAgent.id,
+          threadId,
+          activeTurnId,
+          changedMessages: [
+            {
+              id,
+              author: "assistant",
+              text: id,
+              turnId: "busy-turn",
+              createdAt: new Date().toISOString(),
+              status: "completed",
+              reactions: [],
+              reaction: null,
+            },
+          ],
+          eventType: "conversation.sync-e2e",
+        });
+        service.emit("event", {
+          type: "conversation-invalidated",
+          agentId: visibleAgent.id,
+          revision: database.readConversationRevision(visibleAgent.id, threadId),
+        });
+      };
+      const capabilities = [...SYNC_CAPABILITIES, SYNC_LOG_META_CAPABILITY];
+      const idle = await openSync(ownerToken, capabilities);
+      const busy = await openSync(ownerToken, capabilities);
+      for (const socket of [idle, busy]) {
+        socket.send({ type: "sync-log-subscribe", log, after: null, limit: 100 });
+        await socket.until((entry) => isLogChange(entry.sync) && entry.sync.synced, 0);
+      }
+      const hold = Promise.withResolvers<void>();
+      const reading = Promise.withResolvers<void>();
+      workflowListHold = { started: () => reading.resolve(), released: hold.promise };
+      try {
+        const subscribed = subscribe(busy, WORKFLOWS_SYNC_COLLECTION.name);
+        await reading.promise;
+        write("busy-progress", "busy-turn");
+        await idle.until(hasRow("busy-progress"), 0);
+        write("busy-final", null);
+        await idle.until(hasRow("busy-final"), 0);
+        assert.deepEqual(
+          rowKeys(busy).filter((key) => key.startsWith("busy-")),
+          [],
+        );
+        hold.resolve();
+        await subscribed;
+      } finally {
+        workflowListHold = null;
+        hold.resolve();
+      }
+      await busy.settled(WORKFLOWS_SYNC_COLLECTION.name);
+      assert.ok(rowKeys(busy).includes("busy-final"), "The busy client did not get the final answer.");
+      assert.equal(lastTurn(busy), null, "The busy client still shows an active turn.");
+      assert.equal(lastTurn(idle), null, "The idle client still shows an active turn.");
+      await Promise.all([idle.close(), busy.close()]);
+      return { rows: rowKeys(busy).filter((key) => key.startsWith("busy-")) };
     },
   );
 
@@ -1503,6 +1789,35 @@ try {
       return { reads: routes.length, events: [...new Set(events)].sort() };
     },
   );
+
+  await step("parity: the key that the host reads from each wire row is the key of the decoded row", async () => {
+    const owner = await openSync(ownerToken, SYNC_CAPABILITIES);
+    const specs: SyncCollectionSpec<unknown>[] = [
+      CHANNELS_SYNC_COLLECTION,
+      AGENTS_SYNC_COLLECTION,
+      CONVERSATION_READS_SYNC_COLLECTION,
+      HIDDEN_AGENTS_SYNC_COLLECTION,
+      SIDEBAR_PINS_SYNC_COLLECTION,
+      NOTIFICATION_LEVELS_SYNC_COLLECTION,
+      SIDEBAR_LAYOUT_SYNC_COLLECTION,
+      WORKFLOWS_SYNC_COLLECTION,
+      CRM_CUSTOMERS_SYNC_COLLECTION,
+    ];
+    const counts: { [collection: string]: number } = {};
+    for (const spec of specs) {
+      const diff = await subscribe(owner, spec.name);
+      for (const [key, entry] of diff.upserts)
+        assert.equal(spec.key(spec.decode(entry.value)), key, `The ${spec.name} wire key ${key} differs.`);
+      counts[spec.name] = diff.upserts.size;
+    }
+    const routines = `${ROUTINES_SYNC_COLLECTION.name}:${visibleAgent.id}`;
+    const routineRows = await subscribe(owner, routines);
+    for (const [key, entry] of routineRows.upserts)
+      assert.equal(ROUTINES_SYNC_COLLECTION.key(ROUTINES_SYNC_COLLECTION.decode(entry.value)), key);
+    counts[routines] = routineRows.upserts.size;
+    await owner.close();
+    return counts;
+  });
 
   report.passed = true;
 } catch (error) {

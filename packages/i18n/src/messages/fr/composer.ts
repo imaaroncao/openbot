@@ -8,13 +8,6 @@ export const messages = {
   "composer.feedbackFix.body":
     "Correction du rapport #{number}. Envoyez la demande, ou annulez pour garder le rapport tel quel.",
   "composer.feedbackFix.cancel": "Annuler",
-  "composer.browserTab.opened": "{name} a ouvert {title} dans le navigateur.",
-  "composer.browserTab.openedMany": {
-    one: "{name} a ouvert {count} page dans le navigateur.",
-    other: "{name} a ouvert {count} pages dans le navigateur.",
-  },
-  "composer.browserTab.open": "Ouvrir la page",
-  "composer.browserTab.hide": "Masquer",
   "composer.providerWait.offlineTitle": "Pas de connexion Internet",
   "composer.providerWait.offline":
     "{provider} ne peut pas répondre tant que cet ordinateur n’est pas de nouveau en ligne.",
@@ -80,6 +73,7 @@ export const messages = {
   "composer.token.unavailableMcp": "Serveur MCP indisponible {name}",
   "composer.voice.stop": "Arrêter l’enregistrement vocal",
   "composer.voice.cancel": "Annuler l’enregistrement vocal",
+  "composer.voice.cancelStart": "Annuler la saisie vocale",
   "composer.voice.preparing": "Téléchargement du modèle vocal",
   "composer.voice.starting": "Démarrage de l’enregistrement vocal",
   "composer.voice.requesting": "Demande d’accès au microphone",
@@ -98,6 +92,8 @@ export const messages = {
   "composer.reply.cancel": "Annuler la réponse",
   "composer.attachment.remove": "Retirer {name}",
   "composer.attachment.adding": "Ajout de {name}",
+  "composer.attachment.missing": "N’est plus disponible. Joignez-le à nouveau.",
+  "composer.attachment.attachAgain": "Joindre à nouveau {name}",
   "composer.placeholder.hostSetup": "Terminez la configuration du fournisseur sur votre hôte pour commencer",
   "composer.placeholder.connectHost": "Connectez-vous à votre hôte pour commencer",
   "composer.placeholder.hostSleeping": "Ce serveur est en veille. Appuyez sur une touche ou cliquez pour le réveiller",
@@ -107,6 +103,10 @@ export const messages = {
   "composer.placeholder.message": "Écrire à {name}",
   "composer.placeholder.messageAgent": "Écrire à l’agent",
   "composer.placeholder.answer": "Saisissez votre réponse",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "Utiliser le message suggéré",
+  "composer.suggestion.description":
+    "Message suggéré : {text}. Appuyez sur Tab pour l’utiliser ou sur Échap pour le retirer.",
   "composer.add.label": "Ajouter à la demande",
   "composer.add.files": "Joindre des fichiers",
   "composer.add.teach": "Enseigner une tâche",
@@ -157,6 +157,7 @@ export const messages = {
   "composer.voice.prepareFailed": "Impossible de préparer le modèle vocal. Réessayez.",
   "composer.voice.noSpeechRecorded": "Aucune parole n’a été enregistrée.",
   "composer.voice.noSpeechDetected": "Aucune parole n’a été détectée.",
+  "composer.voice.transcriptTooShort": "Seule une petite partie de cet enregistrement a été transcrite.",
   "composer.voice.silentMicrophone": "Le microphone « {microphone} » n’a envoyé aucun son.",
   "composer.voice.silentMicrophoneUnnamed": "Le microphone n’a envoyé aucun son.",
   "composer.voice.silentMicrophoneHelp.mac":
@@ -206,6 +207,8 @@ export const messages = {
   "composer.compaction.estimated": "Progression estimée",
   "composer.context.noAuto": "Cet agent ne compacte pas son contexte.",
   "composer.context.lastCompaction": "Dernier compactage : {before} → {after} jetons",
+  "composer.context.newChatHint":
+    "Pour une nouvelle tâche, lancez une nouvelle discussion. L’agent repart alors de zéro, pas d’un résumé.",
   "composer.compaction.elapsed": "{minutes}:{seconds}",
   "composer.newChat.action": "Nouvelle discussion",
   "composer.context.compact": "Compacter",

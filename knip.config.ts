@@ -16,6 +16,9 @@ const config: KnipConfig = {
     "apps/auth-api/src/lib/plugin-catalog.generated.ts": ["exports", "types"],
   },
   ignoreBinaries: [
+    "adb",
+    "age",
+    "agy",
     "java",
     "xterm",
     "ssh-keygen",
@@ -40,7 +43,9 @@ const config: KnipConfig = {
     "browser-harness",
     "vm_stat",
     "dbus-run-session",
+    "dbus-daemon",
     "xcode-select",
+    "xcrun",
     "sips",
     "iconutil",
     "swiftc",
@@ -57,8 +62,17 @@ const config: KnipConfig = {
   ],
   workspaces: {
     ".": {
-      entry: ["scripts/**/*.ts", "tools/**/*.ts", "src/renderer/stories/prototype-support.tsx"],
-      project: ["src/**/*.{ts,tsx,css}", "scripts/**/*.ts", "tools/**/*.ts"],
+      entry: [
+        "apps/web/main.tsx",
+        "apps/web/vite.config.ts",
+        "scripts/**/*.ts",
+        "tools/**/*.ts",
+        "src/renderer/stories/agent-template-card-e2e-page.ts",
+        "src/renderer/stories/browser-address-profiles-e2e-page.tsx",
+        "src/renderer/stories/prototype-support.tsx",
+      ],
+      project: ["apps/web/*.{ts,tsx}", "src/**/*.{ts,tsx,css}", "scripts/**/*.ts", "tools/**/*.ts"],
+      paths: { "@openbot/renderer-web": ["./src/renderer/src/features/web-client/WebApp.tsx"] },
       ignoreDependencies: [
         "@speed-highlight/core",
         "class-variance-authority",
@@ -81,12 +95,22 @@ const config: KnipConfig = {
       ignoreUnresolved: ["scripts/.+\\.ts"],
     },
     "apps/auth-api": {
-      entry: ["*.ts", "src/email-relay-entry.ts", "src/objects-entry.ts", "scripts/*.ts"],
+      entry: [
+        "*.ts",
+        "src/email-relay-entry.ts",
+        "src/objects-entry.ts",
+        "src/account-entry.ts",
+        "src/routes/-account-root.ts",
+        "scripts/*.ts",
+      ],
       project: ["src/**/*.{ts,tsx,css}", "test/**/*.ts", "scripts/**/*.ts", "*.ts"],
       ignoreDependencies: ["cloudflare"],
     },
     "apps/browser-extension": {
       entry: ["src/x-content.ts"],
+    },
+    "apps/obsidian-plugin": {
+      entry: ["src/main.ts", "styles.css", "adapters/**/*.ts"],
     },
     "apps/site-router": {
       project: ["src/**/*.ts"],
@@ -101,9 +125,10 @@ const config: KnipConfig = {
         "plugins/**/*.{js,ts}",
         "src/shims/*.{ts,js}",
         "global.css",
+        "src/features/email/components/email-reader-page.ts",
         "src/features/share/extension/share-sender.ts",
       ],
-      project: ["src/**/*.{ts,tsx}", "plugins/**/*.{js,ts}"],
+      project: ["src/**/*.{ts,tsx}", "plugins/**/*.{js,ts}", "scripts/*.ts"],
       ignoreDependencies: [
         "openbot-original-react-native",
         "@expo/config-plugins",
@@ -117,7 +142,12 @@ const config: KnipConfig = {
       project: ["src/**/*.ts"],
     },
     "packages/i18n": {
-      entry: ["src/lazy-catalogs.ts", "src/mobile-catalogs.native.ts", "src/source-catalogs.native.ts"],
+      entry: [
+        "src/disk-catalogs.ts",
+        "src/lazy-catalogs.ts",
+        "src/mobile-catalogs.native.ts",
+        "src/source-catalogs.native.ts",
+      ],
       project: ["src/**/*.{ts,tsx,css}"],
     },
     "packages/whatsapp": {

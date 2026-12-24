@@ -52,6 +52,8 @@ export const messages = {
   "error.team.routeNotFound": "No se encontró la ruta.",
   "error.team.requestFailed": "La solicitud falló.",
   "error.team.tooManySignInAttempts": "Demasiados intentos de inicio de sesión. Inténtalo más tarde.",
+  "error.team.newAddressSignInLimit":
+    "Esta dirección de correo aún no tiene una cuenta de OpenBot, así que solo recibe unos pocos códigos de inicio de sesión. Vuelve a intentarlo más tarde.",
   "error.team.clientUpdateRequired": "Actualiza este cliente de OpenBot antes de conectarte a este host.",
   "error.team.hostUpdateRequired": "Actualiza OpenBot en el host antes de conectarte.",
   "error.team.serverSafeMode": "Este servidor está en modo seguro porque OpenBot no se inicia en él.",
@@ -68,6 +70,7 @@ export const messages = {
   "error.team.channelPictureUnsupported": "Esta conexión no admite imágenes de canal.",
   "error.team.channelDeleteUnsupported": "Esta conexión no admite la eliminación de canales.",
   "error.team.routineCheckScriptsUnsupported": "Esta conexión no admite scripts de comprobación de rutinas.",
+  "error.team.routineEndTimesUnsupported": "Esta conexión no admite la hora de fin de las rutinas.",
   "error.team.historyDeleteUnsupported": "Esta conexión no admite la eliminación del historial.",
   "error.team.channelTaskCancelUnsupported": "Esta conexión no admite la cancelación de tareas de canales.",
   "error.team.membersCannotDeleteChannels": "Los miembros no pueden eliminar canales.",
@@ -79,12 +82,16 @@ export const messages = {
   "error.team.agentHideUnsupported": "Esta conexión no permite ocultar agentes.",
   "error.team.agentColorsUnsupported": "Esta conexión no admite colores de agentes.",
   "error.team.agentVoicesUnsupported": "Esta conexión no admite voces de agentes.",
+  "error.team.voiceAudioUnsupported": "Esta conexión no puede enviar grabaciones de voz a los modelos.",
+  "error.team.spokenMessagesUnsupported": "Esta conexión no puede enviar mensajes desde una llamada de voz.",
   "error.team.chatColorsUnsupported": "Esta conexión no admite colores de chat.",
   "error.team.routineRunPlaceUnsupported": "Esta conexión no puede cambiar dónde se ejecuta una rutina.",
   "error.team.routinePauseReasonsUnsupported": "Esta conexión no puede mostrar por qué una rutina está en pausa.",
   "error.team.activeQueuesUnsupported": "Esta conexión no puede mostrar las colas de todos los agentes.",
   "error.team.routinesOnceUnsupported": "Esta conexión no puede guardar rutinas que se ejecutan una vez.",
   "error.team.routineRunCommandUnsupported": "Esta conexión no puede dar el comando de ejecución de una rutina.",
+  "error.team.routineCalendarUnsupported": "Esta conexión no puede cargar el calendario de rutinas.",
+  "error.team.routineCalendarInvalid": "La solicitud del calendario de rutinas no es válida.",
   "error.team.threadQueueUnsupported": "Esta conexión no puede mostrar la cola de un hilo lateral.",
   "error.team.threadRequestsUnsupported":
     "Esta conexión no puede mostrar las solicitudes de un hilo lateral a otros agentes.",
@@ -102,6 +109,8 @@ export const messages = {
   "error.team.sidebarFoldersUnsupported": "Esta conexión no permite carpetas dentro de carpetas.",
   "error.team.libraryFoldersUnsupported": "Esta conexión no permite carpetas de la Biblioteca.",
   "error.team.dashboardUnsupported": "Esta conexión no permite el Panel.",
+  "error.team.customWidgetsUnsupported": "Esta conexión no admite widgets de la pantalla de inicio.",
+  "error.team.dashboardPagesUnsupported": "Esta conexión no permite las páginas del Panel.",
   "error.team.workflowFoldersUnsupported": "Esta conexión no admite carpetas de flujos de trabajo.",
   "error.team.agentNotificationLevelsUnsupported":
     "Este servidor no puede guardar tu propio nivel de notificaciones para cada agente. Actualiza OpenBot en el ordenador que lo ejecuta.",
@@ -116,6 +125,7 @@ export const messages = {
   "error.team.contextCompactUnsupported": "Esta conexión no admite compactar el contexto.",
   "error.team.messageDeleteUnsupported": "Esta conexión no permite eliminar mensajes.",
   "error.team.workspaceDirectoryUnsupported": "Esta conexión no permite mostrar carpetas.",
+  "error.team.spreadsheetCellsUnsupported": "Esta conexión no admite editar hojas de cálculo.",
   "error.team.conversationFileSearchUnsupported": "Esta conexión no permite buscar archivos.",
   "error.team.threadMessageSearchUnsupported": "Esta conexión no permite buscar en los hilos laterales.",
   "error.team.sideQuestionUnsupported": "Esta conexión no permite preguntas aparte.",
@@ -123,6 +133,9 @@ export const messages = {
     "Este servidor no admite la voz en directo de Codex. Actualiza OpenBot en el equipo que lo ejecuta.",
   "error.team.geminiLiveVoiceUnsupported":
     "Este servidor no admite la voz en directo de Gemini. Actualiza OpenBot en el equipo que lo ejecuta.",
+  "error.team.clientComputerUnsupported":
+    "Este servidor no admite equipos compartidos. Actualiza OpenBot en el equipo que lo ejecuta.",
+  "error.team.clientComputerCommandUnknown": "El agente ya no espera esta acción en tu equipo.",
   "error.team.routineFlowsUnsupported":
     "Este servidor no admite flujos de rutinas. Actualiza OpenBot en el equipo que lo ejecuta.",
   "error.team.routineCanvasTooLarge":
@@ -147,6 +160,7 @@ export const messages = {
   "error.team.localServersUnsupported": "Esta conexión no admite servidores en este ordenador.",
   "error.team.routineResultsUnsupported": "Esta conexión no admite destinos de rutinas.",
   "error.team.agentMemoryLimitUnsupported": "Esta conexión no admite el límite de recuerdos de los agentes.",
+  "error.team.agentMemoryArchiveUnsupported": "Este servidor no puede archivar recuerdos. Actualiza el servidor.",
   "error.team.agentFoldersUnsupported": "Esta conexión no admite las carpetas de los agentes.",
   "error.team.channelFoldersUnsupported": "Esta conexión no admite las carpetas de los canales.",
   "error.team.folderUnavailable": "Esta carpeta no está disponible en el ordenador anfitrión.",
@@ -159,6 +173,8 @@ export const messages = {
   "error.team.contextCompactionSizesUnsupported":
     "Esta conexión no admite el tamaño de compactación de este proveedor.",
   "error.team.cacheExpiryCompactionUnsupported": "Esta conexión no admite compactar antes de que caduque la caché.",
+  "error.team.backgroundCompactionUnsupported": "Esta conexión no admite la compactación en segundo plano.",
+  "error.team.promptSuggestionsUnsupported": "Esta conexión no admite sugerencias del siguiente mensaje.",
   "error.team.mediaApprovalCreditsUnsupported": "Esta conexión no admite el límite de aprobación de créditos.",
   "error.team.mediaApprovalCreditsInvalid": "Introduce un número entero de créditos entre 0 y 100.000.",
   "error.team.googleAppsUsageUnsupported": "Esta conexión no admite el uso de las apps de Google.",

@@ -14,13 +14,6 @@ import { Image } from "expo-image";
 import { type Href, Link, router } from "expo-router";
 import { Button, Spinner, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import type { LucideIcon } from "lucide-react-native";
-import ChevronDown from "lucide-react-native/icons/chevron-down";
-import MessageCircle from "lucide-react-native/icons/message-circle";
-import MessageCircleQuestionMark from "lucide-react-native/icons/message-circle-question-mark";
-import MousePointer2 from "lucide-react-native/icons/mouse-pointer-2";
-import ShieldCheck from "lucide-react-native/icons/shield-check";
-import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
@@ -75,9 +68,19 @@ import { formatUpdatedAt } from "@/shared/lib/format-updated-at";
 import { haptics } from "@/shared/lib/haptics";
 import { useReducedMotion } from "@/shared/lib/motion";
 import { isAndroid, longPressDelay } from "@/shared/lib/platform";
+import { fitTallScript } from "@/shared/lib/tall-script";
 import { currentText, useText } from "@/shared/lib/text";
 import { END_X } from "@/shared/lib/text-direction";
 import { typeScale } from "@/shared/lib/type-scale";
+import {
+  ChevronDown,
+  MessageCircle,
+  MessageCircleQuestionMark,
+  MousePointer2,
+  type OpenBotIcon,
+  ShieldCheck,
+  TriangleAlert,
+} from "@/shared/ui/icons";
 
 const UNDO_MS = 5000;
 const BADGE_RING = 3;
@@ -95,7 +98,7 @@ const KIND_ICON = {
   approval: ShieldCheck,
   takeover: MousePointer2,
   reply: MessageCircle,
-} as const satisfies Record<AttentionQueueKind, LucideIcon>;
+} as const satisfies Record<AttentionQueueKind, OpenBotIcon>;
 
 const KIND_CHIP = {
   failed: "mobile.server.threads.state.failed",
@@ -677,7 +680,7 @@ function GroupHeader({
               <Typography.Paragraph
                 className={unreadCount > 0 ? "font-semibold" : "text-text-secondary"}
                 numberOfLines={1}
-                style={typeScale.chatDetail}
+                style={fitTallScript(typeScale.chatDetail, preview)}
               >
                 {preview}
               </Typography.Paragraph>
@@ -744,13 +747,21 @@ function ItemBlock({
         <View className="w-full gap-1" style={{ opacity: pending ? 0.5 : pressed ? PRESSED_OPACITY : 1 }}>
           <View className="flex-row items-center gap-2">
             {pending ? <Spinner size="sm" /> : kind === "reply" ? <ThreadMark /> : <KindChip kind={kind} />}
-            <Typography.Paragraph numberOfLines={1} className="min-w-0 flex-1 font-medium" style={typeScale.chatDetail}>
+            <Typography.Paragraph
+              numberOfLines={1}
+              className="min-w-0 flex-1 font-medium"
+              style={fitTallScript(typeScale.chatDetail, title)}
+            >
               {title}
             </Typography.Paragraph>
             {item.updatedAt ? <ChatRowTime label={formatUpdatedAt(item.updatedAt)} /> : null}
           </View>
           {item.summary ? (
-            <Typography.Paragraph numberOfLines={2} className="text-text-secondary" style={typeScale.chatDetail}>
+            <Typography.Paragraph
+              numberOfLines={2}
+              className="text-text-secondary"
+              style={fitTallScript(typeScale.chatDetail, item.summary)}
+            >
               {item.summary}
             </Typography.Paragraph>
           ) : null}

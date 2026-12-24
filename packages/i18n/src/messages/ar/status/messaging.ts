@@ -8,6 +8,7 @@ export const messages = {
   "status.messaging.requestRefused":
     "لم تصل رسالة من {name} إلى الوكيل لأن طلبات كثيرة جدًا كانت في الانتظار. أرسلها مرة أخرى عندما يصبح الوكيل متاحًا.",
   "status.messaging.failed": "تعذّر على OpenBot إنهاء هذا الطلب. التفاصيل لدى مضيف OpenBot.",
+  "status.messaging.stalled": "لم يُظهر الوكيل أي تقدّم لمدة طويلة، لذا أنهى OpenBot هذا الطلب. أرسل الرسالة مرة أخرى.",
   "status.messaging.noAnswer": "انتهى OpenBot دون إجابة مكتوبة.",
   "status.messaging.noAgent": "لا يوجد وكيل يستطيع الإجابة هنا بعد. أضف Slack Orchestrator في OpenBot.",
   "status.messaging.delegated": "يعمل زميل على ذلك. ستصل الإجابة هنا.",
@@ -55,6 +56,7 @@ export const messages = {
     "تعذّر على OpenBot ربط هذه المجموعة. الأسباب المحتملة: انتهت صلاحية الرابط، أو وصل خادم OpenBot إلى الحد الأقصى للدردشات، أو أن حساب OpenBot آخر متصل بهذه المجموعة. في OpenBot، انتقل إلى المتجر ← التطبيقات ← Telegram واختر «إضافة إلى مجموعة» مرة أخرى.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "يجيب في Telegram ويسأل الفريق",
+  "status.messaging.whatsappGroupFailed": "تعذّر عليّ إكمال طلبك.",
   "status.messaging.whatsappNoAgent": "لا يوجد وكيل يستطيع الإجابة هنا بعد. أضف WhatsApp Orchestrator في OpenBot.",
   "status.messaging.whatsappApprovalMenu": "أرسل 1 للموافقة أو 2 للرفض.",
   "status.messaging.whatsappStopMenu": "أرسل stop للإيقاف.",

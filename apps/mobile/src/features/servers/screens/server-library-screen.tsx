@@ -11,15 +11,9 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { Chip, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import type { LucideIcon } from "lucide-react-native";
-import FileIcon from "lucide-react-native/icons/file";
-import FileCode from "lucide-react-native/icons/file-code";
-import FileImage from "lucide-react-native/icons/file-image";
-import FilePlay from "lucide-react-native/icons/file-play";
-import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
-import FileText from "lucide-react-native/icons/file-text";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View, type ViewInstance } from "react-native";
+import { Pressable, RefreshControl, useWindowDimensions, View, type ViewInstance } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable, useUniwind } from "uniwind";
@@ -28,6 +22,7 @@ import { useAttachmentFile } from "@/features/chat/components/attachment-preview
 import { ChatGalleryTile } from "@/features/chat/components/chat-image-gallery";
 import { ChatImageViewerProvider, isViewableImage } from "@/features/chat/components/chat-image-viewer";
 import { useAttachmentPreview } from "@/features/chat/components/use-attachment-preview";
+import { useAppDrawer } from "@/features/servers/components/app-drawer-shell";
 import { LibraryPathCapsule, useLibraryCapsuleRoom } from "@/features/servers/components/library-path-capsule";
 import { ServerLoadFailedView } from "@/features/servers/components/server-load-failed-view";
 import { ServerUnavailableView } from "@/features/servers/components/server-unavailable-view";
@@ -49,6 +44,15 @@ import { haptics } from "@/shared/lib/haptics";
 import { isAndroid, longPressDelay } from "@/shared/lib/platform";
 import { useText } from "@/shared/lib/text";
 import { typeScale } from "@/shared/lib/type-scale";
+import {
+  FileCode,
+  File as FileIcon,
+  FileImage,
+  FilePlay,
+  FileSpreadsheet,
+  FileText,
+  type OpenBotIcon,
+} from "@/shared/ui/icons";
 
 const PADDING = 20;
 const GAP = 6;
@@ -67,7 +71,7 @@ const TYPE_LABEL = {
   other: "mobile.server.library.type.other",
 } as const satisfies Record<FileTypeFilter, MobileTextKey>;
 
-const TYPE_ICON: Record<FileType, LucideIcon> = {
+const TYPE_ICON: Record<FileType, OpenBotIcon> = {
   images: FileImage,
   documents: FileText,
   code: FileCode,
@@ -135,7 +139,7 @@ export function ServerLibraryScreen() {
   const caption =
     place.kind === "folder"
       ? [placeAgent, ...folderPath.slice(0, -1).map((folder) => folder.name)].join(" / ")
-      : server?.name;
+      : undefined;
   const segments =
     place.kind === "all"
       ? [t("mobile.server.library.folders.allFiles")]
@@ -308,15 +312,17 @@ function TypeFilters({
   value: FileTypeFilter;
   onChange: (type: FileTypeFilter) => void;
 }) {
+  const { openingGesture } = useAppDrawer();
   const { t, format } = useText();
   const [foreground, background] = useThemeColor(["foreground", "background"]);
   const types = FILE_TYPE_FILTER_VALUES.filter((type) => type === "all" || counts[type] > 0);
   return (
     <ScrollView
       horizontal
+      block={openingGesture}
       showsHorizontalScrollIndicator={false}
       accessibilityLabel={t("mobile.server.library.fileType")}
-      contentContainerClassName="gap-2 px-5 pb-3"
+      contentContainerStyle={{ gap: 8, paddingHorizontal: 20, paddingBottom: 12 }}
     >
       {types.map((type) => {
         const active = type === value;

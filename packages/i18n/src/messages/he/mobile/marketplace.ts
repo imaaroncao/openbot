@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "מותקן",
   "mobile.marketplace.row.installed": "{name}, מותקן",
   "mobile.marketplace.empty": "שום דבר לא תואם. יש לנקות את המסנן או לשנות את החיפוש.",
+  "mobile.marketplace.emptySearch": "שום דבר לא תואם. יש לשנות את החיפוש.",
+  "mobile.marketplace.library.title": "מיומנויות בשרת הזה",
+  "mobile.marketplace.library.loadFailed": "לא ניתן לטעון את המיומנויות בשרת הזה.",
   "mobile.marketplace.loadFailed": "החנות לא נטענה.",
   "mobile.marketplace.loadMore": "טעינת עוד",
   "mobile.marketplace.installFailed": "ההתקנה לא הושלמה.",
@@ -110,6 +113,7 @@ export const messages = {
   "mobile.marketplace.app.connected": "מחובר",
   "mobile.marketplace.app.connectedHint":
     "הסוכנים שלך יכולים להשתמש באפליקציה הזו. אפשר לנהל אותה בהגדרות ה-MCP של השרת.",
+  "mobile.marketplace.app.connectAgainHint": "השרת שומר את ההתחברות. כדי להוסיף את האפליקציה, חזור על אותו שלב.",
   "mobile.marketplace.app.connectFailed": "האפליקציה לא התחברה.",
   "mobile.marketplace.app.linkInvalid": "יש להשתמש בקישור https ב-{hostname}.",
   "mobile.marketplace.app.docs": "קבלת מפתח",

@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect";
 import type { AgentStore } from "../agent-store";
 import { type ConversationMarkerExclusions, ConversationReadStore } from "../conversation-read-store";
 import { mergeConversationSnapshots } from "../conversation-snapshots";
+import type { ConversationPageOptions } from "../database/conversation-queries";
 import { causeHelpers } from "../effect-boundary";
 import type { ConversationRuntime } from "./conversation-runtime";
 import type { MailboxSync } from "./mailbox-sync";
@@ -41,8 +42,12 @@ export class ConversationReader {
     this.#hooks = options.hooks;
   }
 
+  #existingAgent(id: string) {
+    return this.#store.existing(id).pipe(toConversationReadFailed);
+  }
+
   readonly read = Effect.fn("ConversationReader.read")(function* (this: ConversationReader, agentId: string) {
-    const agent = yield* this.#store.existing(agentId).pipe(toConversationReadFailed);
+    const agent = yield* this.#existingAgent(agentId);
     return yield* readerStep(() => {
       this.#hooks.saveStreamedText(agentId);
       const persisted = this.#store.database.readConversation(agentId, agent.threadId);
@@ -68,18 +73,38 @@ export class ConversationReader {
     });
   }, Effect.uninterruptible);
 
+  #preparePage(agent: AgentSummary): void {
+    this.#hooks.saveStreamedText(agent.id);
+    this.#mailboxSync.reconcilePersistedMailboxMessages(agent);
+  }
+
+  readonly readMetadataFor = Effect.fn("ConversationReader.readMetadataFor")(function* (
+    this: ConversationReader,
+    agentId: string,
+    memberId: string,
+    options: ConversationMarkerExclusions,
+  ) {
+    const agent = yield* this.#existingAgent(agentId);
+    return yield* readerStep(() => {
+      this.#preparePage(agent);
+      return {
+        ...this.#store.database.readConversationMetadata(agentId, agent.threadId, options),
+        readState: this.#reads.readStateForThread(memberId, agent.threadId, options),
+      };
+    });
+  }, Effect.uninterruptible);
+
   readonly readPageFor = Effect.fn("ConversationReader.readPageFor")(function* (
     this: ConversationReader,
     agentId: string,
     memberId: string,
     anchor: ConversationPageAnchor = { type: "latest" },
     limit = 50,
-    options: ConversationMarkerExclusions = {},
+    options: ConversationPageOptions = {},
   ) {
-    const agent = yield* this.#store.existing(agentId).pipe(toConversationReadFailed);
+    const agent = yield* this.#existingAgent(agentId);
     return yield* readerStep(() => {
-      this.#hooks.saveStreamedText(agentId);
-      this.#mailboxSync.reconcilePersistedMailboxMessages(agent);
+      this.#preparePage(agent);
       const page = this.#store.database.readConversationPage(agentId, agent.threadId, anchor, limit, options);
       this.#mailboxSync.refreshPage(page);
       return {
@@ -135,7 +160,7 @@ export class ConversationReader {
     throughMessageId: string | null,
     options: ConversationMarkerExclusions = {},
   ) {
-    const agent = yield* this.#store.existing(agentId).pipe(toConversationReadFailed);
+    const agent = yield* this.#existingAgent(agentId);
     return yield* readerStep(() => {
       const previous = this.#reads.readStateForThread(memberId, agent.threadId, options).throughMessageId;
       const state = this.#reads.markReadForThread(memberId, agent.threadId, throughMessageId, options);
@@ -160,7 +185,7 @@ export class ConversationReader {
     fromMessageId: string | null = null,
     options: ConversationMarkerExclusions = {},
   ) {
-    const agent = yield* this.#store.existing(agentId).pipe(toConversationReadFailed);
+    const agent = yield* this.#existingAgent(agentId);
     return yield* readerStep(() => {
       const state = this.#reads.markUnreadForThread(memberId, agent.threadId, fromMessageId, options);
       this.#hooks.emit(

@@ -8,7 +8,7 @@ import type { HostTruthCopy } from "../src/server/host-truth-object";
 import { RemoteControlPlane, type RemoteFailure } from "../src/server/remote-control-plane";
 import { SessionCache } from "../src/server/session-cache";
 import { sessionTruth } from "../src/server/session-truth";
-import { flushTicketTruthCounts } from "../src/server/ticket-truth";
+import { flushTruthCounts } from "../src/server/truth-counters";
 import type { AuthUser } from "../src/server/types";
 import { countedDatabase, type D1Call, type D1Count, MeasuredHostState } from "./host-state-object-worker";
 import { MeasuredAccountLive } from "./measured-account-live";
@@ -137,7 +137,7 @@ async function run(plane: RemoteControlPlane, request: ProbeRequest, env: ProbeE
       return { ok: true, rows };
     }
     case "flush": {
-      await Effect.runPromise(flushTicketTruthCounts({ DB: env.DB }, Date.now()));
+      await Effect.runPromise(flushTruthCounts({}, env.DB, Date.now()));
       return { ok: true };
     }
     case "counters": {
@@ -188,28 +188,32 @@ export default {
       sessionTruth: sessionTruth(bindings, schedule),
     });
     let result: Awaited<ReturnType<typeof run>> | undefined;
+    let foreground: D1Call[] = [];
+    let background = 0;
+    const runAll = async () => {
+      result = await run(plane, body.request, env, auth);
+      foreground = calls.splice(0);
+      if (body.options.dropBackground) {
+        background = scheduled.length;
+        scheduled.length = 0;
+      }
+      for (let effect = scheduled.shift(); effect; effect = scheduled.shift()) {
+        background += 1;
+        await Effect.runPromise(Effect.exit(effect));
+      }
+    };
     const bookmark = body.options.bookmark;
     if (bookmark === undefined) {
-      result = await run(plane, body.request, env, auth);
+      await runAll();
     } else {
       const probe = new Request("https://probe.test/", {
         method: "POST",
         headers: { [ACCOUNT_BOOKMARK_HEADER]: bookmark },
       });
       await withD1RequestSession(probe, database, async () => {
-        result = await run(plane, body.request, env, auth);
+        await runAll();
         return new Response(null, { status: 204 });
       });
-    }
-    const foreground = calls.splice(0);
-    let background = 0;
-    if (body.options.dropBackground) {
-      background = scheduled.length;
-      scheduled.length = 0;
-    }
-    for (let effect = scheduled.shift(); effect; effect = scheduled.shift()) {
-      background += 1;
-      await Effect.runPromise(Effect.exit(effect));
     }
     return Response.json({ ...result, background, d1: foreground, backgroundD1: calls });
   },

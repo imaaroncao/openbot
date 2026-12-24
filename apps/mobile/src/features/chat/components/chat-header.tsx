@@ -2,9 +2,6 @@ import { GlassView } from "expo-glass-effect";
 import { router, Stack } from "expo-router";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ArrowLeft from "lucide-react-native/icons/arrow-left";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
-import Trash from "lucide-react-native/icons/trash";
 import { memo, useMemo } from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,10 +22,12 @@ import { toolbarMenuItems } from "@/shared/components/toolbar-menu-items";
 import { haptics } from "@/shared/lib/haptics";
 import { BAR_BUTTON_SIZE, NATIVE_BAR_BUTTON_TOP, NATIVE_BAR_HEIGHT, useBarTop } from "@/shared/lib/native-bar";
 import { isIOS } from "@/shared/lib/platform";
+import { fitTallScript } from "@/shared/lib/tall-script";
 import { useText } from "@/shared/lib/text";
 import { MIRROR_IN_RTL } from "@/shared/lib/text-direction";
 import { typeScale } from "@/shared/lib/type-scale";
 import { useVerticalBarShown } from "@/shared/lib/vertical-bar";
+import { ArrowLeft, Ellipsis, Trash2 as Trash } from "@/shared/ui/icons";
 import type { ChatTarget } from "../model/chat-target";
 
 const TITLE_PILL_MAX_WIDTH = 200;
@@ -141,7 +140,11 @@ export const ChatHeader = memo(function ChatHeader({
     threadSubtitle === null ? (
       <>
         {picture}
-        <Typography.Paragraph className="font-semibold min-w-0 shrink" numberOfLines={1} style={typeScale.rowTitle}>
+        <Typography.Paragraph
+          className="font-semibold min-w-0 shrink"
+          numberOfLines={1}
+          style={fitTallScript(typeScale.rowTitle, title ?? target.name)}
+        >
           {title ?? target.name}
         </Typography.Paragraph>
       </>

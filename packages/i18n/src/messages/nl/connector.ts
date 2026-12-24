@@ -65,6 +65,19 @@ export const messages = {
   "connector.github.disconnectEffectKeptHost": "Chats, bestanden en het geheugen van agents blijven op {host}.",
   "connector.github.keepConnected": "Verbonden houden",
   "connector.github.close": "Sluiten",
+  "connector.github.accountsTitle": "Accounts",
+  "connector.github.accountsDescription":
+    "Agents gebruiken het account dat bij elke repository kan. Het eerste account is de standaard.",
+  "connector.github.addAccount": "Account toevoegen",
+  "connector.github.addAccountHint":
+    "GitHub is geopend in je browser. Meld je daar aan met het account dat je wilt toevoegen en typ dan de code.",
+  "connector.github.removeAccount": "Verwijderen",
+  "connector.github.removeAccountLabel": "@{login} verwijderen",
+  "connector.github.removeAccountConfirmTitle": "@{login} verwijderen?",
+  "connector.github.removeAccountConfirmDescription":
+    "Agents verliezen de repositories die alleen @{login} kan bereiken. De andere GitHub-accounts blijven verbonden.",
+  "connector.github.disconnectAllDescription": "Ontkoppelen verwijdert alle GitHub-accounts van deze computer.",
+  "connector.github.disconnectAllDescriptionHost": "Ontkoppelen verwijdert alle GitHub-accounts van {host}.",
   "connector.dangerZone": "Gevarenzone",
   "connector.statusUnknown": "Onbekend",
   "connector.readFailed": "OpenBot kan de status van deze verbinding niet lezen.",
@@ -331,6 +344,7 @@ export const messages = {
     "Koppel een WhatsApp-nummer aan deze server. De WhatsApp Orchestrator vraagt de juiste agent en antwoordt.",
   "connector.whatsapp.statusConnected": "Verbonden",
   "connector.whatsapp.statusAttention": "Aandacht nodig",
+  "connector.whatsapp.statusReconnecting": "Verbindt opnieuw",
   "connector.whatsapp.summaryConnected": {
     one: "{count} nummer · WhatsApp Orchestrator antwoordt",
     other: "{count} nummers · WhatsApp Orchestrator antwoordt",
@@ -339,6 +353,7 @@ export const messages = {
     one: "{count} nummer · Nog geen agent antwoordt",
     other: "{count} nummers · Nog geen agent antwoordt",
   },
+  "connector.whatsapp.summaryReconnecting": "OpenBot maakt opnieuw verbinding met WhatsApp",
   "connector.whatsapp.attentionTitle": {
     one: "{count} nummer heeft aandacht nodig",
     other: "{count} nummers hebben aandacht nodig",
@@ -358,6 +373,8 @@ export const messages = {
     "WhatsApp heeft deze server uit de gekoppelde apparaten verwijderd. Koppel het nummer opnieuw.",
   "connector.whatsapp.helpError":
     "OpenBot kan WhatsApp op dit nummer niet bereiken. Verbind opnieuw of koppel het nummer los.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot is de verbinding met WhatsApp kwijt en maakt zelf opnieuw verbinding. Berichten van agents wachten een paar minuten.",
   "connector.whatsapp.helpKeysUnreadable":
     "OpenBot kan de opgeslagen sleutels van dit nummer niet lezen. Koppel het nummer opnieuw.",
   "connector.whatsapp.retryAt": "WhatsApp vroeg OpenBot te wachten. Het probeert het opnieuw om {time}.",
@@ -381,6 +398,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "Statusreacties",
   "connector.whatsapp.statusReactionsDescription":
     "OpenBot reageert met 👀 als er een bericht binnenkomt en met ✅ als het antwoord klaar is. Zet dit uit om geen reacties te sturen.",
+  "connector.whatsapp.privateGroupFailures": "Foutmeldingen uit groepen privé versturen",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot stuurt de melding met de groepsnaam en het tijdstip naar “Bericht aan jezelf”. De groep krijgt geen melding of ❌-reactie.",
+  "connector.whatsapp.failureLanguage": "Taal van de melding",
   "connector.whatsapp.orchestratorTitle": "WhatsApp Orchestrator",
   "connector.whatsapp.orchestratorDescription":
     "Deze agent ontvangt de berichten voor OpenBot van al je gekoppelde nummers. Korte berichten beantwoordt hij zelf, ander werk geeft hij aan de juiste agent, en hij antwoordt in WhatsApp.",
@@ -480,11 +501,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "Toegevoegd",
   "connector.whatsapp.requestsTitle": "Verzoeken voor {number}",
   "connector.whatsapp.requestsDescription":
-    "Deze mensen schreven naar het nummer en kregen een code. Keur een persoon alleen goed als die je dezelfde code gaf.",
+    "Deze mensen schreven naar het nummer en kregen een code. Keur een persoon alleen goed als die je dezelfde code gaf. Als je een verzoek weigert, kan de persoon opnieuw schrijven en een nieuwe code krijgen.",
   "connector.whatsapp.requestsEmpty": "Geen verzoeken.",
   "connector.whatsapp.requestDetail": "Code {code} · {number}",
   "connector.whatsapp.approve": "Goedkeuren",
   "connector.whatsapp.deny": "Weigeren",
+  "connector.whatsapp.deniedToast": "Verzoek van {name} geweigerd",
+  "connector.whatsapp.deniedToastDetail": "Als deze persoon opnieuw schrijft, verschijnt hier een nieuw verzoek.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "Deel een aparte 1Password-kluis met OpenBot via een serviceaccount, zodat agents kunnen inloggen op sites in de OpenBot-browser.",

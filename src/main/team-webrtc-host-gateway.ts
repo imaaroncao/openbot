@@ -8,6 +8,7 @@ import { createOpenBotLogger } from "@openbot/logging";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Scope } from "effect";
 import { RemoteWorkflowError } from "./remote-service-effects";
 import type { TeamWebRtcBridge } from "./team-webrtc-bridge";
+import { TeamWebRtcHeldUploads } from "./team-webrtc-held-uploads";
 import { type IncomingConnection, TeamWebRtcHostPeer, type TeamWebRtcHostPeerOptions } from "./team-webrtc-host-peer";
 
 interface TeamWebRtcHostGatewayOptions extends TeamWebRtcHostPeerOptions {
@@ -120,6 +121,7 @@ class HostSignal extends Context.Service<
 export class TeamWebRtcHostGateway {
   readonly #options: TeamWebRtcHostGatewayOptions;
   readonly #bridge: TeamWebRtcBridge;
+  readonly #heldUploads: TeamWebRtcHeldUploads;
   readonly #runtime: ManagedRuntime.ManagedRuntime<HostSignal, never>;
   readonly #connectionScope = Scope.makeUnsafe();
   readonly #operations = new Set<Fiber.Fiber<void, RemoteWorkflowError>>();
@@ -144,6 +146,7 @@ export class TeamWebRtcHostGateway {
   #signalEnded = false;
   #signalHomed = false;
   #signalMoves = 0;
+  #signalReadies = 0;
   #signalHomeUnconfirmed = false;
   #signalHomeChecks = 0;
   #signalRenewalRefused = false;
@@ -154,6 +157,7 @@ export class TeamWebRtcHostGateway {
 
   constructor(options: TeamWebRtcHostGatewayOptions) {
     this.#options = options;
+    this.#heldUploads = new TeamWebRtcHeldUploads(options.transferDirectory);
     this.#bridge = options.bridge;
     this.#runtime = ManagedRuntime.make(
       HostSignal.layer(
@@ -238,7 +242,7 @@ export class TeamWebRtcHostGateway {
       this.#cancelSignalLostReport();
       if (this.#connecting) yield* Fiber.interrupt(this.#connecting);
       if (this.#signalRecovery) yield* Fiber.interrupt(this.#signalRecovery);
-      yield* this.#clearPeers();
+      yield* this.#clearPeers(false);
       yield* Fiber.awaitAll([...this.#pendingConnections]);
       if (hostId) yield* this.#bridge.disconnect(hostId);
     }).pipe(
@@ -421,7 +425,7 @@ export class TeamWebRtcHostGateway {
     Effect.forEach([...this.#peers.values()], (peer) => peer.revokeSession(sessionId), {
       concurrency: "unbounded",
       discard: true,
-    }),
+    }).pipe(Effect.andThen(this.#heldUploads.dropSession(sessionId))),
   );
 
   hasActiveTransfers(): boolean {
@@ -451,27 +455,34 @@ export class TeamWebRtcHostGateway {
   }, Effect.uninterruptible).bind(this);
 
   #retire(peer: TeamWebRtcHostPeer): void {
-    const fiber = this.#runtime.runFork(peer.dispose());
+    const fiber = this.#runtime.runFork(peer.replace());
     this.#retiring.add(fiber);
     fiber.addObserver(() => this.#retiring.delete(fiber));
   }
 
-  readonly #clearPeers = Effect.fn("HostGateway.clearPeers")(function* (this: TeamWebRtcHostGateway) {
+  readonly #clearPeers = Effect.fn("HostGateway.clearPeers")(function* (this: TeamWebRtcHostGateway, dropped: boolean) {
     const peers = [...this.#peers.values()];
     this.#peers.clear();
-    yield* Effect.forEach(peers, (peer) => peer.dispose(), { concurrency: "unbounded", discard: true });
+    yield* Effect.forEach(peers, (peer) => (dropped ? peer.drop() : peer.dispose()), {
+      concurrency: "unbounded",
+      discard: true,
+    });
     yield* Fiber.awaitAll([...this.#retiring]);
+    yield* this.#heldUploads.dropAll();
   });
 
   readonly #onIncoming = (peerId: string, connection: IncomingConnection): void => {
     if (connection.hostId !== this.#hostId || this.#localApiPort === null || peerId === this.#hostId) return;
     let peer = this.#peers.get(peerId);
     if (!peer) {
-      peer = new TeamWebRtcHostPeer(this.#options, {
-        peerId,
-        hostId: connection.hostId,
-        localApiPort: this.#localApiPort,
-      });
+      peer = new TeamWebRtcHostPeer(
+        { ...this.#options, heldUploads: this.#heldUploads },
+        {
+          peerId,
+          hostId: connection.hostId,
+          localApiPort: this.#localApiPort,
+        },
+      );
       this.#peers.set(peerId, peer);
     }
     const fiber = this.#runtime.runFork(peer.incoming(connection));
@@ -484,7 +495,7 @@ export class TeamWebRtcHostGateway {
       this.#signalEnded = true;
       this.#cancelSignalMove();
       this.#cancelSignalLostReport();
-      const fiber = this.#runtime.runFork(this.#clearPeers());
+      const fiber = this.#runtime.runFork(this.#clearPeers(true));
       this.#operations.add(fiber);
       fiber.addObserver(() => this.#operations.delete(fiber));
       if (!this.#connecting && !this.#signalRecovery)
@@ -517,6 +528,7 @@ export class TeamWebRtcHostGateway {
 
   readonly #onSignalReady = (peerId: string): void => {
     if (peerId !== this.#hostId) return;
+    this.#signalReadies += 1;
     this.#signalMoves = 0;
     this.#signalHealthFailures = 0;
     this.#cancelSignalMove();
@@ -589,7 +601,7 @@ export class TeamWebRtcHostGateway {
     logger.warn(`Host Signal socket is not ready after ${this.#lastSignalEnd ?? "a close"}; it asks for a new home.`);
     this.#signalMoves += 1;
     const fiber = this.#runtime.runFork(
-      this.#recoverSignal(hostId, this.#signalUrl ?? undefined, false, true).pipe(
+      this.#recoverSignal(hostId, this.#signalUrl ?? undefined, false, true, this.#signalReadies).pipe(
         Effect.catch(({ cause }) =>
           Effect.sync(() => {
             if (this.#hostId !== hostId) return;
@@ -710,13 +722,15 @@ export class TeamWebRtcHostGateway {
     failedSignalUrl?: string,
     onlyToMove = false,
     keepsOpenPeers = false,
+    readiesAtMove?: number,
   ): Effect.fn.Return<void, RemoteWorkflowError, HostSignal> {
     const renew = this.#options.renewSignal;
     if (!renew) return;
     const bootstrap = yield* renew(hostId, failedSignalUrl);
     if (this.#hostId !== hostId) return;
     this.#forgetSignalHomeDoubt();
-    if (failedSignalUrl !== undefined && bootstrap.signalUrl === failedSignalUrl && !this.#signalEnded) return;
+    const sameHome = failedSignalUrl !== undefined && bootstrap.signalUrl === failedSignalUrl && !this.#signalEnded;
+    if (sameHome && readiesAtMove !== this.#signalReadies) return;
     if (onlyToMove && bootstrap.signalUrl === this.#signalUrl && !this.#signalEnded) return;
     if (keepsOpenPeers && !this.#signalEnded) {
       const moved = yield* HostSignal.use((signal) => signal.move(hostId, bootstrap.signalUrl, bootstrap.ticket)).pipe(
@@ -733,9 +747,11 @@ export class TeamWebRtcHostGateway {
         this.#signalHome = ticketSignalHome(bootstrap.ticket);
         return;
       }
+      if (sameHome && !this.#signalEnded)
+        return yield* new RemoteWorkflowError({ cause: new Error(sourceText("error.remote.signalTimeout")) });
       logger.warn("Host Signal move did not get ready; the host connects again without its peers.");
     }
-    yield* this.#clearPeers();
+    yield* this.#clearPeers(true);
     yield* HostSignal.use((signal) => signal.disconnect(hostId)).pipe(Effect.catch(() => Effect.void));
     if (this.#hostId !== hostId) return;
     this.#signalUrl = bootstrap.signalUrl;

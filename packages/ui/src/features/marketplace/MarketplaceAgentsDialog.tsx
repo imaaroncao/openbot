@@ -3,9 +3,11 @@ import { assignedSkillCount } from "@openbot/contracts/ipc";
 import { Badge, Button, Checkbox, Dialog, IconButton, Input, Plus, Search, Text, X } from "@openbot/ui";
 import { createScrollFades } from "@openbot/ui/components/createScrollFades";
 import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
+import { agentTint } from "@openbot/ui/features/agents/agent-tint";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createSignal, createStore, createUniqueId, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+import { createDragScrollStep } from "../../components/createDragScroll";
 import { SkillMark } from "./MarketplaceParts";
 import type { MarketplaceAgent, MarketplaceModel, MarketplaceSkillRef } from "./marketplace-model";
 import { agentsWith, matches, useSkillWords } from "./marketplace-skill-state";
@@ -62,16 +64,22 @@ function createDragCheck(props: {
     state.to = index;
     paint(state);
   };
-  const scroll = () => {
+  const scrollStep = createDragScrollStep();
+  const scroll = (time: number) => {
     frame = 0;
     if (!drag || !list) return;
     const rect = list.getBoundingClientRect();
     const above = rect.top + DRAG_EDGE - drag.y;
     const below = drag.y - (rect.bottom - DRAG_EDGE);
-    const step = above > 0 ? -above : Math.max(below, 0);
-    if (step === 0) return;
-    list.scrollTop += step / 2;
-    follow(drag);
+    const speed = above > 0 ? -above : Math.max(below, 0);
+    const step = scrollStep(speed / 2, time);
+    if (speed === 0) return;
+    if (step) {
+      const before = list.scrollTop;
+      list.scrollTop += step;
+      if (list.scrollTop === before) return;
+      follow(drag);
+    }
     frame = requestAnimationFrame(scroll);
   };
   const end = () => {
@@ -170,6 +178,7 @@ export function AgentSearchList(props: {
   const shown = () => props.agents.filter((agent) => matches(search(), `${agent.name} ${agent.title ?? ""}`));
   const open = () => shown().filter((agent) => !props.blocked(agent));
   const allOn = () => open().length > 0 && open().every((agent) => props.checked(agent.id));
+  const someOn = () => !allOn() && open().some((agent) => props.checked(agent.id));
   const checkedCount = () => props.agents.filter((agent) => props.checked(agent.id)).length;
   const allLabel = () =>
     search().trim()
@@ -204,6 +213,7 @@ export function AgentSearchList(props: {
           <Checkbox
             id={`${id}-all`}
             checked={allOn()}
+            mixed={someOn()}
             disabled={open().length === 0}
             onChange={(event) => set(shown(), event.currentTarget.checked)}
           />
@@ -242,6 +252,7 @@ export function AgentSearchList(props: {
                   <Checkbox
                     id={`${id}-${agent().id}`}
                     checked={props.checked(agent().id)}
+                    tint={agentTint(agent())}
                     disabled={props.blocked(agent())}
                     onChange={(event) => set([agent()], event.currentTarget.checked)}
                   />

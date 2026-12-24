@@ -34,6 +34,7 @@ export interface ContextUsageView {
   estimated?: boolean;
   sizeUnknown?: boolean;
   compacting: boolean;
+  compacted?: boolean;
   lastCompaction?: { beforeTokens: number; afterTokens: number } | undefined;
   categories?: readonly { category: AgentContextCategory; tokens: number }[] | undefined;
 }
@@ -48,6 +49,7 @@ export function contextUsageView(state: AgentContextState | undefined): ContextU
   return {
     ...usage,
     compacting: compaction?.status === "running",
+    compacted: compaction?.status === "completed",
     ...(compaction?.status === "completed" &&
     compaction.beforeTokens !== undefined &&
     compaction.afterTokens !== undefined
@@ -78,10 +80,17 @@ function usedShare(usage: ContextUsageView): number {
   return usage.windowTokens > 0 ? Math.min(1, Math.max(0, usage.usedTokens / usage.windowTokens)) : 0;
 }
 
+const WARNING_SHARE_OF_COMPACTION = 0.875;
+const WARNING_SHARE_WITHOUT_COMPACTION_POINT = 0.8;
+
 function meterLevel(usage: ContextUsageView): "quiet" | "normal" | RadialProgressTone {
   const share = usedShare(usage);
   if (!usage.nativeManaged && usage.autoCompactAt === null && share >= 0.9) return "danger";
-  if (share >= (usage.autoCompactAt ?? 0.9) - 0.1) return "warning";
+  const warningAt =
+    usage.autoCompactAt === null
+      ? WARNING_SHARE_WITHOUT_COMPACTION_POINT
+      : usage.autoCompactAt * WARNING_SHARE_OF_COMPACTION;
+  if (share >= warningAt) return "warning";
   return share < 0.5 ? "quiet" : "normal";
 }
 
@@ -222,6 +231,9 @@ export function ContextUsageMeter(props: {
                   )}
                 </Show>
               </Popover.Description>
+              <Show when={props.newChat && props.usage.compacted}>
+                <p class="context-meter-note">{t("composer.context.newChatHint")}</p>
+              </Show>
             </Show>
             <Show when={compactError()}>
               {(message) => (

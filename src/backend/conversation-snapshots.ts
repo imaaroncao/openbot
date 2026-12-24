@@ -10,6 +10,7 @@ import {
   AGENT_EXCHANGE_ITEM_TYPE,
   mergeImageGenerationInfo,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
+  ROUTINE_REPORTED_ANSWER_ITEM_TYPE,
 } from "@openbot/contracts/ipc";
 import { isString } from "@openbot/contracts/runtime-values";
 import { displayMessageReferences, type TeammatePrompt, teammatePrompts } from "./agent/delivery-content";
@@ -19,6 +20,8 @@ import {
   isImageGenerationItem,
   isVideoGenerationItem,
 } from "./agent/image-generation";
+import { TOOL_VIEW_NOTE_TAG } from "./agent/prompts";
+import { turnStartedAt } from "./delivery-turn-start";
 import type { DeliveryContext } from "./mailbox-store";
 import type { ThreadItem } from "./protocol";
 
@@ -53,7 +56,8 @@ export function messagesFromThreadItems(
       if (!text) continue;
       const row = { id: item.id, turnId: turn.id, text, createdAt };
       if (delivery) messages.push(promptMessage(delivery, row));
-      else if (text.trimStart().startsWith(REALTIME_DELEGATION)) continue;
+      else if (text.trimStart().startsWith(REALTIME_DELEGATION) || text.trimStart().startsWith(TOOL_VIEW_NOTE_TAG))
+        continue;
       else {
         const teammates = teammatePrompts(text).map((teammate) => ({
           teammate,
@@ -177,6 +181,7 @@ export function promptMessage(
   return {
     id: delivery?.id ?? row.id,
     turnId: row.turnId,
+    ...turnStartedAt(context?.turnStarts, row.turnId),
     author: delivery?.sender.kind === "agent" ? "agent" : "user",
     source: delivery?.sender.kind === "agent" ? "agent" : "user",
     senderAgentId: delivery?.sender.kind === "agent" ? delivery.sender.agentId : undefined,
@@ -291,6 +296,10 @@ function mergeConversationMessages(
         ? {
             ...previous,
             ...message,
+            ...(previous.itemType === ROUTINE_REPORTED_ANSWER_ITEM_TYPE ||
+            previous.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE
+              ? { itemType: previous.itemType }
+              : {}),
             ...(exchange ? { exchange } : {}),
             attachments: message.attachments ?? previous.attachments,
             imageGeneration: mergeImageGenerationInfo(previous.imageGeneration, message.imageGeneration),
@@ -311,10 +320,12 @@ function reconcileClaudeHistoryMessages(
   const storedMessages = new Map(stored.map((message) => [message.id, message]));
   const turns = new Map<string, ConversationMessage[]>();
   const storedNarrationTurns = new Set<string>();
+  const storedNarrationTexts = new Set<string>();
   for (const message of stored) {
     if (!message.turnId) continue;
-    const quietNarration =
-      message.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE && message.id.startsWith(`${message.turnId}:narration:`);
+    const narrationId = message.id.startsWith(`${message.turnId}:narration:`);
+    if (narrationId) storedNarrationTexts.add(`${message.turnId}\n${message.text.trim()}`);
+    const quietNarration = narrationId && message.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE;
     if (isClaudeNarration(message) || quietNarration) storedNarrationTurns.add(message.turnId);
   }
   const storedReasoning = new Map<string, ConversationMessage>();
@@ -324,8 +335,13 @@ function reconcileClaudeHistoryMessages(
   }
   const importedNarration = new Map<string, ConversationMessage[]>();
   const importedReasoning = new Map<string, ConversationMessage[]>();
+  const omitted = new Set<string>();
   for (const message of imported) {
     if (isClaudeReasoning(message) && message.turnId) {
+      if (storedNarrationTexts.has(`${message.turnId}\n${message.text.trim()}`)) {
+        omitted.add(message.id);
+        continue;
+      }
       const parts = importedReasoning.get(message.turnId) ?? [];
       parts.push(message);
       importedReasoning.set(message.turnId, parts);
@@ -343,7 +359,6 @@ function reconcileClaudeHistoryMessages(
     turns.set(message.turnId, parts);
   }
   const replacements = new Map<string, ConversationMessage>();
-  const omitted = new Set<string>();
   const appended: ConversationMessage[] = [];
   const omitNarrationShownLive = (turnId: string, narration: readonly ConversationMessage[]) => {
     if (!storedNarrationTurns.has(turnId)) return;
@@ -424,11 +439,13 @@ function isClaudeNarration(message: ConversationMessage): boolean {
 function isClaudeAnswer(message: ConversationMessage): boolean {
   return (
     message.author === "assistant" &&
-    (message.itemType === "agentMessage" || message.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE)
+    (message.itemType === "agentMessage" ||
+      message.itemType === ROUTINE_QUIET_ANSWER_ITEM_TYPE ||
+      message.itemType === ROUTINE_REPORTED_ANSWER_ITEM_TYPE)
   );
 }
 
-function isClaudeReasoning(message: ConversationMessage): boolean {
+export function isClaudeReasoning(message: ConversationMessage): boolean {
   return message.author === "assistant" && message.itemType === "commentary" && message.id.endsWith(":reasoning");
 }
 
@@ -443,11 +460,15 @@ export function isClaudeCompactionSummary(text: string): boolean {
 }
 
 export function isClaudeLocalCommand(text: string): boolean {
-  return /^<(?:command-name|local-command-stdout|local-command-stderr)>/.test(text.trimStart());
+  return (
+    /^<(?:command-name|local-command-stdout|local-command-stderr)>/.test(text.trimStart()) ||
+    /\n<command-name>\/[^<\n]+<\/command-name>\n\s*<command-message>/.test(text)
+  );
 }
 
 export function isClaudeInterruptMarker(text: string): boolean {
-  return /^\[Request interrupted by user[^\]]*\]$/.test(text.trim());
+  const marker = text.trim();
+  return marker.startsWith("[Request interrupted by user") && marker.indexOf("]") === marker.length - 1;
 }
 
 function isStoredClaudeNotice(message: ConversationMessage): boolean {

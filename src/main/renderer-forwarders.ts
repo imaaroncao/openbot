@@ -18,6 +18,7 @@ import {
   type NotificationRules,
   type ServerNotificationLevel,
   type SpeechModelStatus,
+  type UpdateStatus,
   type VoiceLiveEvent,
   type VoiceModelStatus,
   type VoiceServerSettings,
@@ -116,6 +117,17 @@ export interface RendererForwarderDependencies {
 }
 
 const ANSWER_LOOKUP_LIMIT = 20;
+const SELECTED_SERVER_EVENTS: ReadonlySet<AgentEvent["type"]> = new Set([
+  "conversation-page",
+  "conversation-invalidated",
+  "channels-changed",
+  "waits-changed",
+  "usage-changed",
+  "thread-turn-completed",
+  "sidebar-pins-changed",
+  "sidebar-layout-changed",
+  "hidden-agents-changed",
+]);
 const WORKFLOW_NOTICE_LENGTH = 200;
 const CHANNEL_READ_GAP_MS = 250;
 
@@ -152,6 +164,19 @@ export function createRendererForwarders({
     return chat.serverId === serverId && chat.agentId === agentId;
   }
 
+  function windowServerId(window: BrowserWindow): string | null {
+    const chat = chatWindowTarget(window);
+    if (chat !== null) return chat.serverId;
+    if (window !== getMainWindow()) return null;
+    return getRemoteServerManager()?.activeServerId ?? LOCAL_SERVER_ID;
+  }
+
+  function windowShowsServerEvent(window: BrowserWindow, serverId: string, event: AgentEvent): boolean {
+    if (!SELECTED_SERVER_EVENTS.has(event.type)) return true;
+    const selected = windowServerId(window);
+    return selected === null || selected === serverId;
+  }
+
   function forwardAgentEvent(serverId: string, event: AgentEvent, bufferedLive = false): void {
     if (serverId === LOCAL_SERVER_ID) getHostAnalytics()?.handleAgentEvent(event);
     const window = getMainWindow();
@@ -159,7 +184,7 @@ export function createRendererForwarders({
     const scoped = bufferedLive ? { serverId, event, bufferedLive } : { serverId, event };
     const agentId = conversationAgentId(event);
     for (const target of appWindows()) {
-      if (windowShowsConversation(target, serverId, agentId)) {
+      if (windowShowsConversation(target, serverId, agentId) && windowShowsServerEvent(target, serverId, event)) {
         sendToRenderer(target, IPC_ENDPOINTS.agent.scopedEvent, scoped);
       }
     }
@@ -420,6 +445,37 @@ export function createRendererForwarders({
   }
 
   async function notifyAgentEvent(serverId: string, received: AgentEvent): Promise<void> {
+    if (received.type === "follow-ups-changed") {
+      if (!received.alert || !replyLevel(serverId)) return;
+      const rules = await savedNotificationRules(serverId);
+      const level = replyLevel(serverId);
+      const current = getMainWindow();
+      if (!level || !current || current.isDestroyed()) return;
+      if (
+        rules
+          ? !notificationRulesAllow(rules, { kind: "workflow", agentId: null, channelId: null }, "computer", Date.now())
+          : level !== "all"
+      )
+        return;
+      if (current.isFocused()) {
+        sendToRenderer(current, IPC_ENDPOINTS.notifications.followUpsNotice, { serverId });
+        return;
+      }
+      if (!Notification.isSupported() || appFocused(current)) return;
+      const translate = getTranslate();
+      const notification = new Notification({
+        title: translate("followUps.title"),
+        body: translate("followUps.alert"),
+      });
+      notification.on("click", () => {
+        const main = getMainWindow();
+        if (!main || main.isDestroyed()) return;
+        showMainWindow(main);
+        sendToRenderer(main, IPC_ENDPOINTS.notifications.followUpsOpened, { serverId });
+      });
+      showRetainedNotification(notification);
+      return;
+    }
     withdrawResolvedNotification(serverId, received);
     if (teammateTurnCompleted(received)) return;
     const sideThread = received.type === "thread-turn-completed" && !received.routine;
@@ -535,7 +591,7 @@ export function createRendererForwarders({
     });
     const ownThreadId = agents.find((agent) => agent.id === content.agentId)?.threadId ?? null;
     if (content.channelId) trackChatNotification(serverId, { channelId: content.channelId }, notification);
-    else if (!routineTaskId && (ownThreadId === null || ownThreadId === content.threadId))
+    else if (ownThreadId === content.threadId || (!routineTaskId && ownThreadId === null))
       trackChatNotification(serverId, { agentId: content.agentId }, notification);
     showRetainedNotification(notification);
   }
@@ -659,8 +715,30 @@ export function createRendererForwarders({
     }
   }
 
-  function forwardUpdateStatus(status: import("@openbot/contracts/ipc").UpdateStatus): void {
-    for (const window of appWindows()) sendToRenderer(window, IPC_ENDPOINTS.update.event, status);
+  const missedUpdateStatuses = new WeakMap<BrowserWindow, UpdateStatus>();
+
+  function sendUpdateStatus(window: BrowserWindow, status: UpdateStatus): void {
+    if (sendToRenderer(window, IPC_ENDPOINTS.update.event, status)) {
+      missedUpdateStatuses.delete(window);
+      return;
+    }
+    if (window.isDestroyed() || window.webContents.isDestroyed() || !window.webContents.isLoadingMainFrame()) return;
+    const waiting = missedUpdateStatuses.has(window);
+    missedUpdateStatuses.set(window, status);
+    if (waiting) return;
+    window.webContents.once("did-stop-loading", () => {
+      const missed = missedUpdateStatuses.get(window);
+      missedUpdateStatuses.delete(window);
+      if (missed) sendUpdateStatus(window, missed);
+    });
+  }
+
+  function forwardUpdateStatus(status: UpdateStatus): void {
+    for (const window of appWindows()) sendUpdateStatus(window, status);
+  }
+
+  function forwardComputerUseState(state: import("@openbot/contracts/ipc").ComputerUseState): void {
+    for (const window of appWindows()) sendToRenderer(window, IPC_ENDPOINTS.computerUse.stateChanged, state);
   }
 
   function forwardUpdatePreference(preference: import("@openbot/contracts/ipc").UpdatePreference): void {
@@ -793,6 +871,13 @@ export function createRendererForwarders({
     for (const target of appWindows()) sendToRenderer(target, IPC_ENDPOINTS.instanceTransfer.uploadProgress, progress);
   }
 
+  function forwardInstanceTransferDownloadProgress(
+    progress: import("@openbot/contracts/ipc").InstanceTransferUploadProgress,
+  ): void {
+    for (const target of appWindows())
+      sendToRenderer(target, IPC_ENDPOINTS.instanceTransfer.downloadProgress, progress);
+  }
+
   function forwardOwnerTransfersChanged(): void {
     const window = getMainWindow();
     if (!window || window.isDestroyed()) return;
@@ -805,15 +890,21 @@ export function createRendererForwarders({
     sendToRenderer(window, IPC_ENDPOINTS.auth.extensionSignInRequestsChanged);
   }
 
+  function notifyAgentMessage(serverId: string, event: AgentEvent): void {
+    void notifyAgentEvent(serverId, event).catch(() => undefined);
+  }
+
   return {
     closeChatNotifications,
     clearShownNotifications,
     forwardAgentEvent,
+    notifyAgentMessage,
     withdrawSettledNotifications,
     forwardWorkflowNotice,
     forwardMachineAlert,
     forwardBrowserDisplayState,
     forwardUpdateStatus,
+    forwardComputerUseState,
     forwardUpdatePreference,
     forwardVoiceModelStatus,
     forwardVoiceStreamTranscript,
@@ -839,6 +930,7 @@ export function createRendererForwarders({
     forwardAttachmentDownload,
     forwardAttachmentImportProgress,
     forwardInstanceTransferUploadProgress,
+    forwardInstanceTransferDownloadProgress,
     forwardOwnerTransfersChanged,
     forwardExtensionSignInRequestsChanged,
   };

@@ -5,13 +5,16 @@ import type { AgentTasks } from "../agent-tasks/agent-tasks";
 import type { MailboxStore } from "../mailbox-store";
 import { type MessageDeleteAccess, MessageDeleteRefused } from "../message-delete";
 import { type StoredStateFailure, storedSync } from "../stored-state-effects";
+import { isPreviewMessage, messagePreview } from "./agent-previews";
 import type { ConversationRuntime } from "./conversation-runtime";
+import { agentNamesById } from "./delivery-content";
 
 export interface MessageDeletionOptions {
   store: AgentStore;
   mailbox: MailboxStore;
   conversation: ConversationRuntime;
   tasks: AgentTasks;
+  agentsChanged: () => void;
 }
 
 const MESSAGE_DELETED_EVENT = "conversation.message-deleted";
@@ -29,12 +32,14 @@ export class MessageDeletion {
   readonly #mailbox: MailboxStore;
   readonly #conversation: ConversationRuntime;
   readonly #tasks: AgentTasks;
+  readonly #agentsChanged: () => void;
 
   constructor(options: MessageDeletionOptions) {
     this.#store = options.store;
     this.#mailbox = options.mailbox;
     this.#conversation = options.conversation;
     this.#tasks = options.tasks;
+    this.#agentsChanged = options.agentsChanged;
   }
 
   readonly delete = Effect.fn("MessageDeletion.delete")(function* (
@@ -48,14 +53,10 @@ export class MessageDeletion {
     if (!access.deleteAny && !sentBy(message, access.memberId))
       return yield* new MessageDeleteRefused({ reason: "forbidden" });
     if (this.#busy(snapshot, message)) return yield* new MessageDeleteRefused({ reason: "busy" });
-    const mailbox = yield* this.#mailbox.deleteShownMessage(agentId, message.id);
-    if (mailbox === "busy") return yield* new MessageDeleteRefused({ reason: "busy" });
-    yield* storedSync(() => {
+    const mailbox = yield* this.#mailbox.deleteShownMessage(agentId, message.id, () => {
       const current = taskId ? this.#tasks.read(agentId, taskId) : this.#conversation.ensureSnapshot(agentId, threadId);
       const activeTurnId =
-        current.threadId === threadId
-          ? current.activeTurnId
-          : this.#store.database.readConversationPage(agentId, threadId, { type: "latest" }, 1).activeTurnId;
+        current.threadId === threadId ? current.activeTurnId : this.#store.database.readActiveTurnId(agentId, threadId);
       const revision = this.#store.database.persistConversationChanges({
         agentId,
         threadId,
@@ -65,11 +66,37 @@ export class MessageDeletion {
         eventType: MESSAGE_DELETED_EVENT,
         detail: { messageId: message.id },
       });
-      const published = this.#conversation.forgetDeletedMessage(agentId, threadId, message.id, revision);
-      if (published) this.#conversation.publishConversation(published);
-      if (taskId) this.#tasks.changed(agentId);
+      const applyPreview =
+        !taskId && current.threadId === threadId && this.#store.get(agentId)?.threadId === threadId
+          ? this.#stagePreview(current, message)
+          : undefined;
+      return () => {
+        applyPreview?.();
+        const published = this.#conversation.forgetDeletedMessage(agentId, threadId, message.id, revision);
+        if (published) this.#conversation.publishConversation(published);
+        if (taskId) this.#tasks.changed(agentId);
+        if (applyPreview) this.#agentsChanged();
+      };
     });
+    if (mailbox === "busy") return yield* new MessageDeleteRefused({ reason: "busy" });
   }, Effect.uninterruptible);
+
+  #stagePreview(current: ConversationSnapshot, message: ConversationMessage): (() => void) | undefined {
+    const names = agentNamesById(this.#store.list());
+    const preview = (item: ConversationMessage) => messagePreview(item, names);
+    const latest = current.messages.findLast(isPreviewMessage);
+    const deletingLatest = latest?.id === message.id;
+    const cached = deletingLatest
+      ? current.messages.findLast((item) => item.id !== message.id && isPreviewMessage(item))
+      : latest;
+    const next =
+      cached ?? this.#store.database.findLastConversationMessage(current.agentId, current.threadId, isPreviewMessage);
+    return this.#store.stagePreview(
+      current.agentId,
+      next ? preview(next) : "",
+      deletingLatest || !next ? undefined : preview(message),
+    );
+  }
 
   #target(input: DeleteConversationMessageInput): DeletionTarget | null {
     const agent = this.#store.list().find((candidate) => candidate.id === input.agentId);

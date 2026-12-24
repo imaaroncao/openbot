@@ -150,6 +150,15 @@ export const STORY_SHARED_TABLES: SharedTable[] = [
 export const STORY_MODELS: ClientAgentModelOption[] = [
   {
     provider: "codex",
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
+    description: "Most capable and intuitive model.",
+    defaultReasoningEffort: "medium",
+    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+    fastServiceTier: "priority",
+  },
+  {
+    provider: "codex",
     id: "gpt-6-luna",
     name: "GPT-6 Luna",
     description: "Fast and efficient for everyday agent work.",
@@ -190,6 +199,14 @@ export const STORY_MODELS: ClientAgentModelOption[] = [
     description: "",
     defaultReasoningEffort: "medium",
     supportedReasoningEfforts: ["medium"],
+  },
+  {
+    provider: "claude",
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
+    description: "Balanced Claude model for general agent work.",
+    defaultReasoningEffort: "medium",
+    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
   },
   {
     provider: "claude",

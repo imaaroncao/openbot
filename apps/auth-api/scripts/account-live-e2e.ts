@@ -34,7 +34,7 @@ const RATE_LIMITERS = [
   "NEAR_RELAY_RATE_LIMITER",
   "NEAR_CREATE_RATE_LIMITER",
 ];
-const USERS = ["alice", "bob", "carol", "dave", "erin", "frank", "gina"] as const;
+const USERS = ["alice", "bob", "carol", "dave", "erin", "frank", "gina", "hana", "ivan"] as const;
 const LARGE_HOST_COUNT = 1_500;
 const LARGE_NAME_LENGTH = 40;
 const TOO_LARGE_HOST_COUNT = 4_000;
@@ -75,7 +75,7 @@ function seedSql(): string {
     ]),
     `INSERT INTO remote_hosts(host_id, owner_user_id, name, machine_token_hash, device_public_key, auth_epoch, created_at, updated_at) VALUES (${quote(HOST_ID)}, 'alice', ${quote(HOST_ID)}, ${quote(tokenHash("host-live-machine-token"))}, 'host-live-device-key', 1, 1, 1);`,
     `INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at) VALUES (${quote(`${HOST_ID}:alice`)}, ${quote(HOST_ID)}, 'alice', 'owner', 'active', 1, 1);`,
-    ...["bob", "erin"].map(
+    ...["bob", "erin", "hana", "ivan"].map(
       (userId) =>
         `INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at) VALUES (${quote(`${HOST_ID}:${userId}`)}, ${quote(HOST_ID)}, ${quote(userId)}, 'member', 'active', 1, 1);`,
     ),
@@ -84,6 +84,8 @@ function seedSql(): string {
     remoteSessionSql("session-bob", "bob", null),
     remoteSessionSql("session-bob-ended", "bob", 1),
     remoteSessionSql("session-erin", "erin", null),
+    remoteSessionSql("session-hana", "hana", null),
+    remoteSessionSql("session-ivan", "ivan", null),
   ].join("\n");
 }
 
@@ -131,6 +133,11 @@ async function startProbe(): Promise<Unstable_DevWorker> {
           { name: "ACCOUNT_LIVE_TICKETS_OFF", class_name: "TicketsOffAccountLive" },
           { name: "ACCOUNT_LIVE_HOSTS_OFF", class_name: "HostsOffAccountLive" },
           { name: "ACCOUNT_LIVE_SIGN_IN", class_name: "SignInStateAccountLive" },
+          { name: "ACCOUNT_LIVE_TRUTH", class_name: "TruthAccountLive" },
+          { name: "ACCOUNT_LIVE_TRUTH_DOWN", class_name: "DownTruthAccountLive" },
+          { name: "ACCOUNT_LIVE_THROWS", class_name: "ThrowingAccountLive" },
+          { name: "HOST_STATE_TRUTH", class_name: "SourceHostState" },
+          { name: "HOST_STATE_DOWN", class_name: "DownHostState" },
         ],
       },
       migrations: [
@@ -141,6 +148,11 @@ async function startProbe(): Promise<Unstable_DevWorker> {
             "TicketsOffAccountLive",
             "HostsOffAccountLive",
             "SignInStateAccountLive",
+            "TruthAccountLive",
+            "DownTruthAccountLive",
+            "ThrowingAccountLive",
+            "SourceHostState",
+            "DownHostState",
           ],
         },
       ],
@@ -242,18 +254,23 @@ function liveClient(url: string, headers: Record<string, string>): Promise<LiveC
   });
 }
 
-function upgradeStatus(url: string, headers: Record<string, string>): Promise<number> {
+async function upgradeStatus(url: string, headers: Record<string, string>): Promise<number> {
+  return (await upgradeReply(url, headers)).status;
+}
+
+function upgradeReply(url: string, headers: Record<string, string>): Promise<{ status: number; retryAfter?: string }> {
   return new Promise((resolveStatus) => {
     const socket = new WebSocket(url, { headers });
     socket.on("unexpected-response", (_request, response) => {
-      resolveStatus(response.statusCode ?? 0);
+      const retryAfter = response.headers["retry-after"];
+      resolveStatus({ status: response.statusCode ?? 0, ...(retryAfter === undefined ? {} : { retryAfter }) });
       socket.terminate();
     });
     socket.on("open", () => {
-      resolveStatus(101);
+      resolveStatus({ status: 101 });
       socket.close();
     });
-    socket.on("error", () => resolveStatus(0));
+    socket.on("error", () => resolveStatus({ status: 0 }));
   });
 }
 
@@ -468,11 +485,44 @@ try {
   await probe({ op: "profile", userId: "dave" });
   await daveAgain.next();
   const firstChangeRows = await rowsWritten("dave");
-  check("first change writes 3 rows: the table once and the version", firstChangeRows === 3, firstChangeRows);
+  check(
+    "first change writes 6 rows: two tables once, the version and the change time",
+    firstChangeRows === 6,
+    firstChangeRows,
+  );
   await probe({ op: "profile", userId: "dave" });
   await daveAgain.next();
   const secondChangeRows = await rowsWritten("dave");
   check("next change writes 1 row", secondChangeRows - firstChangeRows === 1, secondChangeRows);
+
+  const cold = await probe({ op: "cold-presence", userId: "carol" });
+  check(
+    "presence after restart uses no SQL and writes no rows",
+    cold.restarted === true && cold.queries === 0 && cold.rowsWritten === 0,
+    cold,
+  );
+  const coldHeaders = { ...bearer("carol"), "x-probe-live": "sign-in-state" };
+  const failedNotice = await upgradeReply(liveUrl, coldHeaders);
+  const failure = await probe({ op: "notice-failure", userId: "carol" });
+  check(
+    "a notice read failure returns 503 before the object accepts the socket",
+    failedNotice.status === 503 && failedNotice.retryAfter === "5" && failure.socketsAtFailure === 0,
+    { failedNotice, failure },
+  );
+  const recovered = await open(liveUrl, coldHeaders);
+  const recoveredState = await recovered.next();
+  const recoveredNotice = await recovered.next();
+  const recoveredRows = await probe({ op: "writes", userId: "carol", objects: "sign-in-state" });
+  check(
+    "recovery sends the stored version before the notice and writes no rows",
+    typeof recoveredState === "object" &&
+      recoveredState.type === "state" &&
+      recoveredState.version === 1 &&
+      typeof recoveredNotice === "object" &&
+      recoveredNotice.type === "sign-in-requests" &&
+      recoveredRows.rowsWritten === 0,
+    { recoveredState, recoveredNotice, recoveredRows },
+  );
 
   const signInHeaders = { ...bearer("dave"), "x-probe-live": "sign-in-state" };
   const noticeRows = async () =>
@@ -480,7 +530,7 @@ try {
   const signInState = await open(liveUrl, signInHeaders);
   const signInStateMessage = await signInState.next();
   check(
-    "sign-in state on lists the sign-in-requests feature",
+    "the object list cache enables the sign-in-requests feature by default",
     typeof signInStateMessage === "object" &&
       signInStateMessage.type === "state" &&
       signInStateMessage.features?.join(",") === "tickets,hosts,sign-in-requests",
@@ -728,7 +778,7 @@ try {
   const hostsOff = await open(liveUrl, { ...bearer("bob"), "x-probe-live": "hosts-off" });
   const hostsOffState = await hostsOff.next();
   check(
-    "hosts off lists only the tickets feature",
+    "with the object list cache, explicit hosts and sign-in state off leave only the tickets feature",
     typeof hostsOffState === "object" &&
       hostsOffState.type === "state" &&
       hostsOffState.features?.join(",") === "tickets",
@@ -829,6 +879,65 @@ try {
     "browser socket refuses a session of another sign-in",
     isError(webLegacy.reply, webLegacy.id, 403, "session_inactive"),
     webLegacy,
+  );
+
+  await probe({ op: "truth-sync", userId: "hana", hostId: HOST_ID, objects: "truth" });
+  const hanaTruth = await open(liveUrl, { ...bearer("hana"), "x-probe-live": "truth" });
+  await hanaTruth.next();
+  const truthTicket = await requestTicket(hanaTruth, "session-hana");
+  const truthTicketAgain = await requestTicket(hanaTruth, "session-hana");
+  check(
+    "with the object truth, a valid session gets a ticket on /v1/live",
+    typeof truthTicket.reply === "object" &&
+      truthTicket.reply.type === "ticket" &&
+      typeof truthTicketAgain.reply === "object" &&
+      truthTicketAgain.reply.type === "ticket",
+    { first: truthTicket.reply, again: truthTicketAgain.reply },
+  );
+  const truthCalls = await probe({ op: "truth-calls", userId: "hana", hostId: HOST_ID, objects: "truth" });
+  const repeatTicket = await requestTicket(hanaTruth, "session-hana");
+  const repeatCalls = await probe({ op: "truth-calls", userId: "hana", hostId: HOST_ID, objects: "truth" });
+  check(
+    "with the object truth, a ticket reads the account copy in the object and writes 0 object rows",
+    typeof repeatTicket.reply === "object" &&
+      repeatTicket.reply.type === "ticket" &&
+      repeatCalls.ticketCalls === 0 &&
+      repeatCalls.rowsWritten === truthCalls.rowsWritten &&
+      repeatCalls.hostRowsWritten === truthCalls.hostRowsWritten,
+    { reply: repeatTicket.reply, before: truthCalls, after: repeatCalls },
+  );
+  const truthEnded = await probe({ op: "truth-end", userId: "hana", hostId: HOST_ID, sessionId: "session-hana" });
+  const endedTicket = await requestTicket(hanaTruth, "session-hana");
+  check(
+    "with the object truth, an ended session is refused at once while D1 still has the old row",
+    truthEnded.copiedToD1 === true && isError(endedTicket.reply, endedTicket.id, 403, "session_inactive"),
+    { truthEnded, reply: endedTicket.reply },
+  );
+
+  await probe({ op: "truth-sync", userId: "ivan", hostId: HOST_ID, objects: "truth-down" });
+  const ivanDown = await open(liveUrl, { ...bearer("ivan"), "x-probe-live": "truth-down" });
+  await ivanDown.next();
+  const downTicket = await requestTicket(ivanDown, "session-ivan");
+  check(
+    "with the object truth, a host object outage gives a retryable 503, not a sign-in refusal",
+    typeof downTicket.reply === "object" &&
+      downTicket.reply.type === "ticket-error" &&
+      downTicket.reply.id === downTicket.id &&
+      downTicket.reply.status === 503,
+    downTicket.reply,
+  );
+
+  const fetchThrows = await upgradeReply(liveUrl, { ...bearer("alice"), "x-probe-live": "fetch-throws" });
+  check(
+    "a failed account socket upgrade gives HTTP 503 with a five-second retry delay",
+    fetchThrows.status === 503 && fetchThrows.retryAfter === "5",
+    fetchThrows,
+  );
+  const overloaded = await upgradeReply(liveUrl, { ...bearer("alice"), "x-probe-live": "overload" });
+  check(
+    "the account upgrade keeps HTTP 500 and the D1 overload delay",
+    overloaded.status === 500 && Number(overloaded.retryAfter) >= 10 && Number(overloaded.retryAfter) <= 30,
+    overloaded,
   );
 
   const clientSteps = await clientProbe({

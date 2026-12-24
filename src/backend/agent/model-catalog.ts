@@ -38,6 +38,14 @@ function withPublicIds(models: AgentModelOption[]): AgentModelOption[] {
   return models;
 }
 
+function copyModel(model: AgentModelOption): AgentModelOption {
+  return {
+    ...model,
+    supportedReasoningEfforts: [...model.supportedReasoningEfforts],
+    ...(model.inputs ? { inputs: [...model.inputs] } : {}),
+  };
+}
+
 export interface ModelCatalogOptions {
   client(provider: AgentProvider): AgentClient | undefined;
   isSignedOut(provider: AgentProvider): boolean;
@@ -57,7 +65,7 @@ export class ModelCatalog {
   }
 
   list(): AgentModelOption[] {
-    return structuredClone(this.#models);
+    return this.#models.map(copyModel);
   }
 
   lists(provider: AgentProvider, id: string): boolean {
@@ -100,6 +108,7 @@ export class ModelCatalog {
     client: AgentClient,
     catalog: ProviderModelCatalog = {},
     timeoutMs?: number,
+    options: { localPiModels?: true } = {},
   ) {
     const serverModels = new Map<string, ModelListResponse["data"][number]>();
     const cursors = new Set<string>();
@@ -107,7 +116,7 @@ export class ModelCatalog {
     do {
       const response = yield* client.request(
         "model/list",
-        { limit: 100, includeHidden: true, ...(cursor ? { cursor } : {}) },
+        { limit: 100, includeHidden: true, ...options, ...(cursor ? { cursor } : {}) },
         decodeModelListResponse,
         providerCheckTimeoutMs(timeoutMs ?? (catalog.slowList ? this.#options.requestTimeoutMs : 5_000)),
       );
@@ -118,7 +127,12 @@ export class ModelCatalog {
           logger.warn("A provider reported a model id that is not valid.", { provider: client.provider, id });
           continue;
         }
-        serverModels.set(id, { ...item, model: id, ...(response.steersTurns ? { steersTurns: true } : {}) });
+        serverModels.set(id, {
+          ...item,
+          model: id,
+          ...(response.steersTurns ? { steersTurns: true } : {}),
+          ...(response.hearsAudio ? { hearsAudio: true } : {}),
+        });
       }
       cursor = catalog.paged ? response.nextCursor : undefined;
       if (cursor && cursors.has(cursor))
@@ -148,6 +162,7 @@ export class ModelCatalog {
         supportedReasoningEfforts: efforts.length ? efforts : (fallback?.supportedReasoningEfforts ?? ["medium"]),
         ...(server.reasoningEffortConfigurable === false ? { reasoningEffortConfigurable: false } : {}),
         ...(isOlderListing(server, serverModels) ? { listing: "older" as const } : {}),
+        ...(server.hearsAudio ? { hearsAudio: true } : {}),
         ...catalog.modelFields?.(server),
       });
     }
@@ -280,12 +295,16 @@ export class ModelCatalog {
     if ((catalog.fallback || options.quiet) && listed === 0) return false;
     yield* this.#readSource(provider, client, catalog);
     if (this.#options.client(provider) !== client) return false;
+    this.replaceProviderModels(provider, models);
+    return true;
+  });
+
+  replaceProviderModels(provider: AgentProvider, models: AgentModelOption[]): void {
     const current = this.#models;
     this.#models = withPublicIds(
       BUILT_IN_PROVIDER_DRIVERS.flatMap(({ id }) =>
         id === provider ? models : current.filter((model) => model.provider === id),
       ),
     );
-    return true;
-  });
+  }
 }

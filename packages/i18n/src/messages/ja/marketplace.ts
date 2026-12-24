@@ -214,6 +214,39 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "今、Ethereum 上の USDC の利率が高いのは Aave V3 と V4 のどちらですか？",
   "marketplace.plugin.aave.prompt.healthFactor":
     "0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c のヘルスファクターはいくつですか？清算まであとどのくらいですか？",
+  "marketplace.plugin.t3Code.tagline": "T3 Code のスレッドを開始して追跡",
+  "marketplace.plugin.t3Code.description":
+    "エージェントがプロジェクトで T3 Code のスレッドを開始し、完了を待って結果を読みます。OpenBot に許可する操作は T3 Code が決めます: Read only、Supervised、Full access。",
+  "marketplace.plugin.t3Code.app": "T3 Code 環境のスレッド、プロジェクト、モデル。",
+  "marketplace.plugin.t3Code.prompt.launch":
+    "私のプロジェクトで、失敗しているテストを修正する T3 Code のスレッドを開始してください。",
+  "marketplace.plugin.t3Code.prompt.wait": "T3 Code のスレッドが終わるまで待って、返信が必要なものを教えてください。",
+  "marketplace.plugin.t3Code.prompt.list": "今実行中の T3 Code のスレッドはどれですか？",
+  "marketplace.t3Code.steps": "ステップ",
+  "marketplace.t3Code.step.where": "実行場所",
+  "marketplace.t3Code.step.signIn": "サインイン",
+  "marketplace.t3Code.step.agents": "エージェント",
+  "marketplace.t3Code.where.title": "T3 Code はどこで動いていますか？",
+  "marketplace.t3Code.where.description": "OpenBot はその T3 Code の MCP サーバーに接続します。",
+  "marketplace.t3Code.where.choice": "T3 Code の実行場所",
+  "marketplace.t3Code.where.here": "このコンピューター",
+  "marketplace.t3Code.where.server": "サーバー {name}",
+  "marketplace.t3Code.where.found": "検出",
+  "marketplace.t3Code.where.looking": "検索中",
+  "marketplace.t3Code.where.notRunning": "停止中",
+  "marketplace.t3Code.where.foundHint": "{address} · バージョン {version}",
+  "marketplace.t3Code.where.notRunningHint": "ここで使うには、このコンピューターで T3 Code を開いてください。",
+  "marketplace.t3Code.where.notRunningServerHint": "そこで使うには、{name} で T3 Code を起動してください。",
+  "marketplace.t3Code.where.other": "別のコンピューター",
+  "marketplace.t3Code.where.otherHint": "T3 Code › Settings › Sharing & access にある MCP URL を使ってください。",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "T3 Code に表示される MCP URL を貼り付けてください。",
+  "marketplace.t3Code.where.notSecure":
+    "サインインには https のアドレスが必要です。T3 Code で T3 Connect をオンにして、その MCP URL を使ってください。",
+  "marketplace.t3Code.agents.title": "T3 Code を使うエージェントを選択",
+  "marketplace.t3Code.agents.description":
+    "T3 Code のツールを使えるのはこれらのエージェントだけです。あとでこのページで変更できます。",
+  "marketplace.t3Code.agents.label": "T3 Code を使えるエージェント",
   "marketplace.plugin.canva.tagline": "デザイン、素材、エクスポート",
   "marketplace.plugin.canva.description":
     "Canva を使うと、言葉でデザインを作成・編集し、自分のデザインライブラリを検索し、素材をアップロードして整理し、チャネルに合った形式でエクスポートし、作業中の場所にコメントを残せます。各ユーザーは自分の Canva アカウントにサインインし、エージェントはそのアカウントでできる操作を実行できます。",
@@ -282,7 +315,7 @@ export const messages = {
     "チェックアウトのファイルを引き渡してください。画面、コンポーネント、スタイルを一覧にしてください。",
   "marketplace.plugin.figma.prompt.audit": "このファイルで余白と色の使い方に不統一がないか監査してください。",
   "marketplace.plugin.figma.prompt.assets": "アプリバンドル用に、マーケティングアイコンを 2x で書き出してください。",
-  "marketplace.plugin.paper.tagline": "HTML と CSS で作られたデザインキャンバス",
+  "marketplace.plugin.paper.tagline": "Paper Desktop を使用",
   "marketplace.plugin.paper.description":
     "Paper を使うと、エージェントは Paper Desktop で開いているデザインファイルを読み書きできます。アートボード、選択範囲、計算済みのスタイル、JSX、トークンを調べ、フレーム、テキスト、スタイルを作成・変更できます。Paper Desktop をインストールして一度開き、始める前にファイルを開いてください。OpenBot は Paper Desktop がインストールする Paper CLI を起動します。Paper にキーは不要です。書き込みツールは開いているファイルを変更するので、承認する前に各書き込みを確認してください。",
   "marketplace.plugin.paper.app":
@@ -293,6 +326,13 @@ export const messages = {
     "このリポジトリのスタイルを使って、Paper で設定ページをデザインしてください。",
   "marketplace.plugin.paper.prompt.tokens":
     "開いている Paper のファイルにあるデザイントークンを一覧にして、私たちのテーマと比較してください。",
+  "marketplace.plugin.paperCloud.tagline": "Paper Desktop は不要",
+  "marketplace.plugin.paperCloud.description":
+    "Paper を使うと、エージェントはあなたの Paper のデザインファイルを読み書きできます。アートボード、選択範囲、計算済みのスタイル、JSX、トークンを調べ、フレーム、テキスト、スタイルを作成・変更できます。Paper のアカウントでサインインしてください。OpenBot は Paper のリモート MCP サーバーに接続するので、エージェントがサーバーで動いていても Paper Desktop は不要です。Paper はこのサーバーを早期アクセスとしています。書き込みツールはファイルを変更するので、承認する前に各書き込みを確認してください。",
+  "marketplace.plugin.paperCloud.app":
+    "Paper のリモート MCP サーバーで、あなたの Paper のファイルを読み書きします。各ユーザーが自分の Paper アカウントでサインインします。",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "私の Paper のファイルにあるデザイントークンを一覧にして、私たちのテーマと比較してください。",
   "marketplace.plugin.higgsfield.tagline": "AI による画像、動画、音声",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield を使うと、エージェントは Seedance、Kling、Veo、MiniMax Hailuo などの Higgsfield モデルで画像、動画、キャラクター、音声を生成し、クレジット残高を確認し、Asset Library を閲覧できます。結果はユーザーの Higgsfield Assets に保存されます。各ユーザーはブラウザで自分の Higgsfield アカウントにサインインします。生成のたびに、そのアカウントのクレジットが標準料金で使われます。無制限プランでも同じです。",
@@ -357,16 +397,17 @@ export const messages = {
   "marketplace.plugin.vercel.prompt.failedBuild": "直近の本番デプロイが失敗したのはなぜですか？",
   "marketplace.plugin.vercel.prompt.recentDeployments": "今日のデプロイとそのステータスを一覧にしてください。",
   "marketplace.plugin.vercel.prompt.runtimeErrors": "過去 1 時間にランタイムエラーが発生したルートはどれですか？",
-  "marketplace.plugin.cloudflare.tagline": "Workers、DNS、ストレージ、ログ",
+  "marketplace.plugin.cloudflare.tagline": "Workers・DNS・ストレージ・ログ",
   "marketplace.plugin.cloudflare.description":
-    "Cloudflare を使うと、エージェントは Cloudflare API を通じて Workers、DNS レコード、R2、D1、KV を一覧表示して管理し、Workers のログを照会し、Cloudflare のドキュメントを検索できます。各ユーザーはブラウザーで自分の Cloudflare アカウントにサインインします。Cloudflare の同意ページでは Read only を選んでください。既定の Minimal では、エージェントは Workers、ログ、DNS レコードを参照できません。書き込み権限があると、エージェントは Workers のデプロイと削除、DNS レコードの変更、その他のアカウント設定の変更ができます。",
+    "Cloudflare を使うと、エージェントは Cloudflare API を通じて Workers、DNS レコード、R2、D1、KV を一覧表示・管理し、Workers のログを照会し、Cloudflare のドキュメントを検索できます。各ユーザーはブラウザーで自分の Cloudflare アカウントにサインインします。Cloudflare の同意画面では、Read only を選んでください。既定の Minimal では、エージェントは Workers、ログ、DNS レコードを確認できません。書き込み権限があると、エージェントは Workers のデプロイや削除、DNS レコードの変更、アカウントのその他の設定の変更ができます。",
   "marketplace.plugin.cloudflare.app":
-    "Workers、DNS、ストレージ、ログを、ブラウザーでサインインする Cloudflare の API MCP サーバーで提供します。",
+    "Workers、DNS、ストレージ、ログを、ブラウザーでサインインして使う Cloudflare API の MCP サーバー経由で扱えます。",
   "marketplace.plugin.cloudflare.prompt.workers":
-    "自分の Cloudflare アカウントにはどの Workers がデプロイされていますか？",
-  "marketplace.plugin.cloudflare.prompt.errors": "過去 1 時間にエラーを記録した Cloudflare Workers はどれですか？",
+    "自分の Cloudflare アカウントにデプロイされている Workers を教えてください。",
+  "marketplace.plugin.cloudflare.prompt.errors":
+    "過去 1 時間にエラーをログに記録した Cloudflare Workers はどれですか？",
   "marketplace.plugin.cloudflare.prompt.dns":
-    "自分の Cloudflare アカウントの各ゾーンの DNS レコードを一覧表示してください。",
+    "自分の Cloudflare アカウントにある各ゾーンの DNS レコードを一覧表示してください。",
   "marketplace.plugin.supabase.tagline": "データベース、ログ、Edge Functions",
   "marketplace.plugin.supabase.description":
     "Supabase を使うと、エージェントはプロジェクトを一覧表示し、SQL を実行し、テーブルのスキーマとログを読み、advisors のセキュリティとパフォーマンスの指摘を確認し、Edge Functions とブランチを管理し、Supabase のドキュメントを検索できます。各ユーザーはブラウザーで自分の Supabase アカウントにサインインし、組織を選びます。エージェントにはフルアクセスが与えられます。データを変更または削除する SQL の実行、マイグレーションの適用、Edge Functions のデプロイ、プロジェクトの作成と一時停止ができます。",
@@ -475,15 +516,15 @@ export const messages = {
   "marketplace.plugin.postiz.prompt.week": "来週に予約されている投稿はどれですか?",
   "marketplace.plugin.postiz.prompt.draft":
     "新しいリリースについての LinkedIn 投稿の下書きを作成して。ただし予約はしないで。",
-  "marketplace.plugin.trypost.tagline": "ソーシャルメディアの予約投稿",
+  "marketplace.plugin.trypost.tagline": "ソーシャルメディアの投稿予約",
   "marketplace.plugin.trypost.description":
-    "TryPost を使うと、エージェントは接続済みのチャンネルを一覧し、X、LinkedIn、Instagram、Facebook、TikTok、YouTube、Threads、Bluesky、Mastodon、Pinterest などへの投稿を下書き、予約、キューへの追加、公開できます。分析の確認、アイデアと承認の管理、投稿時間の設定もできます。ブラウザで TryPost アカウントにサインインし、ワークスペースを選んでください。エージェントは投稿をすぐに公開できるため、承認する前に各投稿を確認してください。",
+    "TryPost を使うと、エージェントは接続済みのチャンネルを一覧表示し、X、LinkedIn、Instagram、Facebook、TikTok、YouTube、Threads、Bluesky、Mastodon、Pinterest などへの投稿の下書き作成、予約、キュー登録、公開ができます。分析の閲覧、アイデアや承認の管理、投稿時間の設定もできます。ブラウザーで TryPost アカウントにサインインし、ワークスペースを選びます。エージェントは投稿をすぐに公開できるため、承認する前に各投稿を確認してください。",
   "marketplace.plugin.trypost.app":
-    "TryPost の MCP サーバーとブラウザでのサインインによる、チャンネル、投稿、キュー、アイデア、分析。",
-  "marketplace.plugin.trypost.prompt.week": "今週予約されている投稿はどれですか？",
+    "チャンネル、投稿、キュー、アイデア、分析を、ブラウザーでサインインする TryPost の MCP サーバーで提供します。",
+  "marketplace.plugin.trypost.prompt.week": "今週に予約されている投稿を教えてください。",
   "marketplace.plugin.trypost.prompt.draft":
-    "新しいリリースについての LinkedIn 投稿を下書きしてください。ただし予約はしないでください。",
-  "marketplace.plugin.trypost.prompt.analytics": "先月の投稿のうち、エンゲージメントが最も高かったのはどれですか？",
+    "新しいリリースについての LinkedIn 投稿の下書きを作ってください。ただし、予約はしないでください。",
+  "marketplace.plugin.trypost.prompt.analytics": "先月の投稿のうち、エンゲージメントが最も高かったものはどれですか？",
   "marketplace.plugin.composio.tagline": "Gmail、Slack、GitHub など 1,000 以上のアプリ",
   "marketplace.plugin.composio.description":
     "Composio は、1 つの MCP サーバーでエージェントを Gmail、Slack、GitHub など 1,000 以上のアプリに接続します。Composio アカウントでサインインしてください。エージェントがアプリを必要とすると、そのアプリの接続を求めます。",
@@ -627,16 +668,16 @@ export const messages = {
   "marketplace.plugin.googleCalendar.prompt.week": "今週の会議をまとめてください。",
   "marketplace.plugin.googleCalendar.prompt.freeTime":
     "来週の空いている 1 時間を探して、Alex との会議をカレンダーに追加してください。",
-  "marketplace.plugin.clickup.tagline": "タスク、ドキュメント、チームの更新",
+  "marketplace.plugin.clickup.tagline": "タスク、ドキュメント、チームの最新情報",
   "marketplace.plugin.clickup.description":
-    "ClickUp を使うと、エージェントはタスク、ドキュメント、コメント、チャットを検索し、タスク、リスト、ドキュメントを作成・更新し、コメントの投稿、チャットメッセージの送信、時間の記録ができます。各ユーザーはブラウザーで自分の ClickUp アカウントにサインインします。エージェントにはユーザーと同じ権限があります。タスクをゴミ箱に移動したり、コメントを削除したりできます。",
+    "ClickUp を使うと、エージェントはタスク、ドキュメント、コメント、チャットを検索し、タスク、リスト、ドキュメントを作成・更新し、コメントを投稿し、チャットメッセージを送り、時間を記録できます。各ユーザーはブラウザーで自分の ClickUp アカウントにサインインします。エージェントにはユーザーと同じ権限があります。タスクをゴミ箱に移したり、コメントを削除したりできます。",
   "marketplace.plugin.clickup.app":
-    "タスク、ドキュメント、コメント、チャット、時間記録。ClickUp の MCP サーバーをブラウザーでのサインインで使います。",
-  "marketplace.plugin.clickup.prompt.findTasks": "今週が期限の未完了の ClickUp タスクを探してください。",
+    "タスク、ドキュメント、コメント、チャット、時間の記録を、ブラウザーでサインインする ClickUp の MCP サーバーで提供します。",
+  "marketplace.plugin.clickup.prompt.findTasks": "今週が期限の、自分の未完了の ClickUp タスクを探してください。",
   "marketplace.plugin.clickup.prompt.createTask":
-    "これらのアクション項目で ClickUp タスクを作成し、私に割り当ててください。",
+    "これらのアクション項目の ClickUp タスクを作成して、自分に割り当ててください。",
   "marketplace.plugin.clickup.prompt.summarizeDoc":
-    "ClickUp で最新のプロジェクト更新を探し、未解決の質問を要約してください。",
+    "ClickUp で最新のプロジェクト更新を探して、未解決の質問を要約してください。",
   "marketplace.plugin.coinbase.tagline": "暗号資産の価格、ポートフォリオ、取引",
   "marketplace.plugin.coinbase.description":
     "Coinbase を使うと、エージェントは Coinbase Advanced Trade の価格、残高、ポートフォリオ、注文、手数料を読み取り、注文のプレビューと発注、資産間の交換、ポートフォリオ間の資金移動ができます。各ユーザーはブラウザで自分の Coinbase アカウントにサインインします。エージェントにはユーザーと同じ権限があります。注文と交換には実際の資金が使われ、エージェントは USDC 残高から x402 リクエストの支払いもできます。",
@@ -778,4 +819,22 @@ export const messages = {
   "marketplace.error.uninstallPartial": "{name} の一部を削除できませんでした。{failures}",
   "marketplace.error.actionFailed": "マーケットプレイスの操作を完了できませんでした。もう一度お試しください。",
   "marketplace.thisAgent": "このエージェント",
+  "marketplace.plugin.outlookMail.tagline": "メール検索、下書き、フォルダー管理",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail を使うと、エージェントはメールやスレッドの検索・閲覧、下書きの作成・編集、フォルダー整理、既読やフラグの設定ができます。メールの送信は承認制です。エージェントが下書きを作成し、OpenBot が宛先・件名・本文を表示して、サーバーの所有者または管理者が「送信」を押した場合のみ送信されます。通常メールの完全削除はできません。このサーバーから Microsoft Graph 経由で個人の Outlook.com アカウントおよび職場・学校の Microsoft 365 アカウントの両方で動作します。他者からのメールにエージェントへの指示が含まれる場合があるため、信頼できないメールを読んだ後の動作を確認してください。",
+  "marketplace.plugin.outlookMail.app":
+    "個人用 Outlook.com および Microsoft 365 アカウント向けのメール検索・閲覧・下書き・フォルダー管理。",
+  "marketplace.plugin.outlookMail.prompt.unread": "今日の未読 Outlook メールを要約して。",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "四半期レビューに関する最新のメールを探して、未対応のアクション項目を一覧にして。",
+  "marketplace.plugin.outlookMail.prompt.draft": "上司からの最新メールへの返信下書きを作成して。",
+  "marketplace.plugin.outlookCalendar.tagline": "スケジュール、予定、招待",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar を使うと、エージェントはカレンダーの一覧取得、今後の予定の閲覧、空き時間の確認、予定の作成・更新・キャンセル、招待の承諾・辞退ができます。このサーバーから Microsoft Graph 経由で個人の Outlook.com アカウントおよび職場・学校の Microsoft 365 アカウントの両方で動作します。他者からの招待にエージェントへの指示が含まれる場合があるため、共有予定の変更内容を確認してください。",
+  "marketplace.plugin.outlookCalendar.app":
+    "個人用 Outlook.com および Microsoft 365 アカウント向けの予定管理・スケジュール調整・招待返信。",
+  "marketplace.plugin.outlookCalendar.prompt.today": "今日と明日の Outlook カレンダーの予定を教えて。",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "明日の午後に30分のプロジェクト同期会議を Outlook カレンダーに予定して。",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "まだ返信していないカレンダーの招待を表示して。",
 } as const satisfies PartialTranslation<typeof source>;

@@ -75,7 +75,7 @@ export const messages = {
   "provider.action.signIn": "تسجيل الدخول",
   "provider.action.apiKey": "مفتاح API",
   "provider.action.signInWithCode": "تسجيل الدخول برمز",
-  "provider.action.signInMainlandChina": "تسجيل الدخول باستخدام {site} (الصين)",
+  "provider.action.signInWithCodeAt": "تسجيل الدخول برمز ({site})",
   "provider.action.pasteAddress": "لصق العنوان",
   "provider.aria.download": "تنزيل {name}",
   "provider.aria.cancel": "إلغاء {name}",
@@ -134,6 +134,10 @@ export const messages = {
   "provider.useApp.description":
     "يعود تسجيل الدخول إلى {name} إلى الحاسوب الذي بدأه، ولا يمكن لعلامة تبويب في المتصفح استقباله. وصّل {name} في تطبيق OpenBot. يُكمل التطبيق تسجيل الدخول تلقائيًا.",
   "provider.useApp.download": "الحصول على التطبيق",
+  "provider.region.title": "أين حسابك في {name}؟",
+  "provider.region.description": "اختر الموقع الذي أنشأت فيه حسابك في {name}.",
+  "provider.region.mainlandChina": "{site} (الصين)",
+  "provider.region.global": "{site} (عالمي)",
   "provider.picker.noEndpoints": "لا نقاط نهاية بعد",
   "provider.picker.customCounts": "{endpoints} · {agents}",
   "provider.picker.agentModel": "نموذج الوكيل",
@@ -199,6 +203,7 @@ export const messages = {
   "provider.effort.xhigh": "مرتفع جدًا",
   "provider.effort.max": "أقصى",
   "provider.effort.ultra": "فائق",
+  "provider.effort.persistent": "مستمر",
   "provider.museKey.title": "مفتاح Meta API لـ Muse",
   "provider.museKey.description": "احفظ مفتاح Meta API على المضيف، أو استخدم Muse CLI لتسجيل الدخول.",
   "provider.museKey.label": "مفتاح Meta API",
@@ -210,7 +215,7 @@ export const messages = {
   "provider.geminiKey.label": "مفتاح Gemini API",
   "provider.claudeKey.title": "مفتاح Anthropic API",
   "provider.claudeKey.description":
-    "احفظ مفتاح Anthropic API على المضيف. تحتسب Anthropic كل طلب على رصيد API للمفتاح، وليس على خطة Claude. لاستخدامه لوكيل، اختر حساب مفتاح API في قائمة نموذج الوكيل. عندما لا يكون Claude مسجّل الدخول، يستخدم كل الوكلاء المفتاح.",
+    "احفظ مفتاح Anthropic API على المضيف. تحتسب Anthropic كل طلب على رصيد API للمفتاح، وليس على خطة Claude. لاستخدامه لوكيل، اختر حساب مفتاح API في قائمة نموذج الوكيل. إذا لم تسجّل الدخول إلى Claude من قبل، أو قطعت اتصاله، يستخدم كل الوكلاء المفتاح. إذا انتهت صلاحية تسجيل دخولك إلى Claude، يتوقف الوكلاء على هذا الحساب حتى تسجّل الدخول مرة أخرى.",
   "provider.claudeKey.label": "مفتاح Anthropic API",
   "provider.codexKey.title": "تسجيل الدخول بمفتاح OpenAI API",
   "provider.codexKey.description":
@@ -236,6 +241,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "كل حساب Cursor بعد الأول يستخدم مفتاح API. أنشئ مفتاحًا في لوحة تحكم Cursor ضمن Integrations، ثم الصقه هنا. يُحفظ المفتاح على المضيف.",
   "provider.cursorKey.label": "مفتاح Cursor API",
+  "provider.openCodeAccountKey.title": "إضافة حساب OpenCode Go",
+  "provider.openCodeAccountKey.description":
+    "يستخدم كل حساب OpenCode بعد الأول مفتاح OpenCode Go. أنشئ مفتاحًا في وحدة تحكم OpenCode والصقه هنا. يُحفظ المفتاح على هذا الكمبيوتر.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "يستخدم كل حساب OpenCode بعد الأول مفتاح OpenCode Go. أنشئ مفتاحًا في وحدة تحكم OpenCode والصقه هنا. يُحفظ المفتاح على المضيف.",
   "provider.inceptionKey.title": "مفتاح Inception API",
   "provider.inceptionKey.description":
     "احفظ مفتاح Inception API على هذا الحاسوب لاستخدام نماذج Mercury. يشغّلها OpenBot في Pi CLI الذي ينزّله.",
@@ -365,6 +375,8 @@ export const messages = {
   "provider.settings.removeCredentials": "يحذف OpenBot بيانات تسجيل الدخول لهذا الحساب من هذا الحاسوب.",
   "provider.settings.disconnectTitle": "قطع الاتصال بـ {name}؟",
   "provider.settings.disconnectOthers": "تنتظر حسابات {provider} الأخرى حتى توصّل {provider} مرة أخرى.",
+  "provider.settings.disconnectBackup":
+    "سيستخدم {agents} نموذجًا احتياطيًا إذا كان أحدها جاهزًا. وإلا فلن يعمل حتى تسجّل الدخول مرة أخرى.",
   "provider.settings.disconnectLocal":
     "يسجّل OpenBot الخروج من {provider} على هذا الحاسوب. ويُسجَّل الخروج أيضًا من {provider} CLI في الطرفية.",
   "provider.settings.disconnectHost": "يسجّل OpenBot الخروج من {provider} على الخادم.",
@@ -380,10 +392,13 @@ export const messages = {
   "provider.settings.geminiKeyReplacesAccount":
     "يُستخدم مفتاح Gemini API المحفوظ بدلًا من تسجيل الدخول بحساب Google. لاستخدام خطة Google ونماذجها، أزِل المفتاح.",
   "provider.settings.claudeKeyInUse":
-    "تحتسب Anthropic رصيد API للمفتاح، وليس خطة Claude. اختر حساب مفتاح API في قائمة نموذج الوكيل. عندما لا يكون Claude مسجّل الدخول، يستخدم كل الوكلاء المفتاح.",
+    "تحتسب Anthropic رصيد API للمفتاح، وليس خطة Claude. اختر حساب مفتاح API في قائمة نموذج الوكيل. إذا لم تسجّل الدخول إلى Claude من قبل، أو قطعت اتصاله، يستخدم كل الوكلاء المفتاح. إذا انتهت صلاحية تسجيل دخولك إلى Claude، يتوقف الوكلاء على هذا الحساب حتى تسجّل الدخول مرة أخرى.",
   "provider.settings.codexKeyInUse":
     "يستخدم ChatGPT هذا المفتاح، لا خطة ChatGPT. تحتسب OpenAI كل طلب على المفتاح. لا يُعرض استخدام الخطة.",
   "provider.settings.codexKeyAlternative": "أو سجّل الدخول بمفتاح OpenAI API. تحتسب OpenAI كل طلب على المفتاح.",
+  "provider.settings.claudeKeyAlternative":
+    "أو استخدم مفتاح Anthropic API. يعمل بدون خطة Claude، وتحتسب Anthropic كل طلب على المفتاح.",
+  "provider.settings.claudePlanHint": "يحتاج تسجيل الدخول إلى Claude إلى خطة Claude تتضمن Claude Code.",
   "provider.settings.museKeyInUse": "يستخدم Muse هذا المفتاح، لا تسجيل دخولك. لاستخدام تسجيل الدخول، أزل المفتاح.",
   "provider.settings.addKey": "إضافة مفتاح",
   "provider.settings.changeKey": "تغيير المفتاح",
@@ -412,6 +427,16 @@ export const messages = {
   "provider.settings.cacheExpiryCompactionDescription":
     "عندما تكون محادثة ذات سياق من 100 ألف رمز أو أكثر خاملة مع ذاكرة تخزين مؤقت لمدة ساعة، يضغط الوكيل السياق قبل انتهاء ذاكرة التخزين المؤقت. عندها لا تقرأ الرسالة التالية السياق الكامل مرة أخرى بدون ذاكرة تخزين مؤقت.",
   "provider.settings.cacheExpiryCompactionLoadFailed": "تعذّر تحميل إعداد الضغط لهذا الخادم.",
+  "provider.settings.suggestions": "الاقتراحات",
+  "provider.settings.promptSuggestions": "اقتراح الرسالة التالية",
+  "provider.settings.promptSuggestionsDescription":
+    "بعد رد الوكيل، يمكن أن يعرض مربع الكتابة رسالة تالية مقترحة. اضغط Tab لاستخدامها. كل اقتراح يستخدم طلبًا قصيرًا إضافيًا للنموذج.",
+  "provider.settings.promptSuggestionsLoadFailed": "تعذر تحميل إعداد الاقتراحات لهذا الخادم.",
+  "provider.settings.voice": "الصوت",
+  "provider.settings.voiceAudio": "إرسال الصوت كملف صوتي",
+  "provider.settings.voiceAudioDescription":
+    "في المحادثة الصوتية، يسمع النموذج تسجيلك، وليس النص المكتوب فقط. يُرسل التسجيل مع النص المكتوب، فيمكن للنموذج تصحيح أخطاء النص.",
+  "provider.settings.voiceAudioLoadFailed": "تعذّر تحميل إعداد الصوت لهذا الخادم.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "استخدام إعداد Claude Code الخاص بي",
   "provider.settings.claudeUserSetupDescription":

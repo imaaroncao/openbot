@@ -12,7 +12,7 @@ const PROCESS_GROUPS = [
 ] as const;
 export type ProcessGroup = (typeof PROCESS_GROUPS)[number];
 
-const RESOURCE_PROVIDERS = [...AGENT_PROVIDERS, "other"] as const;
+const RESOURCE_PROVIDERS = [...AGENT_PROVIDERS, "local_server", "other"] as const;
 export type ResourceProvider = (typeof RESOURCE_PROVIDERS)[number];
 
 const GONE_REASONS = ["crashed", "oom", "killed", "abnormal_exit", "launch_failed", "other"] as const;
@@ -47,13 +47,18 @@ type GroupPropertyName =
   | `${ProcessGroup}_rss_mb_p95`
   | `${ProcessGroup}_private_mb_p95`
   | `${ProcessGroup}_cpu_pct_p95`;
-type ProviderPropertyName = `provider_${ResourceProvider}_rss_mb_p95` | `provider_${ResourceProvider}_cpu_pct_p95`;
+type ProviderPropertyName =
+  | `provider_${ResourceProvider}_rss_mb_p95`
+  | `provider_${ResourceProvider}_cpu_pct_p95`
+  | `provider_${ResourceProvider}_sample_pct`;
 type GonePropertyName = `gone_${GoneReason}_count`;
 type ChildGonePropertyName = `child_gone_${ChildType}_count`;
 
 export const RESOURCE_PROPERTY_NAMES = [
   "total_rss_mb_p95",
   "total_rss_mb_max",
+  "main_js_heap_mb_p95",
+  "main_js_heap_mb_max",
   "total_cpu_pct_p95",
   "total_cpu_pct_max",
   ...PROCESS_GROUPS.flatMap((group): GroupPropertyName[] => [
@@ -69,6 +74,7 @@ export const RESOURCE_PROPERTY_NAMES = [
   ...RESOURCE_PROVIDERS.flatMap((provider): ProviderPropertyName[] => [
     `provider_${provider}_rss_mb_p95`,
     `provider_${provider}_cpu_pct_p95`,
+    `provider_${provider}_sample_pct`,
   ]),
   "main_loop_delay_ms_p95",
   "main_loop_delay_ms_max",
@@ -145,6 +151,40 @@ export function parsePsOutput(text: string): OsProcess[] {
   return processes;
 }
 
+const LINUX_CLOCK_TICKS_PER_SECOND = 100;
+
+export function parseLinuxProcStat(text: string, pageKb: number): OsProcess | null {
+  const open = text.indexOf("(");
+  const close = text.lastIndexOf(")");
+  if (open < 1 || close < open) return null;
+  const pid = Number(text.slice(0, open).trim());
+  const command = text.slice(open + 1, close);
+  const fields = text
+    .slice(close + 1)
+    .trim()
+    .split(/\s+/u);
+  const ppid = Number(fields[1]);
+  const userTicks = Number(fields[11]);
+  const systemTicks = Number(fields[12]);
+  const rssPages = Number(fields[21]);
+  if (
+    !Number.isInteger(pid) ||
+    !Number.isInteger(ppid) ||
+    !Number.isFinite(userTicks) ||
+    !Number.isFinite(systemTicks) ||
+    !Number.isFinite(rssPages) ||
+    !command
+  )
+    return null;
+  return {
+    pid,
+    ppid,
+    rssKb: Math.max(0, rssPages) * pageKb,
+    cpuSeconds: Math.floor((userTicks + systemTicks) / LINUX_CLOCK_TICKS_PER_SECOND),
+    command,
+  };
+}
+
 function parseCpuTime(text: string): number | null {
   const [days, clock] = text.includes("-") ? text.split("-", 2) : ["0", text];
   const parts = (clock ?? "").split(":");
@@ -187,7 +227,7 @@ export function providerTrees(input: {
   processes: readonly OsProcess[];
   rootPid: number;
   excludedPids: ReadonlySet<number>;
-  registry: ReadonlyMap<number, AgentProviderId>;
+  registry: ReadonlyMap<number, ResourceProvider>;
   previousCpuSeconds: ReadonlyMap<number, number> | null;
   elapsedSeconds: number;
 }): { usage: ProviderTreeUsage[]; cpuSeconds: Map<number, number> } {
@@ -199,7 +239,7 @@ export function providerTrees(input: {
   }
   const totals = new Map<ResourceProvider, { rssKb: number; cpuSeconds: number; count: number }>();
   const cpuSeconds = new Map<number, number>();
-  const stack: { process: OsProcess; inherited: AgentProviderId | undefined }[] = (
+  const stack: { process: OsProcess; inherited: ResourceProvider | undefined }[] = (
     children.get(input.rootPid) ?? []
   ).map((process) => ({ process, inherited: undefined }));
   const visited = new Set<number>();
@@ -315,6 +355,12 @@ function percentile(day: ResourceDay, metric: string, fraction: number): number 
   return entries.at(-1)?.[0];
 }
 
+function samplePercent(day: ResourceDay, metric: string): number | undefined {
+  const counted = Object.values(day.histograms[metric] ?? {}).reduce((sum, count) => sum + count, 0);
+  if (counted === 0 || day.samples === 0) return undefined;
+  return Math.min(100, Math.max(1, Math.round((counted / day.samples) * 100)));
+}
+
 export const METRIC = {
   rss: (target: string) => `rss_mb.${target}`,
   cpu: (target: string) => `cpu_pct.${target}`,
@@ -325,6 +371,7 @@ export const METRIC = {
   database: "db_ms",
   databaseCommit: "db_commit_ms.main",
   rendererInput: "renderer_input_ms",
+  mainJsHeap: "js_heap_mb.main",
   windowJsHeap: "js_heap_mb.window",
   windowJsHeapTotal: "js_heap_total_mb.window",
   windowDomHeap: "dom_heap_mb.window",
@@ -358,6 +405,8 @@ export function resourceEventProperties(day: ResourceDay, device: DeviceClass): 
   const properties: { [Name in ResourcePropertyName]?: string | number | boolean | undefined } = {
     total_rss_mb_p95: roundMb(percentile(day, METRIC.rss("total"), 0.95)),
     total_rss_mb_max: roundMb(day.peaks[METRIC.rss("total")]),
+    main_js_heap_mb_p95: roundMb(percentile(day, METRIC.mainJsHeap, 0.95)),
+    main_js_heap_mb_max: roundMb(day.peaks[METRIC.mainJsHeap]),
     total_cpu_pct_p95: roundWhole(percentile(day, METRIC.cpu("total"), 0.95)),
     total_cpu_pct_max: roundWhole(day.peaks[METRIC.cpu("total")]),
     main_loop_delay_ms_p95: roundWhole(percentile(day, METRIC.mainLoop, 0.95)),
@@ -401,6 +450,7 @@ export function resourceEventProperties(day: ResourceDay, device: DeviceClass): 
   for (const provider of RESOURCE_PROVIDERS) {
     properties[`provider_${provider}_rss_mb_p95`] = roundMb(percentile(day, METRIC.providerRss(provider), 0.95));
     properties[`provider_${provider}_cpu_pct_p95`] = roundWhole(percentile(day, METRIC.providerCpu(provider), 0.95));
+    properties[`provider_${provider}_sample_pct`] = samplePercent(day, METRIC.providerRss(provider));
   }
   for (const type of CHILD_TYPES) {
     const count = day.counters[COUNTER.childType(type)];

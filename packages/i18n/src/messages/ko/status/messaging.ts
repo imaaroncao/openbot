@@ -8,6 +8,8 @@ export const messages = {
   "status.messaging.requestRefused":
     "{name}님의 메시지가 에이전트에 전달되지 않았어요. 대기 중인 요청이 너무 많았어요. 에이전트가 한가할 때 다시 보내 주세요.",
   "status.messaging.failed": "OpenBot이 이 요청을 끝내지 못했어요. 자세한 내용은 OpenBot 호스트에서 확인하세요.",
+  "status.messaging.stalled":
+    "에이전트가 오랫동안 진행되지 않아 OpenBot이 이 요청을 끝냈어요. 메시지를 다시 보내 주세요.",
   "status.messaging.noAnswer": "OpenBot이 텍스트 답변 없이 작업을 마쳤어요.",
   "status.messaging.noAgent":
     "아직 여기서 답변할 수 있는 에이전트가 없어요. OpenBot에서 Slack Orchestrator를 추가하세요.",
@@ -58,6 +60,7 @@ export const messages = {
     "OpenBot이 이 그룹을 연결하지 못했어요. 가능한 원인: 링크가 만료되었거나, OpenBot 서버의 채팅 수가 최대치에 도달했거나, 다른 OpenBot 계정이 이 그룹에 연결되어 있어요. OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동해 '그룹에 추가'를 다시 선택하세요.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Telegram에서 답변하고 팀에 요청해요",
+  "status.messaging.whatsappGroupFailed": "요청을 완료하지 못했습니다.",
   "status.messaging.whatsappNoAgent":
     "아직 여기서 답변할 수 있는 에이전트가 없어요. OpenBot에서 WhatsApp Orchestrator를 추가하세요.",
   "status.messaging.whatsappApprovalMenu": "승인하려면 1, 거부하려면 2로 답장하세요.",

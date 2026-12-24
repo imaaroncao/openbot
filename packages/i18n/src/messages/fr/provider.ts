@@ -60,7 +60,7 @@ export const messages = {
   "provider.action.signIn": "Se connecter",
   "provider.action.apiKey": "Clé d’API",
   "provider.action.signInWithCode": "Connexion par code",
-  "provider.action.signInMainlandChina": "Connexion via {site} (Chine)",
+  "provider.action.signInWithCodeAt": "Connexion par code ({site})",
   "provider.action.pasteAddress": "Coller l’adresse",
   "provider.aria.download": "Télécharger {name}",
   "provider.aria.cancel": "Annuler {name}",
@@ -118,6 +118,10 @@ export const messages = {
   "provider.useApp.description":
     "La connexion à {name} revient sur l’ordinateur qui l’a lancée, et un onglet du navigateur ne peut pas la recevoir. Connectez {name} dans l’app OpenBot. L’app termine la connexion toute seule.",
   "provider.useApp.download": "Télécharger l’app",
+  "provider.region.title": "Où se trouve votre compte {name} ?",
+  "provider.region.description": "Choisissez le site sur lequel vous avez créé votre compte {name}.",
+  "provider.region.mainlandChina": "{site} (Chine)",
+  "provider.region.global": "{site} (international)",
 
   "provider.picker.noEndpoints": "Aucun point de terminaison pour l’instant",
   "provider.picker.customCounts": "{endpoints} · {agents}",
@@ -186,6 +190,7 @@ export const messages = {
   "provider.effort.xhigh": "Très élevé",
   "provider.effort.max": "Max",
   "provider.effort.ultra": "Ultra",
+  "provider.effort.persistent": "Persistant",
 
   "provider.museKey.title": "Clé d’API Meta pour Muse",
   "provider.museKey.description":
@@ -199,7 +204,7 @@ export const messages = {
   "provider.geminiKey.label": "Clé d’API Gemini",
   "provider.claudeKey.title": "Clé d’API Anthropic",
   "provider.claudeKey.description":
-    "Enregistrez une clé API Anthropic sur l'hôte. Anthropic facture chaque requête au crédit API de la clé, pas à votre forfait Claude. Pour l'utiliser pour un agent, sélectionnez le compte « Clé API » dans le menu des modèles de l'agent. Si Claude n'est pas connecté, tous les agents utilisent la clé.",
+    "Enregistrez une clé API Anthropic sur l'hôte. Anthropic facture chaque requête au crédit API de la clé, pas à votre forfait Claude. Pour l'utiliser pour un agent, sélectionnez le compte « Clé API » dans le menu des modèles de l'agent. Si vous ne vous êtes jamais connecté à Claude, ou si vous le déconnectez, tous les agents utilisent la clé. Si votre connexion à Claude expire, les agents de ce compte s'arrêtent jusqu'à ce que vous vous reconnectiez.",
   "provider.claudeKey.label": "Clé d’API Anthropic",
   "provider.codexAccountKey.description":
     "Codex enregistre la clé sur cet ordinateur pour ce compte uniquement. OpenAI facture chaque requête à la clé, pas à un forfait ChatGPT. Vos autres comptes ne changent pas.",
@@ -219,6 +224,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "Chaque compte Cursor après le premier utilise une clé d’API. Créez une clé dans le tableau de bord Cursor, sous Integrations, puis collez-la ici. La clé est enregistrée sur l’hôte.",
   "provider.cursorKey.label": "Clé d’API Cursor",
+  "provider.openCodeAccountKey.title": "Ajouter un compte OpenCode Go",
+  "provider.openCodeAccountKey.description":
+    "Chaque compte OpenCode après le premier utilise une clé OpenCode Go. Créez une clé dans la console OpenCode et collez-la ici. La clé est enregistrée sur cet ordinateur.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "Chaque compte OpenCode après le premier utilise une clé OpenCode Go. Créez une clé dans la console OpenCode et collez-la ici. La clé est enregistrée sur l’hôte.",
   "provider.inceptionKey.title": "Clé d’API Inception",
   "provider.inceptionKey.description":
     "Enregistrez une clé d’API Inception sur cet ordinateur pour utiliser les modèles Mercury. OpenBot les exécute dans la CLI Pi qu’il télécharge.",
@@ -301,11 +311,16 @@ export const messages = {
   "provider.settings.accountsPooledDescription": "{count} sur {max}. Les agents partagent ces comptes.",
   "provider.settings.disconnectTitle": "Déconnecter {name} ?",
   "provider.settings.disconnectOthers": "Les autres comptes {provider} attendent que vous reconnectiez {provider}.",
+  "provider.settings.disconnectBackup":
+    "{agents} utiliseront un modèle de secours s’il en existe un de prêt. Sinon, ils ne pourront pas fonctionner tant que vous ne vous reconnectez pas.",
   "provider.settings.disconnectLocal":
     "OpenBot déconnecte {provider} sur cet ordinateur. La CLI {provider} de votre terminal est aussi déconnectée.",
   "provider.settings.disconnectHost": "OpenBot déconnecte {provider} sur le serveur.",
   "provider.settings.geminiKeyReplacesAccount":
     "Une clé API Gemini enregistrée est utilisée à la place d'une connexion Google. Pour utiliser un abonnement Google et ses modèles, supprimez la clé.",
+  "provider.settings.claudeKeyAlternative":
+    "Ou utilisez une clé d’API Anthropic. Elle fonctionne sans forfait Claude. Anthropic facture chaque requête à la clé.",
+  "provider.settings.claudePlanHint": "La connexion à Claude demande un forfait Claude qui inclut Claude Code.",
   "provider.settings.museKeyInUse":
     "Muse utilise cette clé, pas votre connexion. Pour utiliser votre connexion, supprimez la clé.",
   "provider.settings.versionInstalledByUser": "{version} · installée par vous",
@@ -327,6 +342,16 @@ export const messages = {
   "provider.settings.cacheExpiryCompactionDescription":
     "Quand une discussion avec 100K jetons de contexte ou plus est inactive avec un cache d’1 heure, l’agent compacte le contexte avant l’expiration du cache. Le message suivant ne relit alors pas tout le contexte sans cache.",
   "provider.settings.cacheExpiryCompactionLoadFailed": "Impossible de charger le réglage de compactage de ce serveur.",
+  "provider.settings.suggestions": "Suggestions",
+  "provider.settings.promptSuggestions": "Suggérer le message suivant",
+  "provider.settings.promptSuggestionsDescription":
+    "Après la réponse d’un agent, la zone de saisie peut proposer un message suivant. Appuyez sur Tab pour l’utiliser. Chaque suggestion utilise une courte requête de modèle en plus.",
+  "provider.settings.promptSuggestionsLoadFailed": "Impossible de charger le réglage des suggestions de ce serveur.",
+  "provider.settings.voice": "Voix",
+  "provider.settings.voiceAudio": "Envoyer la voix en audio",
+  "provider.settings.voiceAudioDescription":
+    "Dans une conversation vocale, le modèle entend ton enregistrement, pas seulement la transcription. L’enregistrement part avec la transcription, pour que le modèle puisse corriger ses erreurs.",
+  "provider.settings.voiceAudioLoadFailed": "Impossible de charger le réglage vocal de ce serveur.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "Utiliser ma configuration Claude Code",
   "provider.settings.claudeUserSetupDescription":

@@ -45,6 +45,7 @@ export const messages = {
   "agentSettings.folders.inFolder": "{folder} liegt im bereits hinzugefügten Ordner {parent}",
   "agentSettings.folders.protected":
     "Du kannst {folder} nicht hinzufügen: Der Ordner enthält OpenBot-Daten oder Dateien anderer Agenten",
+  "agentSettings.folders.wholeDrive": "{folder} ist ein ganzes Laufwerk. Füge einen Ordner darin hinzu",
   "agentSettings.folders.missing": "{folder} ist kein Ordner auf diesem Computer",
   "agentSettings.folders.limit": {
     one: "Du kannst höchstens {count} Ordner hinzufügen",
@@ -191,11 +192,11 @@ export const messages = {
     "Diese Wahl gilt nur für dich, auf allen deinen Geräten. Ist der Server stummgeschaltet oder auf „Nichts“ gesetzt, bleibt auch dieser Agent still.",
   "agentSettings.newChat.title": "Neuer Chat",
   "agentSettings.newChat.description":
-    "Der Agent beginnt neu und kann diesen Chat bei Bedarf noch durchsuchen. Seine Einrichtung bleibt erhalten.",
+    "Der Agent beginnt im Hauptchat neu und kann die alten Nachrichten bei Bedarf noch durchsuchen. Nebenthreads und seine Einrichtung bleiben erhalten.",
   "agentSettings.newChat.button": "Starten",
   "agentSettings.newChat.confirmTitle": "Neuen Chat mit {name} starten?",
   "agentSettings.newChat.confirmDescription":
-    "Der Agent beginnt neu und kann diesen Chat bei Bedarf noch durchsuchen. Die Nachrichten bleiben über einer Trennlinie sichtbar. Anweisungen, Modell, Werkzeuge, Erinnerungen, Arbeitsbereich und Browser bleiben unverändert.",
+    "Der Agent beginnt im Hauptchat neu und kann die alten Nachrichten bei Bedarf noch durchsuchen. Die Nachrichten bleiben über einer Trennlinie sichtbar. Nebenthreads, Anweisungen, Modell, Werkzeuge, Erinnerungen, Arbeitsbereich und Browser bleiben unverändert.",
   "agentSettings.newChat.confirm": "Neuen Chat starten",
   "agentSettings.newChat.failed": "Ein neuer Chat konnte nicht gestartet werden.",
   "agentSettings.newChat.busy":
@@ -245,6 +246,9 @@ export const messages = {
     one: "{count} eingerichtet",
     other: "{count} eingerichtet",
   },
+  "agentSettings.checkIn.label": "Meldet sich selbst",
+  "agentSettings.checkIn.routineName": "Check-in",
+  "agentSettings.checkIn.failed": "Check-in konnte nicht geändert werden. Versuche es erneut.",
   "agentSettings.runtime.workspaceNote":
     "„Nur Arbeitsbereich“ beschränkt Schreibzugriffe auf den Arbeitsbereich dieses Agenten, den gemeinsamen Ordner und temporäre Ordner. Lesen und Netzwerkzugriff bleiben verfügbar.",
   "agentSettings.runtime.workspaceEnforcedCommand": "Ein Befehl, der außerhalb schreiben muss, fragt dich zuerst.",
@@ -259,9 +263,14 @@ export const messages = {
     "Skripten auf dem Host erlauben, Nachrichten zu senden, Routinen auszuführen, Fragen zu beantworten und Anfragen zu genehmigen oder abzulehnen",
   "agentSettings.agentNewChat.title": "Agent startet neue Chats",
   "agentSettings.agentNewChat.description":
-    "Der Agent darf einen neuen Chat starten, wenn sein Chat lang wird. Er speichert vorher Notizen.",
+    "Der Agent darf einen neuen Chat starten, wenn sein Chat lang wird. Er speichert vorher Notizen. Andere Agenten können auch einen für ihn starten.",
   "agentSettings.quickAcknowledgement.title": "Plan vor langen Aufgaben zeigen",
   "agentSettings.quickAcknowledgement.description": "Vor einer langen Aufgabe zeigt der Agent seinen Plan.",
+  "agentSettings.emailSendWithoutAsking.title": "E-Mails ohne Nachfrage senden",
+  "agentSettings.emailSendWithoutAsking.description":
+    "Der Agent sendet E-Mails von Ihren Konten ohne Bestätigungskarte. Jede gesendete E-Mail sehen Sie im Chat.",
+  "agentSettings.emailSendWithoutAsking.failed":
+    "Die E-Mail-Einstellung konnte nicht geändert werden. Versuchen Sie es erneut.",
   "agentSettings.builtinMemory.title": "OpenBot-Erinnerungen",
   "agentSettings.builtinMemory.description":
     "Der Agent speichert und liest eigene Erinnerungen. Schalte dies aus, um nur eine Gedächtnis-App wie Mem0 zu nutzen. Gespeicherte Erinnerungen bleiben.",
@@ -269,12 +278,30 @@ export const messages = {
   "agentSettings.memorySource.openbot": "OpenBot",
   "agentSettings.memorySource.off": "Aus",
   "agentSettings.memorySource.account": "{name}-Konto",
+  "agentSettings.memorySource.server": "{name}-Server",
   "agentSettings.memorySource.signedIn": "Angemeldet",
+  "agentSettings.memorySource.connected": "Verbunden",
   "agentSettings.memorySource.signIn": "Anmelden",
   "agentSettings.memorySource.signingIn": "Anmeldung läuft",
+  "agentSettings.memorySource.connect": "Verbinden",
+  "agentSettings.memorySource.connecting": "Verbindet",
+  "agentSettings.memorySource.cloud": "Cloud",
+  "agentSettings.memorySource.localServer": "Lokaler Server",
   "agentSettings.memorySource.signInTitle": "Bei {name} für {agent} anmelden",
   "agentSettings.memorySource.signInDescription":
     "{agent} speichert und findet seine Erinnerungen in deinem {name}-Konto. Jeder Agent nutzt seine eigene Anmeldung. Von OpenBot gespeicherte Erinnerungen bleiben.",
+  "agentSettings.memorySource.localTitle": "{name} für {agent} verbinden",
+  "agentSettings.memorySource.localDescription":
+    "{agent} speichert und findet seine Erinnerungen auf deinem {name}-Server. Von OpenBot gespeicherte Erinnerungen bleiben.",
+  "agentSettings.memorySource.serverAddress": "Serveradresse",
+  "agentSettings.memorySource.apiKey": "API-Schlüssel (optional)",
+  "agentSettings.memorySource.apiKeyPlaceholder": "Leer lassen, falls nicht nötig",
+  "agentSettings.memorySource.apiKeySavedPlaceholder": "Gespeichert — leer lassen zum Behalten",
+  "agentSettings.memorySource.removeApiKey": "Gespeicherten API-Schlüssel entfernen",
+  "agentSettings.memorySource.bank": "Speicherbank (optional)",
+  "agentSettings.memorySource.bankPlaceholder": "Standard für diesen Agenten",
+  "agentSettings.memorySource.urlInvalid": "Gib eine http://- oder https://-Serveradresse ein.",
+  "agentSettings.memorySource.bankInvalid": "Gib einen kürzeren Namen für die Speicherbank ein.",
   "agentSettings.memorySource.readFailed": "Die Gedächtnis-Einstellung konnte nicht gelesen werden.",
   "agentSettings.browserProfile.label": "Browser-Profil",
   "agentSettings.browserProfile.shared": "Gemeinsam",

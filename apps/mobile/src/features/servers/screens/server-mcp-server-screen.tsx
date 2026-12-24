@@ -3,10 +3,6 @@ import type { McpServerConfig, McpTestResult, McpTransport } from "@openbot/cont
 import { matchingSourceKeys } from "@openbot/i18n/source";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
-import LogIn from "lucide-react-native/icons/log-in";
-import LogOut from "lucide-react-native/icons/log-out";
-import PlugZap from "lucide-react-native/icons/plug-zap";
-import Trash2 from "lucide-react-native/icons/trash";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useUniwind } from "uniwind";
@@ -22,7 +18,9 @@ import {
   mcpServerDraft,
   mcpServerDraftChanged,
   mcpServerDraftErrors,
+  mcpServerInstallDraft,
 } from "@/features/servers/model/mcp-server-draft";
+import { useMcpSignInApp } from "@/features/servers/model/use-mcp-sign-in-app";
 import {
   McpSignInResultError,
   RELAY_PASTE_PLACEHOLDER,
@@ -48,6 +46,7 @@ import { haptics } from "@/shared/lib/haptics";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
 import { useDiscardGuard } from "@/shared/lib/use-discard-guard";
+import { KeyRound, LogIn, LogOut, PlugZap, Trash2 } from "@/shared/ui/icons";
 
 const SIGN_IN_ERRORS = new Set([
   "error.backend.mcpSignInRequired",
@@ -56,6 +55,8 @@ const SIGN_IN_ERRORS = new Set([
   "error.backend.mcpSignInRefused",
   "error.mcp.signInOnHost",
 ]);
+
+const SIGN_IN_APP_ERRORS = new Set(["error.backend.mcpSignInAppNeeded", "error.backend.mcpRegistrationUnavailable"]);
 
 const COMMAND_PLACEHOLDER = "openai-dev-mcp";
 const WORKING_DIRECTORY_PLACEHOLDER = "~/code";
@@ -76,17 +77,29 @@ function isSignInError(error: string | null | undefined): boolean {
   return Boolean(key && SIGN_IN_ERRORS.has(key));
 }
 
+function isSignInAppError(error: string | null | undefined): boolean {
+  const key = error ? matchingSourceKeys(error)[0] : undefined;
+  return Boolean(key && SIGN_IN_APP_ERRORS.has(key));
+}
+
+function needsSignInApp(cause: unknown): boolean {
+  return cause instanceof McpSignInResultError && SIGN_IN_APP_ERRORS.has(cause.sourceKey ?? "");
+}
+
 function isRegistrationRefusal(cause: unknown): boolean {
   return cause instanceof McpSignInResultError && cause.sourceKey === "error.backend.mcpRegistrationRefused";
 }
 
 export function ServerMcpServerScreen() {
   const { t } = useText();
-  const { serverId, mcpServerId, signIn } = useLocalSearchParams<{
+  const { serverId, mcpServerId, signIn, installName, installUrl } = useLocalSearchParams<{
     serverId: string;
     mcpServerId?: string;
     signIn?: string;
+    installName?: string;
+    installUrl?: string;
   }>();
+  const [install] = useState(() => (mcpServerId ? null : mcpServerInstallDraft(installName, installUrl)));
   const mcp = useServerMcp(serverId);
   const saved = mcpServerId ? mcp.list.data?.find((config) => config.id === mcpServerId) : undefined;
   if (!mcp.server || !mcp.canManage)
@@ -119,6 +132,7 @@ export function ServerMcpServerScreen() {
       saved={saved}
       mcp={mcp}
       signInRequested={signIn === "1"}
+      install={install}
     />
   );
 }
@@ -128,11 +142,13 @@ function McpServerForm({
   saved,
   mcp,
   signInRequested,
+  install,
 }: {
   serverId: string;
   saved: McpServerConfig | undefined;
   mcp: ReturnType<typeof useServerMcp>;
   signInRequested: boolean;
+  install: McpServerDraft | null;
 }) {
   const { t, sourceText, errorMessage } = useText();
   const { theme } = useUniwind();
@@ -141,9 +157,14 @@ function McpServerForm({
   const { action, perform, setList, setSignIns } = mcp;
   const canRelay = useMobileWorkspaceSelector((workspace) => workspace.canRelayMcpSignIn(serverId));
   const relay = useMcpSignInRelay(serverId);
+  const { setError: setSignInError } = relay;
+  const signInApp = useMcpSignInApp(serverId, saved?.transport === "http" ? saved.id : undefined);
+  const signInAppChanges = signInApp.loaded.data?.changes ?? 0;
+  const seenSignInAppChanges = useRef(signInAppChanges);
+  const [signInAppNeeded, setSignInAppNeeded] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [address, setAddress] = useState("");
-  const [draft, setDraft] = useState<McpServerDraft>(() => mcpServerDraft(saved));
+  const [draft, setDraft] = useState<McpServerDraft>(() => install ?? mcpServerDraft(saved));
   const [newEnabled, setNewEnabled] = useState(true);
   const [test, setTest] = useState<TestState | null>(null);
   const testRun = useRef(0);
@@ -164,17 +185,21 @@ function McpServerForm({
   const errors = mcpServerDraftErrors(config);
   const valid = !errors.name && !errors.command && !errors.url && !errors.headers;
   const dirty = mcpServerDraftChanged(draft, saved);
+  const atSavedAddress = saved?.transport === "http" && config.transport === "http" && config.url === saved.url.trim();
+  const showSignInApp =
+    signInApp.available &&
+    atSavedAddress &&
+    (signInAppNeeded || signInApp.loaded.isError || Boolean(signInApp.loaded.data?.app));
   const signedIn =
     saved?.transport === "http" &&
     Boolean(mcp.signIns.data?.some((state) => state.mcpServerId === saved.id && state.signedIn));
   const signInsKnown = mcp.signIns.isSuccess;
   const testAsksSignIn = test?.status === "done" && isSignInError(test.result.error);
+  const relayShown = signingIn || relay.state.phase !== "idle" || (relay.error !== null && !dirty);
   const showSignIn =
-    canRelay &&
     saved?.transport === "http" &&
-    !dirty &&
     !signedIn &&
-    (signInsKnown || signInRequested || testAsksSignIn || signingIn);
+    (relayShown || (canRelay && !dirty && (signInsKnown || signInRequested || testAsksSignIn)));
   const busy = action.isPending || test?.status === "testing" || signingIn;
   const requestedSignInStarted = useRef(false);
 
@@ -184,6 +209,15 @@ function McpServerForm({
     requestedSignInStarted.current = true;
     startSignIn();
   });
+
+  useEffect(() => {
+    if (seenSignInAppChanges.current === signInAppChanges) return;
+    seenSignInAppChanges.current = signInAppChanges;
+    testRun.current += 1;
+    setTest(null);
+    setSignInAppNeeded(false);
+    setSignInError(null);
+  }, [signInAppChanges, setSignInError]);
 
   useDiscardGuard((dirty || action.isPending) && !leaving, { busy: () => action.isPending });
 
@@ -234,6 +268,7 @@ function McpServerForm({
         if (run !== testRun.current) return;
         void haptics.notification(result.error ? "error" : "success");
         setTest({ status: "done", result });
+        if (atSavedAddress && isSignInAppError(result.error)) setSignInAppNeeded(true);
       })
       .catch((cause: unknown) => {
         if (run !== testRun.current) return;
@@ -261,6 +296,11 @@ function McpServerForm({
       .catch((cause: unknown) => {
         if (!relay.mounted.current) return;
         void haptics.notification("error");
+        if (needsSignInApp(cause)) {
+          setSignInAppNeeded(true);
+          relay.setError(signInAppMessage());
+          return;
+        }
         relay.setError(
           isRegistrationRefusal(cause)
             ? t("mobile.server.mcp.signInNotOffered")
@@ -272,11 +312,17 @@ function McpServerForm({
       });
   }
 
+  function signInAppMessage(): string {
+    if (!signInApp.available) return t("mobile.server.mcp.signInApp.neededOnComputer");
+    return t(atSavedAddress ? "mobile.server.mcp.signInApp.needed" : "mobile.server.mcp.signInApp.neededSaveFirst");
+  }
+
   function testMessage(state: TestState): string {
     if (state.status === "testing") return t("mobile.server.mcp.testing");
     const { error, toolCount } = state.result;
     if (!error && toolCount === 0) return t("mobile.server.mcp.noTools");
     if (!error) return t("mobile.server.mcp.connected", { count: toolCount });
+    if (isSignInAppError(error)) return signInAppMessage();
     if (!isSignInError(error)) return sourceText(error);
     if (showSignIn) return t("mobile.server.mcp.signInHere");
     return matchingSourceKeys(error)[0] === "error.backend.mcpSignInRefused"
@@ -288,7 +334,7 @@ function McpServerForm({
 
   const signInSection = showSignIn ? (
     <View className="gap-3">
-      {relayPage?.paste && saved ? (
+      {relayPage?.paste && !relayPage.returnsToApp && saved ? (
         <SettingsSection>
           <SignInSteps
             steps={[
@@ -336,7 +382,7 @@ function McpServerForm({
               onPress={() => void relay.paste(address)}
             >
               <Typography.Paragraph className="text-accent">
-                {t("mobile.marketplace.app.finishSignIn")}
+                {relay.pasting ? t("mobile.marketplace.app.connecting") : t("mobile.marketplace.app.finishSignIn")}
               </Typography.Paragraph>
             </SettingsRow>
           </SettingsSection>
@@ -344,6 +390,24 @@ function McpServerForm({
       ) : null}
     </View>
   ) : null;
+
+  const signInAppSection =
+    showSignInApp && saved ? (
+      <SettingsSection footer={t("mobile.server.mcp.signInApp.description")}>
+        <SettingsRow
+          disabled={busy}
+          leading={<RowIcon icon={KeyRound} tone="accent" />}
+          onPress={() =>
+            router.push({
+              pathname: "/server-settings/mcp-sign-in-app",
+              params: { serverId, mcpServerId: saved.id },
+            })
+          }
+        >
+          <Typography.Paragraph>{t("mobile.server.mcp.signInApp.title")}</Typography.Paragraph>
+        </SettingsRow>
+      </SettingsSection>
+    ) : null;
 
   const locked = action.isPending || signingIn;
   return (
@@ -357,6 +421,12 @@ function McpServerForm({
         onSave={save}
       />
       {signInRequested ? signInSection : null}
+      {signInRequested ? signInAppSection : null}
+      {install ? (
+        <Typography.Paragraph className="px-4 text-grouped-secondary">
+          {t("mobile.server.mcp.fromLink")}
+        </Typography.Paragraph>
+      ) : null}
       <View className="gap-5">
         <SheetFormField
           label={t("mobile.server.mcp.name")}
@@ -540,6 +610,7 @@ function McpServerForm({
         </SettingsRow>
       </SettingsSection>
       {signInRequested ? null : signInSection}
+      {signInRequested ? null : signInAppSection}
       {signedIn && saved ? (
         <SettingsSection footer={t("mobile.server.mcp.signedInDescription", { server: mcp.server?.name ?? "" })}>
           <SettingsRow

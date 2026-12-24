@@ -64,6 +64,10 @@ export const messages = {
   "error.import.transferEmpty": "このファイルにはエージェントも設定も含まれていません。",
   "error.import.transferTooLarge":
     "移行ファイルは 2 GB 未満、かつ 50,000 ファイル未満である必要があります。ワークスペースのファイルをオフにするか、エクスポートするエージェントを減らしてください。",
+  "error.import.transferOverLimit":
+    "移行ファイルは 64 GB 未満、かつ 500,000 ファイル未満である必要があります。ワークスペースのファイルをオフにするか、エクスポートするエージェントを減らしてください。",
+  "error.import.transferHostUpdate":
+    "このサーバーが受け付ける移行ファイルは 2 GB 未満、かつ 50,000 ファイル未満です。より大きなファイルを送るには、サーバーを更新してください。",
   "error.import.transferAgentInvalid": "ファイル内のエージェント {number} は無効なため、スキップされます。",
   "error.import.transferSettingsInvalid": "ファイル内のアプリ設定は無効なため、インポートされません。",
   "error.import.transferModelMissing":
@@ -87,6 +91,14 @@ export const messages = {
     "{name}: エージェントが持てるスキルは {limit} 個までのため、{total} 個のスキルのうち最初の {limit} 個だけがファイルに含まれています。",
   "error.import.transferFilesGone":
     "エクスポートの実行中に {number} 個のファイルが削除されたため、ファイルに含まれていません。",
+  "error.import.transferFileBusy":
+    "別のプログラムが「{item}」を使用しているため、エクスポートで読み取れません。そのプログラムを閉じてから、もう一度お試しください。",
+  "error.import.transferFileNoAccess":
+    "OpenBot には「{item}」を読み取る権限がありません。権限を変更してから、もう一度お試しください。",
+  "error.import.transferFilePathLong":
+    "「{item}」のパスが長すぎるため、エクスポートで読み取れません。移動するか名前を変更してパスを短くしてから、もう一度お試しください。",
+  "error.import.transferFileUnreadable":
+    "エクスポートで「{item}」を読み取れません。それを使用しているプログラムを閉じるか、このフォルダーの外に移動してから、もう一度お試しください。",
   "error.import.transferProviderKey": "{name}: 設定で API キーを入力し直してください。",
   "error.import.transferAgentEnv": "{name}: 設定で {names} の値を入力し直してください。",
   "error.import.transferMcpValues":
@@ -99,4 +111,6 @@ export const messages = {
     "共有フォルダー内の {number} 個のファイルはすでにここにあるため、そのまま保持されます。",
   "error.import.transferPartSkipped":
     "ファイルの一部をインポートできませんでした。ほかの部分はこのサーバーにあるため、ファイルを再度インポートしないでください。",
+  "error.import.transferStalled":
+    "サーバーが応答しなかったため、アップロードが止まりました。接続を確認してから、もう一度お試しください。",
 } as const satisfies PartialTranslation<typeof source>;

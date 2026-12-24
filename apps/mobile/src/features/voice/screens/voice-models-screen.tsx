@@ -2,13 +2,6 @@ import type { MobileTranslate } from "@openbot/i18n/mobile";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Spinner, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import CircleAlert from "lucide-react-native/icons/circle-alert";
-import CircleArrowDown from "lucide-react-native/icons/circle-arrow-down";
-import CircleCheck from "lucide-react-native/icons/circle-check";
-import Cloud from "lucide-react-native/icons/cloud";
-import Server from "lucide-react-native/icons/server";
-import Smartphone from "lucide-react-native/icons/smartphone";
-import Square from "lucide-react-native/icons/square";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
@@ -31,6 +24,7 @@ import { useReducedMotion } from "@/shared/lib/motion";
 import { isIOS } from "@/shared/lib/platform";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
+import { CircleAlert, CircleArrowDown, CircleCheck, Cloud, Server, Smartphone, Square } from "@/shared/ui/icons";
 import type { ModelState } from "../model/model-download";
 import { checkRecognitionModels, isLocalRecognition, localRecognitionSupported } from "../model/recognition-models";
 import {
@@ -330,7 +324,7 @@ function ModelDetails({
         ? t("mobile.settings.voice.models.server")
         : t("mobile.settings.voice.models.onPhone");
   const meta = [size, place].filter((part): part is string => part !== null).join(" · ");
-  const removable = model.download !== null && ready && !inUse;
+  const removable = model.download !== null && ready;
   const hasSetup = model.setup !== undefined && ready;
   const downloading = state.phase === "downloading";
   const action = unsupported ? null : downloading ? (

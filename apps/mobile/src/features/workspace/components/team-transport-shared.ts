@@ -24,9 +24,10 @@ import type {
 } from "@openbot/team-client/remote-peer";
 import { remoteWorkspaceReadTimeout } from "@openbot/team-client/remote-recovery";
 import { referenceFrom } from "@openbot/user-errors";
+import * as Crypto from "expo-crypto";
 import { File } from "expo-file-system";
 import { supportLog, supportLogUrl } from "@/features/support/model/support-log";
-import { InactiveRequestError } from "@/features/workspace/model/pending-approvals";
+import { InactiveRequestError, RefusedActionError } from "@/features/workspace/model/pending-approvals";
 import { referencedError } from "@/features/workspace/model/referenced-error";
 import { uploadCancelled } from "@/features/workspace/model/upload-cancels";
 import { readFileBase64Part } from "@/shared/lib/read-file-base64";
@@ -67,6 +68,13 @@ export function teamCommand(id: string, next: RemoteTeamCommandInput): RemoteTea
 
 const partialFile = (uri: string) => new File(`${uri}.part`);
 
+const ownBuffer = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
+  bytes.buffer instanceof ArrayBuffer
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes);
+
+const hexBytes = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
 function removePartialFile(uri: string) {
   try {
     const part = partialFile(uri);
@@ -105,7 +113,18 @@ export function createTeamFileTransfers(cancelUpload: () => void) {
     }
     return new File(ref);
   };
+  const savedPart = (ref: string) => {
+    if (!downloadFiles.has(ref)) throw new Error("The file is not part of a download.");
+    return partialFile(ref);
+  };
   return {
+    nativeActions: {
+      writeDownloadBytes: async ({ ref, bytes, append }: { ref: string; bytes: Uint8Array; append: boolean }) =>
+        savedPart(ref).write(bytes, { append }),
+      digestDownloadFile: async (ref: string) => savedPart(ref).digest("SHA-256"),
+      digestDownloadBytes: async (bytes: Uint8Array) =>
+        hexBytes(new Uint8Array(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, ownBuffer(bytes)))),
+    },
     run(
       command: RemoteTeamCommand,
       send: (command: RemoteTeamCommand) => Promise<RemoteTeamCommandResult>,
@@ -213,6 +232,15 @@ function liveVoiceErrorText(path: string, status: number, body: unknown): string
   return isDynamicRecord(body) && isString(body.error) && body.error ? body.error : null;
 }
 
+function refusesMemberAction(path: string, status: number | undefined, body: unknown): boolean {
+  return (
+    status === 403 &&
+    path === TEAM_API_ROUTES.respond.prompt &&
+    isDynamicRecord(body) &&
+    body.error === sourceText("error.backend.uiBlockActionNotAllowed")
+  );
+}
+
 function liveVoiceHostFailure(path: string, reference: string | undefined): string | null {
   return path === LIVE_VOICE_ROUTES.start && reference?.startsWith("host/500/")
     ? sourceText("error.voice.live.hostFailed")
@@ -258,6 +286,8 @@ export function settleTeamRequest<T>(
     throw new InactiveRequestError(currentText().t("mobile.workspace.error.approvalInactive"));
   if (result.status === 409 && method === "POST" && path === TEAM_API_ROUTES.respond.prompt)
     throw new InactiveRequestError(currentText().t("mobile.workspace.error.formUnavailable"));
+  if (refusesMemberAction(path, result.status, result.body))
+    throw new RefusedActionError(currentText().t("error.backend.uiBlockActionNotAllowed"));
   if (
     result.status === 409 &&
     method === "POST" &&

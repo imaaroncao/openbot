@@ -191,7 +191,7 @@ function FolderIconMenu(props: { view: EmailViewState; folder: EmailFolder }) {
   const { t } = useText();
   const pick = (icon: string | null) => props.view.model.setFolderIcon(props.folder.accountId, props.folder.path, icon);
   return (
-    <DropdownMenu.Sub overlap gutter={4}>
+    <DropdownMenu.Sub gutter={4}>
       <DropdownMenu.SubTrigger>
         <Smile aria-hidden="true" />
         <span>{t("email.folders.icon")}</span>
@@ -439,7 +439,7 @@ function TagItems(props: { view: EmailViewState; tag: EmailTag; onDelete: () => 
         <Pencil aria-hidden="true" />
         {t("email.action.rename")}
       </DropdownMenu.Item>
-      <DropdownMenu.Sub overlap gutter={4}>
+      <DropdownMenu.Sub gutter={4}>
         <DropdownMenu.SubTrigger>
           <TagMark hue={props.tag.hue} />
           {t("email.tags.color")}
@@ -661,15 +661,15 @@ export function EmailSide(props: {
             )}
           </For>
         </ul>
-        <Show when={view.scopeAccount()} keyed>
+        <For each={view.scopeAccounts()} keyed={(account) => account.id}>
           {(account) => (
             <FolderSection
               view={view}
-              account={account}
-              title={view.accounts().length > 1 ? senderName(account) : t("email.folders.title")}
+              account={account()}
+              title={view.accounts().length > 1 ? senderName(account()) : t("email.folders.title")}
             />
           )}
-        </Show>
+        </For>
         <TagSection view={view} />
         <span class="sr-only" aria-live="polite">
           <Show when={view.state.orderNote} keyed>

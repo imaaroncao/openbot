@@ -8,6 +8,8 @@ export const messages = {
   "status.messaging.requestRefused":
     "Un mensaje de {name} no llegó al agente porque había demasiadas solicitudes en espera. Envíalo de nuevo cuando el agente esté libre.",
   "status.messaging.failed": "OpenBot no pudo completar esta solicitud. El host de OpenBot tiene los detalles.",
+  "status.messaging.stalled":
+    "El agente no mostró progreso durante mucho tiempo, así que OpenBot terminó esta solicitud. Envía el mensaje de nuevo.",
   "status.messaging.noAnswer": "OpenBot terminó sin una respuesta escrita.",
   "status.messaging.noAgent": "Aún no puede responder ningún agente aquí. Añade el Orquestador de Slack en OpenBot.",
   "status.messaging.delegated": "Un compañero está trabajando en ello. La respuesta llegará aquí.",
@@ -59,6 +61,7 @@ export const messages = {
     "OpenBot no pudo conectar este grupo. Causas posibles: el enlace caducó, el servidor de OpenBot tiene el número máximo de chats u otra cuenta de OpenBot está conectada a este grupo. En OpenBot, ve a Marketplace → Apps → Telegram y selecciona otra vez «Añadir a un grupo».",
   "status.messaging.telegramOrchestratorName": "Orquestador de Telegram",
   "status.messaging.telegramOrchestratorTitle": "Responde en Telegram y consulta al equipo",
+  "status.messaging.whatsappGroupFailed": "No pude completar tu solicitud.",
   "status.messaging.whatsappNoAgent":
     "Aún no hay ningún agente que pueda responder aquí. Añade el Orquestador de WhatsApp en OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Responde 1 para aprobar o 2 para rechazar.",

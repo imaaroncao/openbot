@@ -20,7 +20,13 @@ export const supportedBunVersion = "1.4.2";
 const INSTALL_STAMP = join("node_modules", ".openbot-install-stamp");
 const LOCAL_D1_STATE = join("apps", "auth-api", ".wrangler", "state", "v3", "d1");
 const MIGRATION_STAMP = join(LOCAL_D1_STATE, ".openbot-migrate-local-stamp");
-const MIGRATIONS_DIRECTORY = join("apps", "auth-api", "migrations");
+const MIGRATIONS_DIRECTORIES = [
+  "migrations",
+  "migrations-billing",
+  "migrations-apps",
+  "migrations-hosts",
+  "migrations-signin",
+].map((name) => join("apps", "auth-api", name));
 
 export interface DevelopmentPreparationInput {
   projectRoot?: string;
@@ -91,13 +97,11 @@ export function installFingerprint(projectRoot: string): string {
 }
 
 export function migrationFingerprint(projectRoot: string): string {
-  const directory = join(projectRoot, MIGRATIONS_DIRECTORY);
-  const names = existsSync(directory) ? readdirSync(directory) : [];
-  return fingerprintFiles(
-    projectRoot,
-    names.map((name) => join(MIGRATIONS_DIRECTORY, name)),
-    [],
-  );
+  const files = MIGRATIONS_DIRECTORIES.flatMap((directory) => {
+    const path = join(projectRoot, directory);
+    return existsSync(path) ? readdirSync(path).map((name) => join(directory, name)) : [];
+  });
+  return fingerprintFiles(projectRoot, files, []);
 }
 
 function workspaceManifests(projectRoot: string): string[] {
@@ -192,7 +196,7 @@ export function assertSupportedBunVersion(version: string): void {
   if (version === supportedBunVersion) return;
 
   throw new Error(
-    `Unsupported Bun ${version}. OpenBot development requires stable Bun ${supportedBunVersion}. Install the exact version with the command in https://github.com/nightly-labs/openbot#development, then retry.`,
+    `Unsupported Bun ${version}. OpenBot development requires stable Bun ${supportedBunVersion}. Install the exact version with the command in https://github.com/openbot-hub/openbot#development, then retry.`,
   );
 }
 

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { googleAppsCharged } from "@openbot/contracts/google-apps-usage";
+import { googleAppsTierChanged } from "@openbot/contracts/google-apps-usage";
 import type { DiscordDelivery } from "@openbot/contracts/signal-protocol/discord-api";
 import { DISCORD_ROUTE_GUILDS_LIMIT, type DiscordRouteGuild } from "@openbot/contracts/signal-protocol/discord-route";
 import {
@@ -25,11 +25,19 @@ import {
   type IngressResumeRoutes,
 } from "@openbot/contracts/signal-protocol/ingress-resume";
 import {
+  MCP_RELAY_CAPABILITY,
+  MCP_RELAY_HOST_TIMEOUT_MS,
+  MCP_RELAY_PENDING_PER_HOST,
+  MCP_RELAY_RESPONSE_BYTES_LIMIT,
+  type McpRelayHostStatus,
+} from "@openbot/contracts/signal-protocol/mcp-relay";
+import {
   INGRESS_ROUTES_CAPABILITY,
   SIGNAL_GO_AWAY_CAPABILITY,
   SIGNAL_GO_AWAY_WITHIN_MS_LIMIT,
   SIGNAL_HOME_WATCH_CAPABILITY,
   SIGNAL_RESUME_FROM_CAPABILITY,
+  SIGNAL_TEAM_RELAY_CAPABILITY,
 } from "@openbot/contracts/signal-protocol/messages";
 import { SLACK_ROUTE_TEAMS_LIMIT, type SlackRouteTeam } from "@openbot/contracts/signal-protocol/slack-route";
 import {
@@ -55,6 +63,7 @@ import {
 } from "@openbot/contracts/signal-protocol/watch-relay";
 import {
   WEBHOOK_ROUTES_LIMIT,
+  type WebhookBodyType,
   type WebhookRoute,
   type WebhookSignatureFormat,
 } from "@openbot/contracts/signal-protocol/webhook-route";
@@ -89,6 +98,7 @@ import {
   type WebhookDeliveryStatus,
 } from "./protocol";
 import type { SignalRefusals } from "./state-snapshot";
+import { type TeamRelaySocket, TeamRelays } from "./team-relay";
 import { runTelegramCall, type SignalTelegram, type TelegramAnswer, telegramFailure } from "./telegram";
 import {
   isIngressResumeToken,
@@ -176,6 +186,7 @@ export interface SignalSocket {
   id: string;
   ip: string;
   send(message: string): void;
+  bufferedBytes(): number;
   close(code: number, reason: string): void;
 }
 
@@ -187,6 +198,8 @@ interface AuthenticatedPeer {
   releasedConnectionId: string | null;
   resumed: boolean;
   multiplex: boolean;
+  teamRelay: boolean;
+  peerClients: boolean;
   slackTeams: string[];
   telegramChats: string[];
   discordGuilds: string[];
@@ -195,6 +208,7 @@ interface AuthenticatedPeer {
   webhookFormats: ReadonlySet<string>;
   githubRepositories: string[];
   watchRelay: boolean;
+  mcpRelay: boolean;
   largeSlackBodies: boolean;
   largeWebhookBodies: boolean;
   goAway: boolean;
@@ -268,13 +282,14 @@ function clientGoAwayWindow(drain: SignalDrain): number {
 
 interface ActiveConnection {
   id: string;
+  relayRequested?: boolean;
   hostId: string;
   sessionId: string;
   client: SignalSocket;
   host: SignalSocket;
 }
 
-export const WEBHOOK_ANSWER_STATUSES = [200, 202, 400, 401, 404, 413, 415, 429, 503] as const;
+export const WEBHOOK_ANSWER_STATUSES = [200, 202, 400, 401, 404, 413, 415, 429, 503, 504] as const;
 export type WebhookAnswerStatus = (typeof WEBHOOK_ANSWER_STATUSES)[number];
 const SLOW_WEBHOOK_WAIT_MILLISECONDS = 5_000;
 export const AUTHENTICATION_FAILURE_REASONS = [
@@ -400,10 +415,11 @@ export interface WebhookDelivery {
   signature: string;
   body: Uint8Array;
   format?: WebhookSignatureFormat;
+  bodyType?: WebhookBodyType;
 }
 
 interface WebhookDeliveryResponse {
-  status: WebhookDeliveryStatus;
+  status: WebhookDeliveryStatus | 504;
 }
 
 export interface GitHubDelivery {
@@ -421,6 +437,8 @@ export interface GitHubDeliveryResponse {
 type IngressDeliveryKind = "slack" | "webhook" | "github";
 
 type IngressDeliveryResult = Extract<SignalClientMessage, { type: `${IngressDeliveryKind}-delivery-result` }>;
+
+const SENT_WITHOUT_ANSWER = { type: "sent-without-answer" } as const;
 
 type TelegramDeliveryMessage = Extract<QueuedSignalMessage, { type: "telegram-delivery" }>;
 
@@ -453,6 +471,27 @@ export type WatchRelayAnswer =
 type WatchDeliveryResult = Extract<SignalClientMessage, { type: "watch-delivery-result" }>;
 
 type WatchDeliveryOutcome = WatchDeliveryResult | "timeout" | "closed";
+
+export type McpRelayAnswer =
+  | { status: McpRelayHostStatus; body: Uint8Array<ArrayBuffer> | null }
+  | { status: 429 | 504; body: null };
+
+type McpDeliveryResult = Extract<SignalClientMessage, { type: "mcp-delivery-result" }>;
+
+interface PendingMcpRequest {
+  socketId: string;
+  hostId: string;
+  timer: ReturnType<typeof setTimeout>;
+  chunks: Buffer[];
+  bytes: number;
+  resolve(answer: McpRelayAnswer): void;
+}
+
+const MCP_HOST_OFFLINE: McpRelayAnswer = { status: 503, body: null };
+const MCP_RATE_LIMITED: McpRelayAnswer = { status: 429, body: null };
+const MCP_TIMEOUT: McpRelayAnswer = { status: 504, body: null };
+const MCP_TOO_LARGE: McpRelayAnswer = { status: 502, body: null };
+const MCP_BUFFERED_BYTES_LIMIT = 64 * 1024 * 1024;
 
 interface PendingWatchRequest {
   socketId: string;
@@ -497,6 +536,7 @@ const DEFAULT_INGRESS_DELIVERY_LIMITS: IngressDeliveryLimits = {
 };
 
 const UNAVAILABLE = { status: 503 } as const;
+const RESULT_UNKNOWN = { status: 504 } as const;
 const TOO_LARGE = { status: 413 } as const;
 const REFUSED_FORMAT = { status: 401 } as const;
 
@@ -536,6 +576,7 @@ const DISCORD_SESSION_TOKEN_BYTES = 32;
 const DISCORD_NEW_LINK_MILLISECONDS = 5 * 60_000;
 
 export class SignalService {
+  readonly teamRelays = new TeamRelays();
   readonly #tokens: RemoteTokenProvider;
   readonly #maximumConnectionsPerUser: number;
   readonly #maximumConnectionsPerIp: number;
@@ -576,6 +617,8 @@ export class SignalService {
   readonly #pendingDeliveries = new Map<string, PendingDelivery>();
   readonly #watchRelays = new Map<string, string>();
   readonly #pendingWatchRequests = new Map<string, PendingWatchRequest>();
+  readonly #pendingMcpRequests = new Map<string, PendingMcpRequest>();
+  #mcpBufferedBytes = 0;
   readonly #hostWaker: HostWaker | null;
   readonly #hostWakes = new Map<string, { at: number; outcome: Deferred.Deferred<WatchRelayAnswer> }>();
   readonly #queue: IngressQueue;
@@ -635,7 +678,7 @@ export class SignalService {
     discordApiFailures: 0,
     webhookDeliveries: 0,
     webhookDeliveriesUnavailable: 0,
-    webhookAnswers: { 200: 0, 202: 0, 400: 0, 401: 0, 404: 0, 413: 0, 415: 0, 429: 0, 503: 0 },
+    webhookAnswers: { 200: 0, 202: 0, 400: 0, 401: 0, 404: 0, 413: 0, 415: 0, 429: 0, 503: 0, 504: 0 },
     webhookWaits: 0,
     webhookWaitMilliseconds: 0,
     webhookSlowWaits: 0,
@@ -749,6 +792,7 @@ export class SignalService {
 
   #settleRefusals(): void {
     this.#pruneReplayCache();
+    this.teamRelays.checkAccess();
     this.#tokens.revokeRefusedTrust?.((token) => this.refusesTrust(token));
   }
 
@@ -906,6 +950,7 @@ export class SignalService {
   }
 
   close(): void {
+    this.teamRelays.close();
     for (const timer of this.#connectionDropTimers.values()) clearTimeout(timer);
     for (const timer of this.#peerExpirationTimers.values()) clearTimeout(timer);
     for (const timer of this.#helloTimers.values()) clearTimeout(timer);
@@ -918,7 +963,16 @@ export class SignalService {
     this.#drain?.timers.clear();
     for (const requestId of [...this.#pendingDeliveries.keys()]) this.#settleDelivery(requestId, null);
     for (const requestId of [...this.#pendingWatchRequests.keys()]) this.#settleWatch(requestId, "closed");
+    for (const requestId of [...this.#pendingMcpRequests.keys()]) this.#settleMcp(requestId, MCP_HOST_OFFLINE);
     this.#queue.close();
+  }
+
+  openTeamRelay(socket: TeamRelaySocket, ip: string): void {
+    if (!this.#acceptRateKey(`team-relay:${ip}`, Date.now())) {
+      socket.close(1013);
+      return;
+    }
+    this.teamRelays.open(socket, ip, this.#maximumConnectionsPerIp);
   }
 
   connect(socket: SignalSocket): boolean {
@@ -1023,6 +1077,10 @@ export class SignalService {
         this.#settleWatch(message.requestId, message);
         return;
       }
+      if (message.type === "mcp-delivery-result") {
+        this.#receiveMcpResult(socket.id, message);
+        return;
+      }
       if (message.type === "ingress-routes") {
         if (peer.peer !== "ingress") {
           this.#fail(socket, "permission_denied", "Only an ingress socket can add routes.");
@@ -1040,6 +1098,20 @@ export class SignalService {
         return;
       }
       const connection = this.#connections.get(message.connectionId);
+      if (message.type === "team-relay-request") {
+        const ownsConnection = connection
+          ? connection.client.id === socket.id
+          : peer.releasedConnectionId === message.connectionId;
+        if (peer.peer !== "client" || !ownsConnection) {
+          this.#fail(socket, "permission_denied", "The connection does not belong to this peer.");
+          return;
+        }
+        if (connection?.relayRequested) return;
+        if (!connection || !this.#grantTeamRelay(peer, connection)) {
+          this.#send(socket, { type: "team-relay-unavailable", version: 1, connectionId: message.connectionId });
+        }
+        return;
+      }
       if (!connection || (connection.client.id !== socket.id && connection.host.id !== socket.id)) {
         this.#fail(socket, "permission_denied", "The connection does not belong to this peer.");
         return;
@@ -1083,6 +1155,9 @@ export class SignalService {
         }
         for (const [requestId, pending] of [...this.#pendingWatchRequests]) {
           if (pending.socketId === socket.id) this.#settleWatch(requestId, "closed");
+        }
+        for (const [requestId, pending] of [...this.#pendingMcpRequests]) {
+          if (pending.socketId === socket.id) this.#settleMcp(requestId, MCP_HOST_OFFLINE);
         }
         if (this.#watchRelays.get(peer.claims.hostId) === socket.id) {
           this.#watchRelays.delete(peer.claims.hostId);
@@ -1314,12 +1389,16 @@ export class SignalService {
     if (known !== undefined || this.#googleMcpUnits.size < MAXIMUM_GOOGLE_MCP_ACCOUNTS)
       this.#googleMcpUnits.set(key, unitsToday);
     const grewOverLimit =
-      googleAppsCharged(day.slice(0, 7)) && known !== undefined && known >= dailyUnits && usage.units > known;
+      googleAppsTierChanged(day.slice(0, 7)) && known !== undefined && known >= dailyUnits && usage.units > known;
     return { dailyUnits, unitsToday, overLimit: grewOverLimit };
   }
 
   acceptWebhookRequest(key: string): boolean {
     return this.#acceptRateKey(`webhook:${key}`, Date.now());
+  }
+
+  acceptMcpRequest(key: string): boolean {
+    return this.#acceptRateKey(`mcp:${key}`, Date.now());
   }
 
   recordWebhookAnswer(status: WebhookAnswerStatus): void {
@@ -1470,13 +1549,90 @@ export class SignalService {
       signature: delivery.signature,
       bodyBase64,
       ...(delivery.format ? { format: delivery.format } : {}),
+      ...(delivery.bodyType ? { bodyType: delivery.bodyType } : {}),
     })).pipe(
-      Effect.map(
-        (result): WebhookDeliveryResponse =>
-          result?.type === "webhook-delivery-result" ? { status: result.status } : UNAVAILABLE,
-      ),
+      Effect.map((result): WebhookDeliveryResponse => {
+        if (result?.type === "webhook-delivery-result") return { status: result.status };
+        return result === SENT_WITHOUT_ANSWER ? RESULT_UNKNOWN : UNAVAILABLE;
+      }),
     );
   });
+
+  readonly relayMcp = Effect.fn("Signal.relayMcp")(function* (
+    this: SignalService,
+    routeId: string,
+    token: string,
+    body: Uint8Array,
+  ): Effect.fn.Return<McpRelayAnswer> {
+    const socketId = this.#webhookRoutes.get(routeId);
+    const ingress = socketId === undefined ? undefined : this.#peers.get(socketId);
+    if (!ingress) return MCP_HOST_OFFLINE;
+    if (!ingress.mcpRelay) return { status: 404, body: null };
+    const hostId = ingress.claims.hostId;
+    const bytes = Math.ceil(body.byteLength / 3) * 4;
+    let hostPending = 0;
+    for (const pending of this.#pendingMcpRequests.values()) if (pending.hostId === hostId) hostPending += 1;
+    if (
+      hostPending >= MCP_RELAY_PENDING_PER_HOST ||
+      this.#pendingMcpRequests.size >= this.#deliveryLimits.maximumPending ||
+      !this.#hasRoom(ingress.socket, bytes)
+    )
+      return MCP_RATE_LIMITED;
+    const requestId = randomIdentifier();
+    return yield* Effect.callback<McpRelayAnswer>((resume) => {
+      const timer = setTimeout(() => this.#settleMcp(requestId, MCP_TIMEOUT), MCP_RELAY_HOST_TIMEOUT_MS);
+      timer.unref?.();
+      this.#pendingMcpRequests.set(requestId, {
+        socketId: ingress.socket.id,
+        hostId,
+        timer,
+        chunks: [],
+        bytes: 0,
+        resolve: (answer) => resume(Effect.succeed(answer)),
+      });
+      this.#send(ingress.socket, {
+        type: "mcp-delivery",
+        version: 1,
+        requestId,
+        routeId,
+        token,
+        bodyBase64: Buffer.from(body).toString("base64"),
+      });
+    }).pipe(Effect.ensuring(Effect.sync(() => this.#takeMcpRequest(requestId))));
+  });
+
+  #receiveMcpResult(socketId: string, message: McpDeliveryResult): void {
+    const pending = this.#pendingMcpRequests.get(message.requestId);
+    if (pending?.socketId !== socketId) return;
+    if (message.bodyBase64) {
+      const chunk = Buffer.from(message.bodyBase64, "base64");
+      pending.chunks.push(chunk);
+      pending.bytes += chunk.byteLength;
+      this.#mcpBufferedBytes += chunk.byteLength;
+      if (pending.bytes > MCP_RELAY_RESPONSE_BYTES_LIMIT || this.#mcpBufferedBytes > MCP_BUFFERED_BYTES_LIMIT) {
+        this.#settleMcp(message.requestId, MCP_TOO_LARGE);
+        return;
+      }
+    }
+    if (message.more === true) return;
+    this.#settleMcp(message.requestId, {
+      status: message.status,
+      body: pending.bytes > 0 ? Buffer.concat(pending.chunks) : null,
+    });
+  }
+
+  #settleMcp(requestId: string, answer: McpRelayAnswer): void {
+    this.#takeMcpRequest(requestId)?.resolve(answer);
+  }
+
+  #takeMcpRequest(requestId: string): PendingMcpRequest | undefined {
+    const pending = this.#pendingMcpRequests.get(requestId);
+    if (!pending) return undefined;
+    this.#pendingMcpRequests.delete(requestId);
+    this.#mcpBufferedBytes -= pending.bytes;
+    clearTimeout(pending.timer);
+    return pending;
+  }
 
   acceptGitHubRequest(key: `installation:${number}` | `address:${string}`): boolean {
     return this.#acceptRateKey(`github-${key}`, Date.now(), key.startsWith("installation:") ? INGRESS_RATE_FACTOR : 1);
@@ -1645,14 +1801,16 @@ export class SignalService {
         if (
           this.#pendingDeliveries.size >= this.#deliveryLimits.maximumPending ||
           hostPending >= this.#deliveryLimits.maximumPendingPerHost ||
-          hostBytes + bytes > this.#deliveryLimits.maximumPendingBytesPerHost
+          hostBytes + bytes > this.#deliveryLimits.maximumPendingBytesPerHost ||
+          !this.#hasRoom(ingress.socket, bytes)
         ) {
           return this.#undelivered(kind);
         }
         const requestId = randomIdentifier();
         const sentAt = performance.now();
-        return yield* Effect.callback<IngressDeliveryResult | null>((resume) => {
-          const resolve = (result: IngressDeliveryResult | null) => resume(Effect.succeed(result));
+        return yield* Effect.callback<IngressDeliveryResult | typeof SENT_WITHOUT_ANSWER>((resume) => {
+          const resolve = (result: IngressDeliveryResult | null) =>
+            resume(Effect.succeed(result ?? SENT_WITHOUT_ANSWER));
           const timer = setTimeout(
             () => this.#settleDelivery(requestId, null),
             this.#deliveryLimits.timeoutMilliseconds,
@@ -1970,13 +2128,45 @@ export class SignalService {
     }
   }
 
+  #grantTeamRelay(client: AuthenticatedPeer, connection: ActiveConnection): boolean {
+    const host = this.#teamRelayHost(client, connection);
+    if (!host) return false;
+    connection.relayRequested = true;
+    const grants = this.teamRelays.issue(connection.id, () => this.#teamRelayHost(client, connection) === host);
+    if (!grants) return false;
+    const grant = { type: "team-relay-grant", version: 1, connectionId: connection.id } as const;
+    this.#send(connection.host, { ...grant, grant: grants.host });
+    this.#send(connection.client, { ...grant, grant: grants.client });
+    return true;
+  }
+
+  #teamRelayHost(client: AuthenticatedPeer, connection: ActiveConnection): AuthenticatedPeer | null {
+    if (client.peer !== "client" || !client.teamRelay || client.connectionId !== connection.id) return null;
+    if (this.#connections.get(connection.id) !== connection || this.#peers.get(connection.client.id) !== client)
+      return null;
+    const host = this.#peers.get(connection.host.id);
+    if (!host?.teamRelay || host.peer !== "host") return null;
+    const now = Math.floor(Date.now() / 1_000);
+    if (host.claims.sessionExpiresAt <= now || client.claims.sessionExpiresAt <= now) return null;
+    return this.#isRevoked(host.claims) || this.#isRevoked(client.claims) ? null : host;
+  }
+
+  #canOfferTeamRelay(peer: AuthenticatedPeer): boolean {
+    const connection = peer.connectionId && this.#connections.get(peer.connectionId);
+    return Boolean(connection && this.teamRelays.available && this.#teamRelayHost(peer, connection));
+  }
+
   #capabilities(peer: AuthenticatedPeer): { capabilities?: string[] } {
-    if (peer.peer !== "ingress")
-      return peer.goAway ? { capabilities: [SIGNAL_GO_AWAY_CAPABILITY, SIGNAL_RESUME_FROM_CAPABILITY] } : {};
+    if (peer.peer !== "ingress") {
+      const capabilities = peer.goAway ? [SIGNAL_GO_AWAY_CAPABILITY, SIGNAL_RESUME_FROM_CAPABILITY] : [];
+      if (this.#canOfferTeamRelay(peer)) capabilities.push(SIGNAL_TEAM_RELAY_CAPABILITY);
+      return capabilities.length ? { capabilities } : {};
+    }
     const capabilities = [
       ...(this.#telegram ? [TELEGRAM_CAPABILITY] : []),
       ...(this.#queue.enabled ? [INGRESS_QUEUE_CAPABILITY] : []),
       WATCH_RELAY_CAPABILITY,
+      MCP_RELAY_CAPABILITY,
       INGRESS_ROUTES_CAPABILITY,
       ...(this.#ingressResumeAvailable() ? [INGRESS_RESUME_CAPABILITY] : []),
     ];
@@ -2288,6 +2478,8 @@ export class SignalService {
           releasedConnectionId: null,
           resumed: !usedInitialTicket || continued,
           multiplex: message.peer === "host" && message.multiplex === true,
+          teamRelay: message.peer !== "ingress" && message.teamRelay === true,
+          peerClients: message.peer === "host" && message.peerClients === true,
           slackTeams: slackRoute.teams.map((team) => slackRouteKey(team.appId, team.id)),
           telegramChats: [],
           discordGuilds: discordRoute.guilds.map((guild) => guild.id),
@@ -2298,6 +2490,7 @@ export class SignalService {
             githubRepositoryKey(repository.installationId, repository.id),
           ),
           watchRelay: message.peer === "ingress" && message.watchRelay === true,
+          mcpRelay: message.peer === "ingress" && message.mcpRelay === true,
           largeSlackBodies: message.peer === "ingress" && message.largeSlackBodies === true,
           largeWebhookBodies: message.peer === "ingress" && message.largeWebhookBodies === true,
           goAway: message.peer !== "ingress" && message.goAway === true,
@@ -2433,6 +2626,12 @@ export class SignalService {
           this.#fail(socket, "host_unavailable", "The host is offline.", 1013);
           return;
         }
+        if (!hostAcceptsClient(host, claims)) {
+          this.#removePeer(socket.id);
+          this.#clearPeerExpiration(socket.id);
+          this.#fail(socket, "host_unavailable", "The host does not accept server peers.", 1013);
+          return;
+        }
         const existing = this.#connectionForSession(claims.hostId, claims.sessionId);
         if (!host.multiplex && this.#hostConnectionCount(claims.hostId) > (existing === null ? 0 : 1)) {
           this.#removePeer(socket.id);
@@ -2465,10 +2664,11 @@ export class SignalService {
           type: "peer-ready",
           version: 1,
           connectionId,
+          ...(this.#canOfferTeamRelay(peer) ? { teamRelay: true } : {}),
           sessionId: claims.sessionId,
           userId: claims.userId,
           membershipId: claims.membershipId,
-          role: memberRole(claims.role),
+          role: clientRole(claims.role),
           sessionExpiresAt: claims.sessionExpiresAt,
           resumed: peer.resumed,
         });
@@ -2719,6 +2919,7 @@ export class SignalService {
   #removePeer(socketId: string): void {
     const peer = this.#peers.get(socketId);
     if (!peer) return;
+    if (peer.connectionId) this.teamRelays.revoke(peer.connectionId);
     this.#peers.delete(socketId);
     removeFromIndex(this.#peersByUser, peer.claims.userId, socketId);
     removeFromIndex(this.#peersByHost, peer.claims.hostId, socketId);
@@ -2739,6 +2940,7 @@ export class SignalService {
   #removeConnection(connectionId: string): void {
     const connection = this.#connections.get(connectionId);
     if (!connection) return;
+    this.teamRelays.revoke(connectionId);
     this.#connections.delete(connectionId);
     removeFromIndex(this.#connectionsByHost, connection.hostId, connectionId);
     removeFromIndex(this.#connectionsBySession, hostSessionKey(connection.hostId, connection.sessionId), connectionId);
@@ -2787,6 +2989,7 @@ export class SignalService {
         (peer) =>
           (peer.webhookRoutes.get(routeId) ?? Number.NEGATIVE_INFINITY) >= floor &&
           (peer.largeWebhookBodies || !closing.largeWebhookBodies) &&
+          (peer.mcpRelay || !closing.mcpRelay) &&
           [...closing.webhookFormats].every((format) => peer.webhookFormats.has(format)),
       ) ?? null
     );
@@ -2826,9 +3029,10 @@ export class SignalService {
       );
       for (const client of clients) {
         if (!host.multiplex && this.#hostConnectionCount(host.claims.hostId) > 0) return;
+        if (!hostAcceptsClient(host, client.claims)) continue;
         const released = client.releasedConnectionId;
-        client.releasedConnectionId = null;
         if (released && !host.resumed) {
+          client.releasedConnectionId = null;
           this.#send(client.socket, { type: "disconnect", version: 1, connectionId: released });
           continue;
         }
@@ -2858,10 +3062,11 @@ export class SignalService {
           type: "peer-ready",
           version: 1,
           connectionId,
+          ...(this.#canOfferTeamRelay(client) ? { teamRelay: true } : {}),
           sessionId: client.claims.sessionId,
           userId: client.claims.userId,
           membershipId: client.claims.membershipId,
-          role: memberRole(client.claims.role),
+          role: clientRole(client.claims.role),
           sessionExpiresAt: client.claims.sessionExpiresAt,
           resumed: host.resumed || client.resumed,
         });
@@ -2903,7 +3108,10 @@ export class SignalService {
     const target = connection.client.id === sourceSocketId ? connection.host : connection.client;
     this.#send(target, { type: "disconnect", version: 1, connectionId });
     const clientPeer = this.#peers.get(connection.client.id);
-    if (clientPeer) clientPeer.connectionId = null;
+    if (clientPeer) {
+      clientPeer.connectionId = null;
+      clientPeer.releasedConnectionId = null;
+    }
   }
 
   #schedulePeerExpiration(peer: AuthenticatedPeer): void {
@@ -3052,6 +3260,10 @@ export class SignalService {
     }
   }
 
+  #hasRoom(socket: SignalSocket, bytes: number): boolean {
+    return socket.bufferedBytes() + bytes <= this.#deliveryLimits.maximumPendingBytesPerHost;
+  }
+
   #send(socket: SignalSocket, message: SignalServerMessage): void {
     socket.send(encodeSignalServerMessage(message));
   }
@@ -3081,9 +3293,13 @@ export class SignalService {
   }
 }
 
-function memberRole(role: RemoteTicketClaims["role"]): "owner" | "admin" | "member" {
+function clientRole(role: RemoteTicketClaims["role"]): Exclude<RemoteTicketClaims["role"], "host"> {
   if (role === "host") throw new Error("A host cannot create a client connection.");
   return role;
+}
+
+function hostAcceptsClient(host: AuthenticatedPeer, claims: RemoteTicketClaims): boolean {
+  return claims.role !== "peer" || host.peerClients;
 }
 
 function randomIdentifier(): string {

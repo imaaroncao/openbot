@@ -347,7 +347,8 @@ export function ImageLightbox(props: {
     (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement
       : undefined);
-  let keyboardInput = opener?.matches(":focus-visible") ?? false;
+  const openerControl = opener?.closest("button") ?? opener;
+  let keyboardInput = openerControl?.matches(":focus-visible") ?? false;
   const [index, setIndex] = createSignal(untrack(() => Math.max(0, props.opening.index)));
   const [direction, setDirection] = createSignal(0);
   const [closing, setClosing] = createSignal(false);
@@ -518,6 +519,7 @@ export function ImageLightbox(props: {
     }
     if (zoomed() || closing() || images().length < 2) return;
     if (images().length === 2) setDirection(Math.sign(distance));
+    if (images().length === 4) setDirection(-Math.sign(distance));
     if (!motion) return;
     slide?.cancel();
     const count = images().length;
@@ -656,11 +658,29 @@ export function ImageLightbox(props: {
     content?.focus({ preventScroll: true });
     if (!motion) return;
     overlay?.animate([{ opacity: 0 }, { opacity: 1 }], BACKDROP_IN);
-    if (!originRect) return;
+    if (!originRect || !props.thumbnail) return;
+    const observer = new IntersectionObserver((entries) => {
+      observer.disconnect();
+      const selected = current();
+      if (closing() || !selected) return;
+      const activeTile = props.thumbnail?.(selected);
+      for (const { target, intersectionRect, boundingClientRect } of entries) {
+        if (
+          !(target instanceof HTMLElement) ||
+          !target.isConnected ||
+          !intersectionRect.width ||
+          !intersectionRect.height
+        )
+          continue;
+        if (target === activeTile) tiles.hide(target, 0);
+        else tiles.recede(target, originRect, false, boundingClientRect);
+      }
+    });
     for (const entry of images()) {
       const tile = entry.id === openedId ? undefined : props.thumbnail?.(entry);
-      if (tile) tiles.recede(tile, originRect, false);
+      if (tile) observer.observe(tile);
     }
+    return () => observer.disconnect();
   });
   onCleanup(() => {
     slide?.cancel();
@@ -724,6 +744,13 @@ export function ImageLightbox(props: {
     return undefined;
   };
 
+  const showsOutside = (next: number, side: number) => {
+    if (slideOffset(next) !== undefined) return false;
+    const count = images().length;
+    const opposite = (index() - 2 * side + 2 * count) % count;
+    return opposite !== next || side === (direction() < 0 ? -1 : 1);
+  };
+
   const reveal = (shown: AttachmentSummary, element: HTMLImageElement) => {
     if (closing()) return;
     setLoaded((state) => {
@@ -759,6 +786,10 @@ export function ImageLightbox(props: {
     const neighbour = count === 2 || distance === (offset > 0 ? 1 : count - 1);
     const stride = slideSpacing(next);
     const from = motion && track ? new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 : 0;
+    const fading = [previous, images()[next]].flatMap((photo) => {
+      const frame = photo && imageElements.get(photo.id)?.closest<HTMLElement>(".image-lightbox-photo-frame");
+      return frame?.isConnected ? [{ frame, opacity: getComputedStyle(frame).opacity }] : [];
+    });
     cancelWheel?.();
     slide?.cancel();
     move(FIT);
@@ -769,12 +800,13 @@ export function ImageLightbox(props: {
     if (tilesMove && originRect && previous && shown) {
       const left = props.thumbnail?.(previous);
       const entered = props.thumbnail?.(shown);
-      if (entered) tiles.hide(entered, 0);
-      if (left) tiles.recede(left, originRect, true);
+      if (entered && tiles.has(entered)) tiles.hide(entered, 0);
+      if (left && (previous.id === openedId || tiles.has(left))) tiles.recede(left, originRect, true);
     }
     if (!motion || !track) return;
     const travel = neighbour ? stride : Math.min(stride, track.clientWidth / 3);
     slide = track.animate([{ transform: `translateX(${from + offset * travel}px)` }, { transform: "none" }], timing);
+    for (const { frame, opacity } of fading) frame.animate([{ opacity, offset: 0 }], timing);
     return slide;
   };
 
@@ -841,7 +873,7 @@ export function ImageLightbox(props: {
           image.animate(IMAGE_FADE_OUT_KEYFRAMES, IMAGE_FADE_OUT),
         );
         for (const element of content.querySelectorAll<HTMLElement>(
-          '.image-lightbox-slide[aria-hidden="true"], [data-position="0"] > .image-lightbox-continuation, .image-lightbox-chrome',
+          '.image-lightbox-slide[aria-hidden="true"], .image-lightbox-chrome',
         ))
           fade(element);
         tiles.restore(thumbnail, ZOOM_OUT_DURATION);
@@ -851,7 +883,7 @@ export function ImageLightbox(props: {
       tiles.returnAll();
       if (overlay) fade(overlay);
     }
-    const focusTarget = thumbnail?.isConnected ? thumbnail : opener;
+    const focusTarget = thumbnail?.isConnected ? (thumbnail.closest("button") ?? thumbnail) : openerControl;
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
       if (!content?.isConnected) return;
       props.onClose();
@@ -860,7 +892,7 @@ export function ImageLightbox(props: {
         if (focusTarget?.isConnected && (!activeDialog || activeDialog.contains(focusTarget))) {
           if (!keyboardInput && focusTarget.matches(".image-gallery-tile"))
             focusTarget.setAttribute("data-viewer-return", "");
-          focusTarget.focus({ preventScroll: true });
+          focusTarget.focus({ preventScroll: !keyboardInput });
         }
       });
     });
@@ -909,8 +941,7 @@ export function ImageLightbox(props: {
             if (swiped) swiped = false;
             else if (event.target instanceof HTMLImageElement && event.target.closest(".image-lightbox-slide")) {
               if (event.target.dataset.imageIndex !== undefined) {
-                if (images().length === 2) step(Number(event.target.dataset.side));
-                else selectImage(Number(event.target.dataset.imageIndex), Number(event.target.dataset.side));
+                selectImage(Number(event.target.dataset.imageIndex), Number(event.target.dataset.side));
                 return;
               }
               const offset = Number(event.target.closest<HTMLElement>(".image-lightbox-slide")?.dataset.position);
@@ -1019,13 +1050,10 @@ export function ImageLightbox(props: {
                   const offset = () => slideOffset(position());
                   const outside = createMemo(() => {
                     const count = images().length;
-                    let side = offset();
-                    if (side === undefined || count < 2) return;
-                    if (side === 0) {
-                      if (count !== 2) return;
-                      side = direction() > 0 ? 1 : -1;
-                    }
+                    const side = offset();
+                    if (side === undefined || side === 0 || count < 3) return;
                     const next = (position() + side + count) % count;
+                    if (!showsOutside(next, side)) return;
                     const photo = images()[next];
                     if (photo && !failed[photo.id]) return { photo, side, next };
                   });

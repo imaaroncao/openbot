@@ -86,8 +86,7 @@ export function ConversationHeader() {
     };
   };
   const working = () => agentActivity() === "Working";
-  const providerName = (provider: AgentProviderRef) =>
-    isKnownAgentProvider(provider) ? providerDisplayName(provider) : String(provider);
+
   const accountId = (runtime: BadgeRuntime) => runtime.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
   const accountName = (runtime: BadgeRuntime) =>
     providerAccountName(
@@ -95,15 +94,26 @@ export function ConversationHeader() {
       props.agentStatus?.providers?.find((status) => status.id === runtime.provider)?.accounts ?? [],
       accountId(runtime),
     );
-  const runtimeLabel = (runtime: BadgeRuntime, other: BadgeRuntime) => {
-    const parts = [
-      findModelOption(props.modelOptions, props.agentStatus?.providers, runtime.provider, runtime.model)?.name ??
-        runtime.model,
-    ];
-    if (runtime.provider !== other.provider) parts.unshift(providerName(runtime.provider));
-    else if (accountId(runtime) !== accountId(other)) parts.unshift(accountName(runtime));
-    if (runtime.reasoningEffort !== other.reasoningEffort) parts.push(reasoningLabel(runtime.reasoningEffort, t));
-    return parts.join(" · ");
+  function runtimeLabel(runtime: BadgeRuntime, other: BadgeRuntime): string {
+    const { provider, model, reasoningEffort } = runtime;
+    const label = findModelOption(props.modelOptions, props.agentStatus?.providers, provider, model)?.name ?? model;
+    const fields: string[] = [];
+    if (provider !== other.provider) {
+      fields.push(isKnownAgentProvider(provider) ? providerDisplayName(provider) : String(provider));
+    } else if (accountId(runtime) !== accountId(other)) fields.push(accountName(runtime));
+    fields.push(label);
+    if (reasoningEffort !== other.reasoningEffort) fields.push(reasoningLabel(reasoningEffort, t));
+    return fields.join(" · ");
+  }
+  const keepRunningRuntime = () => {
+    const agent = props.agent;
+    const queued = agent?.pendingRuntime;
+    if (!agent || !queued || !isKnownAgentProvider(agent.provider)) return undefined;
+    const provider = agent.provider;
+    const sameProvider = queued.provider === provider;
+    if (sameProvider && props.server?.kind === "remote") return undefined;
+    const accountId = sameProvider ? (agent.providerAccountId ?? null) : agent.providerAccountId;
+    return () => void selectAndConfirmModel(agent.model, provider, accountId, agent.reasoningEffort);
   };
   const pendingModel = () => {
     const agent = props.agent;
@@ -122,7 +132,9 @@ export function ConversationHeader() {
       accountId(running) === accountId(next)
     )
       return undefined;
-    return { running: runtimeLabel(running, next), next: runtimeLabel(next, running) };
+    const labels = { running: runtimeLabel(running, next), next: runtimeLabel(next, running) };
+    if (working() || !agent.pendingRuntime) return labels;
+    return { ...labels, waitsForThreads: true, onKeepRunning: keepRunningRuntime() };
   };
   return (
     <SharedConversationHeader
@@ -150,6 +162,7 @@ export function ConversationHeader() {
         onManageProviders: props.onManageProviders,
         disabledReason: t("conversation.header.modelsUnavailable"),
         accountChoice: true,
+        confirmsSelection: true,
         providerAccountId: props.agent ? agentNextProviderAccountId(props.agent) : undefined,
         workspaceOnly: props.agent ? workspaceAccessEnforced(props.agent) : false,
         accountUsage: props.accountUsage,

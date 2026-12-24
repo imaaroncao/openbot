@@ -4,7 +4,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { registerSecretValue } from "@openbot/logging";
 import { Effect } from "effect";
+import { z } from "zod";
+import { handleDataTool, QUERY_PAGE_BYTES } from "../src/backend/agent/data-tools";
 import {
   AGENT_DATABASE_LIMITS,
   type AgentDatabaseHostMessage,
@@ -15,10 +18,14 @@ import {
   AgentDatabaseSupervisor,
 } from "../src/backend/agent-data/agent-database-supervisor";
 import { AgentTables } from "../src/backend/agent-data/agent-tables";
+import { AgentStore } from "../src/backend/agent-store";
+import { OpenBotDatabase } from "../src/backend/openbot-database";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/agent-database-host-start-e2e");
 const HOST = resolve(import.meta.dirname, "../src/backend/agent-data/agent-database-host.ts");
 const STATEMENT_DEADLINE_MS = 1_000;
+const WRITE_DEADLINE_MS = 4_000;
+const SLOW_REPLY_MS = 2_000;
 const READY_DELAY_MS = 2_000;
 const START_DEADLINE_MS = 3_000;
 const NOT_STARTED = "The database process did not start. Nothing was run. Try the call again.";
@@ -47,6 +54,11 @@ interface Report {
   prewarm?: Case;
   repeatedFailure?: { failures: string[]; starts: number; reasons: string[]; recovered: string[] };
   triggers?: TriggerStep[];
+  pages?: Awaited<ReturnType<typeof checkQueryPages>>;
+  deletedOwner?: { refusedWhileOwnerExists: string[]; listed: unknown; afterDelete: string[] };
+  twoProfiles?: { refusedForOtherProfile: string; afterDelete: string };
+  deadlines?: Awaited<ReturnType<typeof checkDeadlines>>;
+  concurrentCatalog?: { createdOwner: string | null; afterRemoval: number };
   failure?: string;
 }
 
@@ -54,7 +66,209 @@ const root = await mkdtemp(join(tmpdir(), "openbot-agent-database-host-start-e2e
 const report: Report = { passed: false };
 const children: ChildProcess[] = [];
 
-function stdioHost(args: string[], readyDelayMs = 0): AgentDatabaseHostProcess {
+const queryPage = z.object({
+  rows: z.array(z.tuple([z.number(), z.string()])),
+  returnedRows: z.number(),
+  truncated: z.boolean(),
+  limit: z.enum(["bytes", "rows"]).optional(),
+  note: z.string().optional(),
+});
+
+async function checkDeletedOwner(tables: AgentTables, deletedAgents: Set<string>) {
+  const call = async (agent: string, tool: string, args: Record<string, string>) => {
+    const reply = await Effect.runPromise(handleDataTool(tool, args, agent, tables));
+    const text = reply?.contentItems[0]?.text;
+    assert.ok(reply && text, `${tool} gave no reply`);
+    return { ok: reply.success, text };
+  };
+  const names = ["left_alter", "left_drop", "left_delete", "left_rename"];
+  for (const name of names) {
+    const created = await call("GONE", "execute_data", { sql: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY)` });
+    assert.ok(created.ok, created.text);
+  }
+  const changes: [string, Record<string, string>][] = [
+    ["execute_data", { sql: "ALTER TABLE left_alter ADD COLUMN note TEXT" }],
+    ["execute_data", { sql: "CREATE TRIGGER left_trigger AFTER INSERT ON left_alter BEGIN SELECT 1; END" }],
+    ["execute_data", { sql: "ALTER TABLE left_rename RENAME TO taken_over" }],
+    ["execute_data", { sql: "DROP TABLE left_drop" }],
+    ["delete_table", { name: "left_delete" }],
+  ];
+  const listing = z.object({
+    tables: z.array(z.object({ name: z.string(), ownerAgentId: z.string().nullable(), ownerDeleted: z.boolean() })),
+  });
+  const list = async () => listing.parse(JSON.parse((await call("A", "list_tables", {})).text)).tables;
+
+  const refusedWhileOwnerExists: string[] = [];
+  for (const [tool, args] of changes) {
+    const refused = await call("A", tool, args);
+    assert.ok(!refused.ok, `an agent changed the table of an agent that exists: ${JSON.stringify(args)}`);
+    refusedWhileOwnerExists.push(refused.text);
+  }
+  assert.ok((await list()).every((table) => !table.ownerDeleted));
+
+  deletedAgents.add("GONE");
+  const listed = await list();
+  for (const table of listed) assert.equal(table.ownerDeleted, table.ownerAgentId === "GONE", table.name);
+  for (const [tool, args] of changes) {
+    const changed = await call("A", tool, args);
+    assert.ok(changed.ok, `${JSON.stringify(args)}: ${changed.text}`);
+  }
+  const kept = await call("A", "execute_data", { sql: "ALTER TABLE b_table ADD COLUMN note TEXT" });
+  assert.ok(!kept.ok, "a deleted agent opened the table of another agent that exists");
+
+  const after = await list();
+  assert.equal(after.find((table) => table.name === "taken_over")?.ownerAgentId, "A");
+  assert.ok(!after.some((table) => ["left_drop", "left_delete", "left_rename"].includes(table.name)));
+  return { refusedWhileOwnerExists, listed, afterDelete: after.map((table) => table.name) };
+}
+
+async function checkTwoProfiles(home: string) {
+  const openProfile = async (name: string) => {
+    const userData = join(home, name);
+    await mkdir(userData, { recursive: true });
+    const store = new AgentStore(userData, home, new OpenBotDatabase(userData));
+    await Effect.runPromise(store.initialize());
+    const tables = new AgentTables({
+      sharedRoot: store.sharedRoot,
+      agentExists: (agentId) => store.mayExistInAnyProfile(agentId),
+      supervisor: new AgentDatabaseSupervisor({
+        spawnHost: () => stdioHost(["--disable-warning=ExperimentalWarning", HOST]),
+      }),
+    });
+    return { store, tables };
+  };
+  const installed = await openProfile("installed");
+  const second = await openProfile("second");
+  try {
+    const owner = await Effect.runPromise(installed.store.getOrCreate("table-owner"));
+    const caller = await Effect.runPromise(second.store.getOrCreate("table-caller"));
+    assert.ok(!second.store.has(owner.id), "the second profile knows the agent of the first one");
+    const create = await Effect.runPromise(
+      installed.tables.execute(owner.id, "CREATE TABLE kept (id INTEGER PRIMARY KEY)", []),
+    );
+    assert.ok(create.ok);
+    const refused = await Effect.runPromise(second.tables.remove(caller.id, "kept"));
+    assert.ok(!refused.ok, "a second profile removed the table of a live agent of the first one");
+    const altered = await Effect.runPromise(
+      second.tables.execute(caller.id, "ALTER TABLE kept ADD COLUMN note TEXT", []),
+    );
+    assert.ok(!altered.ok, "a second profile altered the table of a live agent of the first one");
+    await Effect.runPromise(installed.store.deleteAgent(owner.id));
+    const removed = await Effect.runPromise(second.tables.remove(caller.id, "kept"));
+    assert.ok(removed.ok, "the table stayed locked after its owner was deleted");
+    return { refusedForOtherProfile: refused.message, afterDelete: removed.value };
+  } finally {
+    for (const profile of [installed, second]) {
+      profile.tables.dispose();
+      profile.store.database.close();
+    }
+  }
+}
+
+async function checkQueryPages(tables: AgentTables) {
+  const sql =
+    "WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<501) SELECT n, ? AS body FROM seq ORDER BY n LIMIT -1 OFFSET ?";
+  const run = async (statement: string, params: (number | string)[], success = true) => {
+    const reply = await Effect.runPromise(handleDataTool("query_data", { sql: statement, params }, "A", tables));
+    const text = reply?.contentItems[0]?.text;
+    assert.ok(text);
+    assert.equal(reply?.success, success, text.slice(0, 200));
+    assert.ok(Buffer.byteLength(text) <= QUERY_PAGE_BYTES);
+    return text;
+  };
+  const body = "文".repeat(2_000);
+  const host = await Effect.runPromise(tables.query(sql, [body, 0]));
+  assert.ok(host.ok && host.value.truncated);
+  const hostBytes = Buffer.byteLength(JSON.stringify(host.value));
+  assert.ok(hostBytes <= AGENT_DATABASE_LIMITS.maxResultBytes);
+  const reads = [];
+  for (const value of ["a", body, '🪶"\\\n'.repeat(540)]) {
+    let offset = 0;
+    let pages = 0;
+    let largestPageBytes = 0;
+    for (;;) {
+      const text = await run(sql, [value, offset]);
+      const page = queryPage.parse(JSON.parse(text));
+      largestPageBytes = Math.max(largestPageBytes, Buffer.byteLength(text));
+      pages += 1;
+      assert.equal(page.returnedRows, page.rows.length);
+      assert.ok(page.returnedRows > 0 && offset + page.returnedRows <= 501);
+      for (const [index, [id, field]] of page.rows.entries()) {
+        assert.equal(id, offset + index + 1);
+        assert.equal(field, value);
+      }
+      offset += page.returnedRows;
+      if (!page.truncated) {
+        assert.equal(page.note, undefined);
+        break;
+      }
+      assert.equal(page.limit, value === "a" ? "rows" : "bytes");
+      assert.ok(page.note?.includes(`add ${page.returnedRows} to the SQL OFFSET`));
+    }
+    assert.equal(offset, 501);
+    reads.push({ valueBytes: Buffer.byteLength(value), rows: offset, pages, largestPageBytes });
+  }
+  const empty = queryPage.parse(JSON.parse(await run(sql, [body, 501])));
+  assert.equal(empty.returnedRows, 0);
+  assert.equal(empty.truncated, false);
+  const huge = "文".repeat(QUERY_PAGE_BYTES);
+  assert.match(await run(sql, [huge, 0], false), /first row.*substr/);
+  const manyColumns = Array.from({ length: 64 }, (_, index) => `body AS col${index}`).join(",");
+  assert.match(
+    await run(`WITH data AS (SELECT ? AS body) SELECT ${manyColumns} FROM data`, [body], false),
+    /first row.*substr/,
+  );
+  assert.match(await run(`SELECT 1 AS "${"文".repeat(11_000)}"`, [], false), /column names/);
+  const mixed = "SELECT 1 AS id, 'small' AS body UNION ALL SELECT 2, ? ORDER BY id LIMIT -1 OFFSET ?";
+  const partial = queryPage.parse(JSON.parse(await run(mixed, [huge, 0])));
+  assert.deepEqual(partial.rows, [[1, "small"]]);
+  assert.equal(partial.truncated, true);
+  assert.match(await run(mixed, [huge, partial.returnedRows], false), /first row.*substr/);
+  const definition = (name: string) => `CREATE TABLE ${name} (value TEXT DEFAULT '${"文".repeat(1_950)}')`;
+  const names = Array.from({ length: 46 }, (_, index) => `wide_${index.toString().padStart(2, "0")}`);
+  for (const name of names) {
+    const written = await Effect.runPromise(tables.execute("A", definition(name), []));
+    assert.ok(written.ok);
+  }
+  const shared = (await Effect.runPromise(tables.listShared())).filter(({ name }) => name.startsWith("wide_"));
+  assert.deepEqual(
+    shared.map(({ name }) => name),
+    names,
+  );
+  assert.ok(shared.every((table) => table.ownerAgentId === "A" && table.rowCount === 0));
+  const catalog = await Effect.runPromise(handleDataTool("list_tables", {}, "B", tables));
+  const text = catalog?.contentItems[0]?.text;
+  assert.ok(catalog?.success && text && Buffer.byteLength(text) <= QUERY_PAGE_BYTES);
+  const summary = z
+    .object({ tables: z.array(z.object({ name: z.string() })), note: z.string() })
+    .parse(JSON.parse(text));
+  assert.match(summary.note, /query_data/u);
+  assert.deepEqual(
+    summary.tables.map(({ name }) => name).filter((name) => name.startsWith("wide_")),
+    names,
+  );
+  const last = names.at(-1);
+  assert.ok(last);
+  const schema = await run("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", [last]);
+  assert.deepEqual(JSON.parse(schema).rows, [[definition(last)]]);
+  const secret = "5nH2sL7m";
+  registerSecretValue(secret);
+  const prefix = "example ".repeat(300);
+  const stored = prefix + secret;
+  const write = await Effect.runPromise(tables.execute("A", "INSERT INTO wide_00 (value) VALUES (?)", [stored]));
+  assert.ok(write.ok);
+  const select = "SELECT 1 AS id, value FROM wide_00";
+  const sent = queryPage.parse(JSON.parse(await run(select, [])));
+  assert.ok(sent.rows[0]?.[1] === `${prefix}[redacted]`, "The tool must mask a saved secret after character 2,000.");
+  const saved = await Effect.runPromise(tables.query(select, []));
+  assert.ok(saved.ok && saved.value.rows[0]?.[1] === stored, "Masking a reply must not change the stored value.");
+  const expanded = queryPage.parse(JSON.parse(await run(sql, [`${secret} `.repeat(20), 0])));
+  assert.ok(expanded.truncated && expanded.returnedRows === expanded.rows.length && expanded.returnedRows > 0);
+  assert.ok(expanded.rows.every(([, value]) => value === "[redacted] ".repeat(20)));
+  return { hostBytes, reads, wideTables: shared.length, maskedRows: expanded.returnedRows };
+}
+
+function stdioHost(args: string[], readyDelayMs = 0, replyDelayMs = 0): AgentDatabaseHostProcess {
   const child = spawn(process.platform === "win32" ? "node.exe" : "node", args, {
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -65,7 +279,8 @@ function stdioHost(args: string[], readyDelayMs = 0): AgentDatabaseHostProcess {
     const deliver = () => {
       for (const listener of listeners) listener(message);
     };
-    if ("kind" in message && readyDelayMs > 0) setTimeout(deliver, readyDelayMs);
+    const delayMs = "kind" in message ? readyDelayMs : replyDelayMs;
+    if (delayMs > 0) setTimeout(deliver, delayMs);
     else deliver();
   });
   return {
@@ -89,6 +304,55 @@ function select(supervisor: AgentDatabaseSupervisor): Promise<AgentDatabaseOutco
       limits: AGENT_DATABASE_LIMITS,
     }),
   );
+}
+
+async function checkDeadlines() {
+  const openSupervisor = (replyDelayMs: number) =>
+    new AgentDatabaseSupervisor({
+      spawnHost: () => stdioHost(["--disable-warning=ExperimentalWarning", HOST], 0, replyDelayMs),
+      statementDeadlineMs: STATEMENT_DEADLINE_MS,
+      writeDeadlineMs: WRITE_DEADLINE_MS,
+    });
+  const send = async (supervisor: AgentDatabaseSupervisor, mode: "read" | "write", sql: string) => {
+    const outcome = await Effect.runPromise(
+      supervisor.send({
+        kind: "statement",
+        databasePath: join(root, "deadlines.db"),
+        mode,
+        provision: mode === "write",
+        protectedTables: [],
+        sql,
+        parameters: [],
+        limits: AGENT_DATABASE_LIMITS,
+      }),
+    );
+    return outcome.ok ? `ok ${JSON.stringify(outcome.result.rows)}` : outcome.failure.message;
+  };
+  const endless = "WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq)";
+
+  const slow = openSupervisor(SLOW_REPLY_MS);
+  const slowWrite = await send(slow, "write", "CREATE TABLE notes (id INTEGER PRIMARY KEY)");
+  const slowRead = await send(slow, "read", "SELECT count(*) FROM notes");
+  slow.dispose();
+
+  const normal = openSupervisor(0);
+  const [stoppedWrite, queuedRead] = await Promise.all([
+    send(normal, "write", `${endless} INSERT INTO notes (id) SELECT n FROM seq WHERE n < 0`),
+    send(normal, "read", "SELECT count(*) FROM notes"),
+  ]);
+  normal.dispose();
+  await waitForExits();
+
+  assert.equal(slowWrite, "ok []", "a write that is slower than the read limit was stopped");
+  assert.match(slowRead, /ran longer than allowed/, "a read got the write limit");
+  assert.match(stoppedWrite, /may have been saved.*read the rows it writes.*disk can be slow/);
+  assert.equal(queuedRead, "ok [[0]]", "a call that waited behind a stopped write failed");
+  assert.ok(
+    AGENT_DATABASE_LIMITS.queueWaitMs >
+      AGENT_DATABASE_LIMITS.writeDeadlineMs + AGENT_DATABASE_LIMITS.hostStartDeadlineMs,
+    "a call can be refused as busy behind one stopped write and a new start",
+  );
+  return { slowWrite, slowRead, stoppedWrite, queuedRead };
 }
 
 function alive(): number {
@@ -168,6 +432,9 @@ try {
   assert.equal(prewarm.starts, 1, "the statement after a prewarm started a second host");
 
   children.length = 0;
+  report.deadlines = await checkDeadlines();
+
+  children.length = 0;
   let failingStarts = 0;
   const reasons: string[] = [];
   const failing = new AgentDatabaseSupervisor({
@@ -218,10 +485,14 @@ try {
   const steps: TriggerStep[] = [];
   report.triggers = steps;
   children.length = 0;
+  let onStatement: (() => void) | undefined;
+  const deletedAgents = new Set<string>();
   const tables = new AgentTables({
     sharedRoot: join(root, "triggers"),
+    agentExists: (agentId) => !deletedAgents.has(agentId),
     supervisor: new AgentDatabaseSupervisor({
       spawnHost: () => stdioHost(["--disable-warning=ExperimentalWarning", HOST]),
+      onStatementSettled: () => onStatement?.(),
     }),
   });
   const execute = async (agent: string, sql: string): Promise<string> => {
@@ -290,6 +561,30 @@ try {
     assert.ok(listed.ok, "the tables could not be listed");
     const owner = listed.value.find((table) => table.name === "b_table")?.ownerAgentId;
     assert.equal(owner, "B", "a trigger in OpenBot's own DROP TABLE reassigned the owner of another agent's table");
+    report.pages = await checkQueryPages(tables);
+    const listDuring = async (change: () => Promise<string>) => {
+      const started = Promise.withResolvers<void>();
+      onStatement = started.resolve;
+      const changed = change();
+      await Promise.race([started.promise, changed]);
+      onStatement = undefined;
+      const [outcome, entries] = await Promise.all([changed, Effect.runPromise(tables.listShared())]);
+      assert.equal(outcome, "ok");
+      return entries;
+    };
+    const before = await Effect.runPromise(tables.listShared());
+    const created = await listDuring(() => execute("B", "CREATE TABLE a_first (id INTEGER PRIMARY KEY)"));
+    const added = created[0];
+    assert.ok(added && added.name === "a_first" && added.ownerAgentId === "B");
+    assert.deepEqual(created.slice(1), before);
+    const after = await listDuring(async () => {
+      const result = await Effect.runPromise(tables.remove("B", "a_first"));
+      return result.ok ? "ok" : result.message;
+    });
+    assert.deepEqual(after, before);
+    report.concurrentCatalog = { createdOwner: added.ownerAgentId, afterRemoval: after.length };
+    report.deletedOwner = await checkDeletedOwner(tables, deletedAgents);
+    report.twoProfiles = await checkTwoProfiles(join(root, "profiles"));
   } finally {
     tables.dispose();
   }

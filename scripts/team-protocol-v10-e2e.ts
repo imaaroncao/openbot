@@ -5,7 +5,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type AgentEvent, type AgentModelOption, LEGACY_AGENT_REASONING_EFFORTS } from "@openbot/contracts/ipc";
+import {
+  type AgentEvent,
+  type AgentModelOption,
+  type ConversationMessage,
+  type ConversationPage,
+  LEGACY_AGENT_REASONING_EFFORTS,
+} from "@openbot/contracts/ipc";
+import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
   createTeamProtocolV2Request,
   decodeTeamProtocolSupportV9,
@@ -16,10 +23,12 @@ import {
   TEAM_CAPABILITIES_HEADER,
   TEAM_PROTOCOL_V1,
   TEAM_PROTOCOL_V1_CAPABILITIES,
+  TEAM_PROTOCOL_V1_WEBSOCKET,
   TEAM_PROTOCOL_VERSION_HEADER,
   teamProtocolV2AuthenticationTranscript,
 } from "@openbot/contracts/team-protocol";
 import {
+  AGENT_SETUP_GUIDE_CAPABILITY,
   CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY,
   expandTeamCapabilitiesV10,
   TEAM_PROTOCOL_V10_BASELINE_CAPABILITIES,
@@ -34,6 +43,11 @@ import {
   TEAM_REASONING_EFFORTS,
   TEAM_REASONING_EFFORTS_CAPABILITY,
 } from "@openbot/contracts/team-protocol/reasoning-efforts-v1";
+import { STOPPED_NOTICE_TURN_CAPABILITY } from "@openbot/contracts/team-protocol/stopped-notice-turn-v1";
+import { TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY } from "@openbot/contracts/team-protocol/ui-block-admin-actions-v1";
+import { TEAM_UI_BLOCK_HEALTH_CAPABILITY } from "@openbot/contracts/team-protocol/ui-block-health-v1";
+import { TEAM_UI_BLOCK_LOCATION_CAPABILITY } from "@openbot/contracts/team-protocol/ui-block-location-v1";
+import { TEAM_UI_BLOCK_VAULT_CAPABILITY } from "@openbot/contracts/team-protocol/ui-block-vault-v1";
 import {
   decodeTeamProtocolV8BaseCurrentEvent,
   encodeTeamProtocolV8BaseCurrentEvent,
@@ -46,9 +60,10 @@ import {
   TEAM_PROTOCOL_V10,
 } from "@openbot/contracts/team-protocol/v10";
 import { decodeTeamProtocolV10WebRtcHttpResponse } from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
+import { VOICE_AGENT_PREPARE_CAPABILITY } from "@openbot/contracts/team-protocol/voice-agent-prepare-v1";
 import { plugin } from "bun";
 import { Effect } from "effect";
-import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
+import { type AgentBrowserHost, turnStoppedNotice } from "../src/backend/agent/turn-lifecycle";
 import { AgentService } from "../src/backend/agent-service";
 import { AgentStore } from "../src/backend/agent-store";
 import { runCauseEffect } from "../src/backend/effect-boundary";
@@ -430,6 +445,7 @@ try {
       );
       assert.equal(support.absent.includes(MAC_APPS_LIMIT), process.platform === "darwin");
       const expanded = expandTeamCapabilitiesV10(support);
+      assert.ok(!expanded.includes(VOICE_AGENT_PREPARE_CAPABILITY), "The host has no voice service.");
       assert.equal(expanded.includes(MAC_APPS_LIMIT), process.platform !== "darwin");
       const after9 = support.capabilities.filter((capability) => !baseline.has(capability));
       assert.deepEqual(sorted(expanded), sorted([...protocol9List, ...after9]));
@@ -729,6 +745,67 @@ try {
     return { full: full.defaultReasoningEffort, absent: left.defaultReasoningEffort };
   });
 
+  await step(
+    "Only clients that support the setup agent receive its flag. The host refuses all attempts to delete it",
+    async () => {
+      const guide = await runCauseEffect(
+        agentStore.createAgent({
+          name: "OpenBot",
+          setupGuide: true,
+          description: "First chat",
+          avatarSeed: "openbot:face:243",
+          avatarHue: null,
+        }),
+      );
+      const owner = await http(
+        port,
+        { protocol: TEAM_PROTOCOL_V1, method: "POST", path: "/v1/auth/login", body: OWNER },
+        v1Headers,
+      );
+      assert.equal(owner.status, 200);
+      const token = text(record(owner.body, "owner login").sessionToken, "owner session");
+      const full = teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10);
+      assert.ok(full.includes(AGENT_SETUP_GUIDE_CAPABILITY));
+      assert.ok(!teamCapabilitiesForProtocol(TEAM_PROTOCOL_V9).includes(AGENT_SETUP_GUIDE_CAPABILITY));
+      const guideFrom = (agents: unknown) => {
+        assert.ok(Array.isArray(agents));
+        return record(
+          agents.find((entry) => isRecord(entry) && entry.id === guide.id),
+          "setup agent",
+        );
+      };
+      const path = TEAM_API_ROUTES.agents.all;
+      for (const enabled of [true, false]) {
+        const capabilities = enabled ? full : full.filter((item) => item !== AGENT_SETUP_GUIDE_CAPABILITY);
+        const headers = teamCapabilityHeaders(TEAM_PROTOCOL_V10, capabilities);
+        const expected = enabled ? true : undefined;
+        const list = await http(port, { protocol: TEAM_PROTOCOL_V10, path, token }, headers);
+        assert.equal(list.status, 200);
+        assert.equal(guideFrom(list.body).setupGuide, expected);
+        const webList = await web.call(path, teamCapabilityLists(TEAM_PROTOCOL_V10, capabilities));
+        assert.ok("result" in webList);
+        const body = record(webList.result, "web roster").body;
+        assert.equal(guideFrom(decodeTeamProtocolV10WebRtcHttpResponse("GET", path, 200, body)).setupGuide, expected);
+        const encoded = encodeTeamProtocolV8BaseCurrentEvent(
+          { type: "agents-changed", agents: [guide] },
+          { agentSetupGuide: enabled },
+        );
+        assert.ok(encoded);
+        const event = decodeTeamProtocolV8BaseCurrentEvent(JSON.parse(encoded));
+        assert.ok(event.kind === "known" && event.event.type === "agents-changed");
+        assert.equal(guideFrom(event.event.agents).setupGuide, expected);
+        const refused = await http(
+          port,
+          { protocol: TEAM_PROTOCOL_V10, path: TEAM_API_ROUTES.agent.one(guide.id), method: "DELETE", token },
+          headers,
+        );
+        assert.equal(refused.status, 409);
+        assert.deepEqual(agentStore.get(guide.id), guide);
+      }
+      return { capability: AGENT_SETUP_GUIDE_CAPABILITY, deleteStatus: 409 };
+    },
+  );
+
   await step("WebRTC protocol 10: a malformed list fails closed with protocol_error", async () => {
     const frame = await web.call("/v1/compatibility", {
       capabilities: [TEAM_LONG_CAPABILITY_LISTS_CAPABILITY, TEAM_CAPABILITY_BASELINE_CAPABILITY],
@@ -784,6 +861,364 @@ try {
     assert.deepEqual(optionalTeamEvent(taskDeltaEvent), legacyTaskDelta);
     return { capability: CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY };
   });
+
+  await step("Stop notice turn: only a client with the capability gets the turn of the notice", async () => {
+    const owner = await http(
+      port,
+      { protocol: TEAM_PROTOCOL_V1, method: "POST", path: "/v1/auth/login", body: OWNER },
+      v1Headers,
+    );
+    assert.equal(owner.status, 200, JSON.stringify(owner.body));
+    const ownerToken = text(record(owner.body, "owner login").sessionToken, "owner session token");
+    const stoppedTurn = "turn-stopped";
+    const notice = { ...turnStoppedNotice(stoppedTurn), createdAt: "2026-12-14T07:30:00.000Z" };
+    const messages: ConversationMessage[] = [
+      {
+        id: "stopped-user",
+        turnId: stoppedTurn,
+        author: "user",
+        source: "user",
+        text: "Check the logs.",
+        status: "completed",
+        createdAt: "2026-12-14T07:00:00.000Z",
+      },
+      {
+        id: "stopped-partial-reply",
+        turnId: stoppedTurn,
+        author: "assistant",
+        source: "assistant",
+        text: "The first log is clean.",
+        status: "completed",
+        createdAt: "2026-12-14T07:10:00.000Z",
+      },
+      notice,
+    ];
+    const threadId = agentStore.ensureThreadIdNow(source.id);
+    const page: ConversationPage = {
+      agentId: source.id,
+      threadId,
+      activeTurnId: null,
+      revision: 3,
+      messages,
+      references: {},
+      pageInfo: { hasOlder: false, olderCursor: null },
+    };
+    hostAgents.readConversationFor = () =>
+      Effect.succeed({
+        agentId: source.id,
+        threadId,
+        activeTurnId: null,
+        revision: 3,
+        messages,
+        readState: { unreadCount: 0, firstUnreadMessageId: null, throughMessageId: notice.id },
+      });
+    hostAgents.readConversationPageFor = () => Effect.succeed(page);
+    hostAgents.readConversation = () =>
+      Effect.succeed({ agentId: source.id, threadId, activeTurnId: null, revision: 4, messages });
+    const withTurn = teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10);
+    assert.ok(withTurn.includes(STOPPED_NOTICE_TURN_CAPABILITY));
+    assert.ok(!teamCapabilitiesForProtocol(TEAM_PROTOCOL_V9).includes(STOPPED_NOTICE_TURN_CAPABILITY));
+    const withoutTurn = withTurn.filter((capability) => capability !== STOPPED_NOTICE_TURN_CAPABILITY);
+    const found = (value: unknown, id: string): JsonObject | null => {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const match = found(item, id);
+          if (match) return match;
+        }
+        return null;
+      }
+      if (!isRecord(value)) return null;
+      if (value.id === id) return value;
+      for (const child of Object.values(value)) {
+        const match = found(child, id);
+        if (match) return match;
+      }
+      return null;
+    };
+    const turnsIn = (body: unknown) => ({
+      notice: found(body, notice.id)?.turnId ?? null,
+      reply: found(body, "stopped-partial-reply")?.turnId ?? null,
+    });
+    const expected = { notice: stoppedTurn, reply: stoppedTurn };
+    const legacy = { notice: null, reply: stoppedTurn };
+    const httpTurns = async (path: string, capabilities: readonly string[]) => {
+      const response = await http(
+        port,
+        { protocol: TEAM_PROTOCOL_V10, path, token: ownerToken },
+        teamCapabilityHeaders(TEAM_PROTOCOL_V10, capabilities),
+      );
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return turnsIn(response.body);
+    };
+    const routes = [TEAM_API_ROUTES.agent.conversation(source.id), TEAM_API_ROUTES.agent.conversationPage(source.id)];
+    const overHttp: { path: string; full: ReturnType<typeof turnsIn>; old: ReturnType<typeof turnsIn> }[] = [];
+    for (const path of routes) {
+      const full = await httpTurns(path, withTurn);
+      const old = await httpTurns(path, withoutTurn);
+      assert.deepEqual(full, expected, `${path} with the capability`);
+      assert.deepEqual(old, legacy, `${path} without the capability`);
+      overHttp.push({ path, full, old });
+    }
+
+    const webTurns = async (capabilities: readonly string[]) => {
+      const frame = await web.call(
+        TEAM_API_ROUTES.agent.conversationPage(source.id),
+        teamCapabilityLists(TEAM_PROTOCOL_V10, [...capabilities]),
+      );
+      assert.ok("result" in frame, JSON.stringify(frame));
+      return turnsIn(record(frame.result, "result").body);
+    };
+    const overWebRtc = { full: await webTurns(withTurn), old: await webTurns(withoutTurn) };
+    assert.deepEqual(overWebRtc, { full: expected, old: legacy });
+
+    const listen = async (capabilities: readonly string[]) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}${TEAM_API_ROUTES.events}`, [
+        TEAM_PROTOCOL_V1_WEBSOCKET,
+        `openbot-token.${ownerToken}`,
+      ]);
+      const frames: unknown[] = [];
+      const waiters = new Set<() => void>();
+      socket.addEventListener("message", (message) => {
+        frames.push(JSON.parse(String(message.data)));
+        for (const wake of waiters) wake();
+      });
+      await new Promise<void>((resolveOpen, reject) => {
+        socket.addEventListener("open", () => resolveOpen(), { once: true });
+        socket.addEventListener("error", () => reject(new Error("The event socket did not open.")), { once: true });
+      });
+      socket.send(JSON.stringify({ type: "agent-event-scope", includeConversations: true, capabilities }));
+      const until = (ready: () => boolean) =>
+        new Promise<void>((resolveReady) => {
+          const wake = () => {
+            if (!ready()) return;
+            waiters.delete(wake);
+            resolveReady();
+          };
+          waiters.add(wake);
+          wake();
+        });
+      return { socket, frames, until };
+    };
+    const fullEvents = (capabilities: readonly string[]) =>
+      capabilities.filter((capability) => capability !== "agent-runtime-snapshots");
+    const modern = await listen(fullEvents(withTurn));
+    const older = await listen(fullEvents(withoutTurn));
+    try {
+      const scoped = (client: Awaited<ReturnType<typeof listen>>) =>
+        client.until(() => client.frames.some((frame) => isRecord(frame) && frame.type === "chat-colors-changed"));
+      await Promise.all([scoped(modern), scoped(older)]);
+      hostAgents.emit("event", {
+        type: "conversation",
+        snapshot: { agentId: source.id, threadId, activeTurnId: null, revision: 4, messages },
+      });
+      const received = (client: Awaited<ReturnType<typeof listen>>) =>
+        client.until(() => client.frames.some((frame) => found(frame, notice.id) !== null));
+      await Promise.all([received(modern), received(older)]);
+      const overEvents = {
+        full: turnsIn(modern.frames.find((frame) => found(frame, notice.id) !== null)),
+        old: turnsIn(older.frames.find((frame) => found(frame, notice.id) !== null)),
+      };
+      assert.deepEqual(overEvents, { full: expected, old: legacy });
+
+      const isTaskFrame = (frame: unknown) =>
+        isRecord(frame) && frame.type === "agent-task-conversation" && found(frame, notice.id) !== null;
+      hostAgents.emit("event", {
+        type: "agent-task-conversation",
+        taskId: "task-stopped-notice",
+        snapshot: {
+          agentId: source.id,
+          threadId: "thread-task-stopped-notice",
+          activeTurnId: null,
+          revision: 1,
+          messages,
+        },
+      });
+      await Promise.all([
+        modern.until(() => modern.frames.some(isTaskFrame)),
+        older.until(() => older.frames.some(isTaskFrame)),
+      ]);
+      const overTaskEvents = {
+        full: turnsIn(modern.frames.find(isTaskFrame)),
+        old: turnsIn(older.frames.find(isTaskFrame)),
+      };
+      assert.deepEqual(overTaskEvents, { full: expected, old: legacy });
+      return { capability: STOPPED_NOTICE_TURN_CAPABILITY, overHttp, overWebRtc, overEvents, overTaskEvents };
+    } finally {
+      modern.socket.close();
+      older.socket.close();
+    }
+  });
+
+  await step(
+    "a thread event keeps the request of a Health, Vault or location card, and the admin actions",
+    async () => {
+      const owner = await http(
+        port,
+        { protocol: TEAM_PROTOCOL_V1, method: "POST", path: "/v1/auth/login", body: OWNER },
+        v1Headers,
+      );
+      const ownerToken = text(record(owner.body, "owner login").sessionToken, "owner session token");
+      const adminActionIds = ["approve"];
+      const requests = {
+        health: {
+          action: "read",
+          types: ["steps"],
+          start: "2026-12-21T00:00:00.000Z",
+          end: "2026-12-22T00:00:00.000Z",
+          interval: "day",
+        },
+        vault: { kind: "login" },
+        location: true,
+      } as const;
+      const kinds = ["health", "vault", "location"] as const;
+      const messages: ConversationMessage[] = kinds.map((kind) => ({
+        id: `card-${kind}`,
+        turnId: "turn-card",
+        author: "assistant",
+        source: "assistant",
+        text: "Private answer",
+        status: "completed",
+        createdAt: "2026-12-22T00:14:00.000Z",
+        itemType: "question_prompt",
+        uiBlock: {
+          version: 1,
+          blockId: `block-${kind}`,
+          spec: {
+            type: "form",
+            title: "Daily summary",
+            fields: [{ id: kind, kind: "text", label: "Private answer", secret: true }],
+            submit: "Send",
+          },
+          state: { status: "pending" },
+          ...(kind === "health"
+            ? { health: { ...requests.health, types: [...requests.health.types] } }
+            : kind === "vault"
+              ? { vault: requests.vault }
+              : { location: requests.location }),
+        },
+      }));
+      messages.push({
+        id: "card-admin",
+        turnId: "turn-card",
+        author: "assistant",
+        source: "assistant",
+        text: "Approve?",
+        status: "completed",
+        createdAt: "2026-12-22T00:14:00.000Z",
+        itemType: "question_prompt",
+        uiBlock: {
+          version: 1,
+          blockId: "block-admin",
+          spec: {
+            type: "confirm",
+            title: "Approve?",
+            actions: [
+              { id: "approve", label: "Approve", style: "danger" },
+              { id: "cancel", label: "Cancel" },
+            ],
+          },
+          state: { status: "pending" },
+          adminActionIds,
+        },
+      });
+      const cardRequests = (value: unknown) => {
+        const event = optionalTeamEvent(value, { agentTaskUiBlocks: true });
+        if (event?.type !== "agent-task-conversation" || !isRecord(value) || !isRecord(value.snapshot)) return null;
+        const sent = value.snapshot.messages;
+        assert.ok(Array.isArray(sent), "The thread event has no messages.");
+        return [...kinds, "adminActionIds" as const].map((field, index) => {
+          const block = record(record(sent[index], field).uiBlock, `${field} card`);
+          return block[field] ?? null;
+        });
+      };
+      const capabilities = teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10).filter(
+        (capability) => capability !== "agent-runtime-snapshots",
+      );
+      const cardCapabilities: readonly string[] = [
+        TEAM_UI_BLOCK_HEALTH_CAPABILITY,
+        TEAM_UI_BLOCK_VAULT_CAPABILITY,
+        TEAM_UI_BLOCK_LOCATION_CAPABILITY,
+        TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY,
+      ];
+      const listen = async (declared: readonly string[]) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}${TEAM_API_ROUTES.events}`, [
+          TEAM_PROTOCOL_V1_WEBSOCKET,
+          `openbot-token.${ownerToken}`,
+        ]);
+        const scoped = Promise.withResolvers<void>();
+        const cards = Promise.withResolvers<ReturnType<typeof cardRequests>>();
+        socket.addEventListener("message", (message) => {
+          const frame = JSON.parse(String(message.data));
+          if (!isRecord(frame)) return;
+          if (frame.type === "chat-colors-changed") scoped.resolve();
+          if (frame.type === "agent-task-conversation") cards.resolve(cardRequests(frame));
+        });
+        await new Promise<void>((resolveOpen, reject) => {
+          socket.addEventListener("open", () => resolveOpen(), { once: true });
+          socket.addEventListener("error", () => reject(new Error("The event socket did not open.")), { once: true });
+        });
+        socket.send(JSON.stringify({ type: "agent-event-scope", includeConversations: true, capabilities: declared }));
+        await scoped.promise;
+        return { socket, cards: cards.promise };
+      };
+      const [current, without] = await Promise.all([
+        listen(capabilities),
+        listen(capabilities.filter((capability) => !cardCapabilities.includes(capability))),
+      ]);
+      try {
+        hostAgents.emit("event", {
+          type: "agent-task-conversation",
+          taskId: "task-cards",
+          snapshot: {
+            agentId: source.id,
+            threadId: "thread-task-cards",
+            activeTurnId: "turn-card",
+            revision: 1,
+            messages,
+          },
+        });
+        const received = { current: await current.cards, without: await without.cards };
+        assert.deepEqual(received, {
+          current: [requests.health, requests.vault, requests.location, adminActionIds],
+          without: [null, null, null, null],
+        });
+        const pageCards = async (declared: readonly string[]) => {
+          const frame = await web.call(
+            TEAM_API_ROUTES.agent.conversationPage(source.id),
+            teamCapabilityLists(TEAM_PROTOCOL_V10, [...declared]),
+          );
+          assert.ok("result" in frame, JSON.stringify(frame));
+          const body = record(record(frame.result, "result").body, "page");
+          assert.ok(Array.isArray(body.messages), "The page has no messages.");
+          return body.messages.map(
+            (message) => record(record(message, "message").uiBlock, "card").adminActionIds ?? null,
+          );
+        };
+        hostAgents.readConversationPageFor = () =>
+          Effect.succeed({
+            agentId: source.id,
+            threadId: "thread-task-cards",
+            activeTurnId: "turn-card",
+            revision: 1,
+            messages,
+            references: {},
+            pageInfo: { hasOlder: false, olderCursor: null },
+          });
+        const overWebRtc = {
+          current: await pageCards(capabilities),
+          without: await pageCards(capabilities.filter((capability) => !cardCapabilities.includes(capability))),
+        };
+        assert.deepEqual(overWebRtc, {
+          current: [null, null, null, adminActionIds],
+          without: [null, null, null, null],
+        });
+        return { ...received, overWebRtc };
+      } finally {
+        current.socket.close();
+        without.socket.close();
+      }
+    },
+  );
 
   report.passed = report.steps.every((entry) => entry.passed);
 } finally {

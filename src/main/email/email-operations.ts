@@ -15,6 +15,11 @@ import type {
   EmailEnhanceResult,
   EmailListInput,
   EmailListPage,
+  EmailLocateInput,
+  EmailLocateResult,
+  EmailMessageLinkInput,
+  EmailMessageLinkResult,
+  EmailMessageRef,
   EmailOverview,
   EmailPictureData,
   EmailPictureResult,
@@ -39,9 +44,13 @@ import type {
   EmailThreadInput,
 } from "@openbot/contracts/ipc";
 import { EMAIL_ERROR_CODES } from "@openbot/contracts/ipc";
+import type { FollowUpMailbox } from "@openbot/contracts/team-protocol/follow-ups-v1";
 import { type Effect, Schema } from "effect";
+import type { MailCheck } from "../../backend/follow-ups/sources";
+import type { FollowUpMail } from "../../backend/follow-ups/store";
 import type { SecretStorageCipher } from "../secret-storage-cipher";
 import type { DictationGenerator } from "./email-dictation";
+import type { EmailArrival } from "./email-watcher";
 
 export class EmailError extends Schema.TaggedError<EmailError>()("EmailError", {
   code: Schema.Literals(EMAIL_ERROR_CODES),
@@ -76,6 +85,8 @@ export interface EmailOperations {
   picture(ref: EmailTemplateRef): Effect.Effect<EmailPictureData, EmailError>;
   suggest(input: EmailSuggestInput): Effect.Effect<EmailSuggestResult, EmailError>;
   attachment(input: EmailAttachmentInput): Effect.Effect<EmailFile, EmailError>;
+  messageLink(input: EmailMessageLinkInput): Effect.Effect<EmailMessageLinkResult, EmailError>;
+  locate(input: EmailLocateInput): Effect.Effect<EmailLocateResult, EmailError>;
 }
 
 export interface EmailFile {
@@ -101,12 +112,41 @@ export interface EmailServiceOptions {
   cipher: SecretStorageCipher;
   onChanged: () => void;
   onTemplatesChanged: () => void;
+  onMailboxRemoved?: (accountId: string | null) => void;
   onSyncChanged: (accounts: EmailSyncStatus[]) => void;
   generateText: DictationGenerator;
   drafts: EmailDraftFiles;
+  agentIds?: () => readonly string[];
+}
+
+export interface EmailArrivalListener {
+  wants(accountId: string): boolean;
+  arrived(arrivals: readonly EmailArrival[]): void;
+}
+
+interface EmailArrivalMail {
+  ref: EmailMessageRef;
+  text: string;
+  truncated: boolean;
+}
+
+export interface EmailWorkflowSend {
+  accountId: string;
+  reply: { ref: EmailMessageRef; subject: string; from: string } | null;
+  to: string[];
+  subject: string;
+  text: string;
+  draft: boolean;
 }
 
 export interface EmailService extends EmailOperations {
+  followUpMailboxes(): FollowUpMailbox[] | null;
+  checkFollowUp(ref: FollowUpMail, verifySender?: boolean): Effect.Effect<MailCheck, EmailError>;
+  setArrivalListener(listener: EmailArrivalListener | null): void;
+  readArrival(arrival: EmailArrival): Effect.Effect<EmailArrivalMail | null, EmailError>;
+  sendFromWorkflow(input: EmailWorkflowSend): Effect.Effect<EmailSendResult, EmailError>;
+  sendsWithoutAsking(agentId: string): Effect.Effect<boolean, EmailError>;
+  setSendsWithoutAsking(agentId: string, allowed: boolean): Effect.Effect<void, EmailError>;
   start(): void;
   dispose(): Promise<void>;
 }

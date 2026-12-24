@@ -1,10 +1,10 @@
 {
-  "version": "1.4.16",
+  "version": "1.4.18",
   "highlights": [
-    "Voice conversations keep going when you switch apps or lock your iPhone, with controls in the Dynamic Island and on the Lock Screen.",
-    "New Talk to Agent shortcut: start a voice conversation from the Action Button or Siri (iOS 26+).",
-    "Interrupt the agent by speaking, and turn on \"Only my voice\" so people or a TV nearby don't get in.",
-    "Tapping a reply notification now shows the message right away.",
-    "OpenBot now speaks Thai and Traditional Chinese, plus new speech recognition models and crash fixes."
+    "Ask an agent to make a Home Screen widget for you, such as the weather, a goal or a daily count. It can update itself with no agent tokens.",
+    "Agents can check in before a deadline, find a schedule conflict and draft the next step. Choose Quiet, Normal or Active in Settings > Proactivity.",
+    "Read, search, write and archive your email in the app (experimental, for servers with Email on).",
+    "On Android, make OpenBot your default digital assistant and talk to your agent over any app.",
+    "Share text, links, pictures and files from other apps to a channel, not only to an agent."
   ]
 }

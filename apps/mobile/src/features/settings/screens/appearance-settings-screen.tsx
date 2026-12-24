@@ -3,11 +3,11 @@ import { APP_INTERFACE_SIZES, type AppInterfaceSize, type AvatarColor, isAvatarC
 import type { MobileTextKey } from "@openbot/i18n/mobile";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Check from "lucide-react-native/icons/check";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useUniwind } from "uniwind";
 import { UsageSegments } from "@/features/agents/components/usage-segments";
+import { useMobileSession } from "@/features/auth/context/mobile-session-context";
 import { readableOn } from "@/features/onboarding/model/onboarding-colors";
 import { AppIconSection } from "@/features/settings/components/app-icon-row";
 import { AppearancePreview } from "@/features/settings/components/appearance-preview";
@@ -22,9 +22,11 @@ import { useChatBackdrop } from "@/features/settings/model/chat-backdrop";
 import { saveChatBackground, useChatBackground } from "@/features/settings/model/chat-background";
 import {
   type ChatDetailPreference,
+  saveAcpNotesDisplayPreference,
   saveMemoryChangesDisplayPreference,
   saveSubagentsDisplayPreference,
   saveThinkingDisplayPreference,
+  useAcpNotesDisplayPreference,
   useMemoryChangesDisplayPreference,
   useSubagentsDisplayPreference,
   useThinkingDisplayPreference,
@@ -33,7 +35,9 @@ import {
   type MessageColorMode,
   type MessageColorStyle,
   type MessageColorValue,
+  saveCustomMessageColor,
   saveMessageColor,
+  useCustomMessageColor,
   useMessageColor,
 } from "@/features/settings/model/message-color";
 import {
@@ -46,6 +50,7 @@ import { PauseSlider } from "@/features/voice/components/pause-slider";
 import { haptics } from "@/shared/lib/haptics";
 import { useSaveFailure } from "@/shared/lib/save-failure";
 import { useText } from "@/shared/lib/text";
+import { Check } from "@/shared/ui/icons";
 
 const PRESET_LABELS = {
   red: "mobile.agent.appearance.hue.red",
@@ -101,6 +106,7 @@ export function AppearanceSettingsScreen() {
       {tab === "chat" ? (
         <>
           <ChatDetailsSection dark={dark} />
+          <AcpNotesSection dark={dark} />
           <RoutineCollapseSection dark={dark} />
           <FullVisualSection dark={dark} />
         </>
@@ -146,11 +152,18 @@ function ThemeSection() {
 function MessageColorSection({ dark }: { dark: boolean }) {
   const { t } = useText();
   const messageColor = useMessageColor();
+  const customColor = useCustomMessageColor();
+  const { session, updateProfile } = useMobileSession();
   const { failure, fail, clear } = useSaveFailure();
   const changeMessageColor = (change: Partial<MessageColorValue>, { haptic = true } = {}) => {
     clear();
     if (haptic) void haptics.selection();
     void saveMessageColor(change).catch(fail);
+  };
+  const changeCustomColor = (color: AvatarColor) => {
+    clear();
+    void haptics.selection();
+    void saveCustomMessageColor(color, session ? (chatColor) => updateProfile({ chatColor }) : null).catch(fail);
   };
   return (
     <SettingsSection
@@ -171,9 +184,7 @@ function MessageColorSection({ dark }: { dark: boolean }) {
         ).map(([mode, label]) => ({
           value: mode,
           label,
-          picture: (play: number) => (
-            <MessageColorPicture mode={mode} customColor={messageColor.customColor} play={play} />
-          ),
+          picture: (play: number) => <MessageColorPicture mode={mode} customColor={customColor} play={play} />,
         }))}
         onChange={(mode) => changeMessageColor({ mode }, { haptic: false })}
       />
@@ -184,7 +195,7 @@ function MessageColorSection({ dark }: { dark: boolean }) {
           accessibilityLabel={t("mobile.settings.appearance.messageColorCustom")}
         >
           {CHAT_COLOR_PRESETS.map(({ id, value: color }) => {
-            const checked = color === messageColor.customColor;
+            const checked = color === customColor;
             return (
               <Pressable
                 key={id}
@@ -194,7 +205,7 @@ function MessageColorSection({ dark }: { dark: boolean }) {
                 disabled={!messageColor.ready}
                 hitSlop={4}
                 onPress={() => {
-                  if (!checked) changeMessageColor({ customColor: color });
+                  if (!checked) changeCustomColor(color);
                 }}
               >
                 {({ pressed }) => (
@@ -212,10 +223,10 @@ function MessageColorSection({ dark }: { dark: boolean }) {
       ) : null}
       {messageColor.mode === "custom" ? (
         <MessageColorPicker
-          value={messageColor.customColor}
+          value={customColor}
           disabled={!messageColor.ready}
           dark={dark}
-          onChange={(customColor) => changeMessageColor({ customColor })}
+          onChange={changeCustomColor}
         />
       ) : null}
       {messageColor.mode === "none" ? null : (
@@ -383,6 +394,28 @@ function ChatDetailsSection({ dark }: { dark: boolean }) {
           />
         </SettingsRow>
       ))}
+    </SettingsSection>
+  );
+}
+
+function AcpNotesSection({ dark }: { dark: boolean }) {
+  const { t } = useText();
+  const preference = useAcpNotesDisplayPreference();
+  const { failure, fail, clear } = useSaveFailure();
+  return (
+    <SettingsSection failure={failure} footer={t("mobile.settings.appearance.showAcpNotesFooter")}>
+      <SettingsRow>
+        <SettingsSwitch
+          value={preference.enabled}
+          disabled={!preference.ready || preference.saving}
+          label={t("mobile.settings.appearance.showAcpNotes")}
+          dark={dark}
+          onValueChange={(enabled) => {
+            clear();
+            void saveAcpNotesDisplayPreference(enabled).catch(fail);
+          }}
+        />
+      </SettingsRow>
     </SettingsSection>
   );
 }

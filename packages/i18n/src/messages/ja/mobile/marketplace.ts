@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "インストール済み",
   "mobile.marketplace.row.installed": "{name}、インストール済み",
   "mobile.marketplace.empty": "一致するものがありません。フィルターをクリアするか、検索を変更してください。",
+  "mobile.marketplace.emptySearch": "一致するものがありません。検索を変更してください。",
+  "mobile.marketplace.library.title": "このサーバーのスキル",
+  "mobile.marketplace.library.loadFailed": "このサーバーのスキルを読み込めませんでした。",
   "mobile.marketplace.loadFailed": "マーケットプレイスを読み込めませんでした。",
   "mobile.marketplace.loadMore": "さらに読み込む",
   "mobile.marketplace.installFailed": "インストールが完了しませんでした。",
@@ -116,6 +119,8 @@ export const messages = {
   "mobile.marketplace.app.connecting": "接続中",
   "mobile.marketplace.app.connected": "接続済み",
   "mobile.marketplace.app.connectedHint": "エージェントはこのアプリを使えます。サーバーの MCP 設定で管理してください。",
+  "mobile.marketplace.app.connectAgainHint":
+    "サーバーはサインインを保持しています。アプリを追加するには、同じ操作をもう一度行ってください。",
   "mobile.marketplace.app.connectFailed": "アプリを接続できませんでした。",
   "mobile.marketplace.app.linkInvalid": "{hostname} の https リンクを使ってください。",
   "mobile.marketplace.app.docs": "キーを取得",

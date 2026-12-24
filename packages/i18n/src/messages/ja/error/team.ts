@@ -50,6 +50,8 @@ export const messages = {
   "error.team.routeNotFound": "ルートが見つかりません。",
   "error.team.requestFailed": "リクエストに失敗しました。",
   "error.team.tooManySignInAttempts": "サインインの試行回数が多すぎます。しばらくしてから再試行してください。",
+  "error.team.newAddressSignInLimit":
+    "このメールアドレスにはまだ OpenBot アカウントがないため、サインインコードは数回しか送られません。しばらくしてからもう一度お試しください。",
   "error.team.clientUpdateRequired": "このホストに接続する前に、この OpenBot クライアントを更新してください。",
   "error.team.hostUpdateRequired": "接続する前に、ホストの OpenBot を更新してください。",
   "error.team.serverSafeMode": "このサーバーでは OpenBot が起動しないため、セーフモードになっています。",
@@ -65,6 +67,7 @@ export const messages = {
   "error.team.channelPictureUnsupported": "この接続ではチャンネル画像を使用できません。",
   "error.team.channelDeleteUnsupported": "この接続ではチャンネルを削除できません。",
   "error.team.routineCheckScriptsUnsupported": "この接続はルーティンのチェックスクリプトに対応していません。",
+  "error.team.routineEndTimesUnsupported": "この接続はルーティンの終了時刻に対応していません。",
   "error.team.historyDeleteUnsupported": "この接続では履歴を削除できません。",
   "error.team.channelTaskCancelUnsupported": "この接続ではチャンネルのタスクを中止できません。",
   "error.team.membersCannotDeleteChannels": "メンバーはチャンネルを削除できません。",
@@ -76,12 +79,16 @@ export const messages = {
   "error.team.agentHideUnsupported": "この接続ではエージェントを非表示にできません。",
   "error.team.agentColorsUnsupported": "この接続ではエージェントの色を使用できません。",
   "error.team.agentVoicesUnsupported": "この接続ではエージェントの声を使用できません。",
+  "error.team.voiceAudioUnsupported": "この接続では音声録音をモデルに送信できません。",
+  "error.team.spokenMessagesUnsupported": "この接続では音声通話からメッセージを送信できません。",
   "error.team.chatColorsUnsupported": "この接続ではチャットの色を使用できません。",
   "error.team.routineRunPlaceUnsupported": "この接続ではルーティンの実行場所を変更できません。",
   "error.team.routinePauseReasonsUnsupported": "この接続ではルーティンが一時停止された理由を表示できません。",
   "error.team.activeQueuesUnsupported": "この接続では、すべてのエージェントのキューを表示できません。",
   "error.team.routinesOnceUnsupported": "この接続では 1 回のみ実行するルーティンを保存できません。",
   "error.team.routineRunCommandUnsupported": "この接続ではルーティンの実行コマンドを取得できません。",
+  "error.team.routineCalendarUnsupported": "この接続ではルーティンのスケジュールを読み込めません。",
+  "error.team.routineCalendarInvalid": "ルーティンのスケジュールの要求が無効です。",
   "error.team.threadQueueUnsupported": "この接続ではサイドスレッドのキューを表示できません。",
   "error.team.threadRequestsUnsupported": "この接続ではサイドスレッドから他のエージェントへの依頼を表示できません。",
   "error.team.hostTurnLimitsUnsupported": "この接続ではサーバーのスレッド上限を表示または変更できません。",
@@ -94,6 +101,8 @@ export const messages = {
   "error.team.sidebarFoldersUnsupported": "この接続ではフォルダー内のフォルダーを使用できません。",
   "error.team.libraryFoldersUnsupported": "この接続ではライブラリのフォルダーを使用できません。",
   "error.team.dashboardUnsupported": "この接続ではダッシュボードを使用できません。",
+  "error.team.customWidgetsUnsupported": "この接続はホーム画面ウィジェットに対応していません。",
+  "error.team.dashboardPagesUnsupported": "この接続ではダッシュボードのページを使用できません。",
   "error.team.workflowFoldersUnsupported": "この接続はワークフローのフォルダーに対応していません。",
   "error.team.agentNotificationLevelsUnsupported":
     "このサーバーはエージェントごとの通知レベルを保存できません。サーバーを実行しているコンピューターで OpenBot を更新してください。",
@@ -108,6 +117,7 @@ export const messages = {
   "error.team.contextCompactUnsupported": "この接続はコンテキストの圧縮に対応していません。",
   "error.team.messageDeleteUnsupported": "この接続はメッセージの削除に対応していません。",
   "error.team.workspaceDirectoryUnsupported": "この接続ではフォルダーを表示できません。",
+  "error.team.spreadsheetCellsUnsupported": "この接続ではスプレッドシートの編集はサポートされていません。",
   "error.team.conversationFileSearchUnsupported": "この接続ではファイルを検索できません。",
   "error.team.threadMessageSearchUnsupported": "この接続ではサイドスレッドを検索できません。",
   "error.team.sideQuestionUnsupported": "この接続ではサイド質問を使えません。",
@@ -115,6 +125,9 @@ export const messages = {
     "このサーバーは Codex ライブ音声に対応していません。サーバーを実行しているコンピューターの OpenBot を更新してください。",
   "error.team.geminiLiveVoiceUnsupported":
     "このサーバーは Gemini ライブ音声に対応していません。サーバーを実行しているコンピューターの OpenBot を更新してください。",
+  "error.team.clientComputerUnsupported":
+    "このサーバーは共有コンピューターに対応していません。サーバーを実行しているコンピューターの OpenBot を更新してください。",
+  "error.team.clientComputerCommandUnknown": "エージェントは、このコンピューターでのこの操作をもう待っていません。",
   "error.team.routineFlowsUnsupported":
     "このサーバーはルーティンフローに対応していません。サーバーを実行しているコンピューターの OpenBot を更新してください。",
   "error.team.routineCanvasTooLarge":
@@ -139,6 +152,8 @@ export const messages = {
   "error.team.localServersUnsupported": "この接続はこのコンピュータ上のサーバーに対応していません。",
   "error.team.routineResultsUnsupported": "この接続はルーティンの送信先に対応していません。",
   "error.team.agentMemoryLimitUnsupported": "この接続はエージェントのメモリー上限に対応していません。",
+  "error.team.agentMemoryArchiveUnsupported":
+    "このサーバーはメモリーをアーカイブできません。サーバーを更新してください。",
   "error.team.agentFoldersUnsupported": "この接続はエージェントのフォルダーに対応していません。",
   "error.team.channelFoldersUnsupported": "この接続はチャンネルのフォルダーに対応していません。",
   "error.team.folderUnavailable": "このフォルダーはホストのコンピューターで使用できません。",
@@ -150,6 +165,8 @@ export const messages = {
   "error.team.claudeCompactWindowUnsupported": "この接続は Claude の圧縮サイズに対応していません。",
   "error.team.contextCompactionSizesUnsupported": "この接続はこのプロバイダーの圧縮サイズに対応していません。",
   "error.team.cacheExpiryCompactionUnsupported": "この接続はキャッシュの期限切れ前の圧縮に対応していません。",
+  "error.team.backgroundCompactionUnsupported": "この接続はバックグラウンド圧縮に対応していません。",
+  "error.team.promptSuggestionsUnsupported": "この接続は次のメッセージの提案に対応していません。",
   "error.team.mediaApprovalCreditsUnsupported": "この接続はクレジット確認の上限に対応していません。",
   "error.team.mediaApprovalCreditsInvalid": "0 から 100,000 までの整数でクレジットを入力してください。",
   "error.team.googleAppsUsageUnsupported": "この接続は Google アプリの利用に対応していません。",

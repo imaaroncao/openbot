@@ -10,10 +10,10 @@ import {
   type AgentProviderRef,
   type AgentSummary,
   type AvatarImageInput,
+  agentAccessRank,
   CHANNEL_ASSIGNMENT_LIMIT,
   CHANNEL_ASSIGNMENT_LIMIT_ERROR,
   CHANNEL_CHANGE_ITEM_TYPE,
-  CHANNEL_PARALLEL_LIMIT,
   CHANNEL_WAIT_FOLDER_NAME_LIMIT,
   type Channel,
   type ChannelCommand,
@@ -21,6 +21,7 @@ import {
   type ChannelMemory,
   type ChannelMessage,
   type ChannelPage,
+  type ChannelQueueHold,
   type ChannelRoutingConversationEventAction,
   type ChannelTask,
   type ChannelTaskWait,
@@ -28,10 +29,12 @@ import {
   type ConversationMessage,
   type ConversationSnapshot,
   type CreateChannelMemoryInput,
+  channelParallelLimit,
   channelRoutingConversationEventItemType,
   type DeleteChannelMemoryInput,
   type DeleteChannelMessageInput,
   isContextResetMarker,
+  marketplaceSuggestionEvent,
   mcpSignInEvent,
   type QueueHold,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
@@ -66,6 +69,7 @@ import {
   isEmptyHistoryScope,
   resolveHistoryScope,
   runHistoryFilter,
+  runHistoryScope,
   scanHistory,
 } from "./channel-history-scope";
 import type { ChannelImages } from "./channel-images";
@@ -84,8 +88,14 @@ import {
 } from "./channel-management";
 import { ChannelMemoryStore } from "./channel-memory-store";
 import { CHANNEL_REPLY_ID_PREFIX, channelReplyExpectedResult, checkChannelReply, isReplyTask } from "./channel-replies";
-import { type ChannelAssignment, type ChannelContext, ChannelStore } from "./channel-store";
-import type { DeliveryContext, MailboxStore } from "./mailbox-store";
+import {
+  CHANNEL_HANDOFF_AUTHOR_PREFIX,
+  type ChannelAssignment,
+  type ChannelContext,
+  ChannelStore,
+  channelRoutingText,
+} from "./channel-store";
+import type { CommittedChannelAttachments, DeliveryContext, MailboxStore } from "./mailbox-store";
 import { type MessageDeleteAccess, MessageDeleteRefused } from "./message-delete";
 import type { OpenBotDatabase } from "./openbot-database";
 import { extractJsonObject, StructuredOutputError } from "./structured-output";
@@ -102,6 +112,7 @@ export interface ChannelHooks {
   busy(agentId: string, channelId: string): boolean;
   channelTurnLimit?(agentId: string): number;
   usageLimited?(agentId: string): boolean;
+  queueHold?(agentId: string, channelId: string): ChannelQueueHold | "usage-limit" | "sign-in" | null;
   retry?(agentId: string): void;
   skipAtLimit?(task: ChannelTask): boolean;
   quietRoutineRequest?(requestMessageId: string): boolean;
@@ -149,6 +160,8 @@ const ROUTING_RECENT_MESSAGES = 5;
 const ROUTING_TEXT_CHARACTERS = 600;
 const ROUTING_REQUEST_BYTES = 20_000;
 const ROUTING_PROMPT_CHARACTERS = 120_000;
+const HANDOFF_TURN_LIMIT = 1_000;
+const QUEUE_START_NOTICE_MS = 60_000;
 
 const RoutingOutcomes = [
   Schema.Struct({
@@ -175,12 +188,13 @@ interface ChannelHandoffCommand {
   sourcePaths: string[];
   senderAgentId: string;
   senderTaskId?: string;
+  senderTurnId?: string;
   historyScope?: ChannelHistoryScopeInput;
 }
 
 type ChannelServiceCommand = ChannelCommand | ChannelHandoffCommand;
 
-const CHANNEL_HANDOFF_AUTHOR_PREFIX = "agent:";
+export type ChannelActor = { id: string; name: string; unusableAgentIds?: ReadonlySet<string> };
 
 function withoutFolders({ folders: _folders, ...channel }: Channel): Channel {
   return channel;
@@ -215,8 +229,8 @@ export class ChannelService {
   readonly #summaries = new Map<string, Fiber.Fiber<void>>();
   #stopped = false;
   readonly #wakeAgain = new Set<string>();
-  readonly #queuePlaces = new Map<string, number>();
-  #nextQueuePlace = 0;
+  readonly #handoffTurns = new Map<string, string>();
+  readonly #resourceQueue = new Set<string>();
   readonly #heldBehind = new Map<string, Set<string>>();
   readonly #waitingForAgents = new Set<string>();
   readonly #providerTurns = new Set<string>();
@@ -231,6 +245,8 @@ export class ChannelService {
   readonly #preparedChanges = new Map<string, number>();
   readonly #preparedFacts = new Map<string, DeliveredChannelText>();
   readonly #resumedDeliveries = new Set<string>();
+  readonly #heldStartTasks = new Map<string, Set<string>>();
+  readonly #startNoticeTimers = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(
     database: OpenBotDatabase,
@@ -238,7 +254,11 @@ export class ChannelService {
     readonly images: ChannelImages,
     readonly hooks: ChannelHooks,
   ) {
-    this.store = new ChannelStore(database, (agentIds) => hooks.memberFoldersChanged?.(agentIds));
+    this.store = new ChannelStore(
+      database,
+      (agentIds) => hooks.memberFoldersChanged?.(agentIds),
+      () => new Map(hooks.agents().map((agent) => [agent.id, agent.name] as const)),
+    );
     setChannelFolderSource((agentId) => this.store.memberFolders(agentId));
     this.memories = new ChannelMemoryStore(database);
     this.#history = new ChannelHistory(this.store, hooks.generate, this.memories);
@@ -251,13 +271,14 @@ export class ChannelService {
   readonly command = Effect.fn("ChannelService.command")(
     (
       command: ChannelCommand,
-      actor: { id: string; name: string },
-      beforeApply: (command: ChannelCommand) => ChannelCommand | null = (queued) => queued,
+      actor: ChannelActor,
+      beforeApply?: (command: ChannelCommand) => ChannelCommand | null,
     ) => {
-      const operation = Effect.suspend(() => {
-        const next = beforeApply(command);
-        return next ? this.apply(next, actor) : channelSync(() => this.store.get(command.channelId));
-      });
+      const operation = channelSync(() => (beforeApply ? beforeApply(command) : command)).pipe(
+        Effect.flatMap((pending) =>
+          pending === null ? channelSync(() => this.store.get(command.channelId)) : this.apply(pending, actor),
+        ),
+      );
       return command.type === "stop" || command.type === "archive"
         ? operation
         : this.#serialize(command.channelId, operation);
@@ -298,6 +319,7 @@ export class ChannelService {
       recipientAgentIds: string[];
       sourcePaths: string[];
       senderTaskId?: string;
+      senderTurnId?: string;
       historyScope?: ChannelHistoryScopeInput;
     },
   ) {
@@ -310,6 +332,7 @@ export class ChannelService {
       sourcePaths: input.sourcePaths,
       senderAgentId: input.senderAgentId,
       ...(input.senderTaskId ? { senderTaskId: input.senderTaskId } : {}),
+      ...(input.senderTurnId ? { senderTurnId: input.senderTurnId } : {}),
       ...(input.historyScope ? { historyScope: input.historyScope } : {}),
     };
     const actor = this.agentActor(input.senderAgentId);
@@ -318,6 +341,18 @@ export class ChannelService {
       Effect.suspend(() => this.apply(command, actor)),
     );
   });
+
+  handoffTurnId(requestMessageId: string): string | null {
+    return this.#handoffTurns.get(requestMessageId) ?? null;
+  }
+
+  #rememberHandoffTurn(requestMessageId: string, turnId: string): void {
+    this.#handoffTurns.set(requestMessageId, turnId);
+    for (const oldest of this.#handoffTurns.keys()) {
+      if (this.#handoffTurns.size <= HANDOFF_TURN_LIMIT) break;
+      this.#handoffTurns.delete(oldest);
+    }
+  }
 
   readonly postNote = Effect.fn("ChannelService.postNote")(function* (
     this: ChannelService,
@@ -519,8 +554,12 @@ export class ChannelService {
     );
   }
 
+  #assignmentDelivery(deliveryId: string | null) {
+    return deliveryId ? this.mailbox.getDelivery(deliveryId)?.delivery : undefined;
+  }
+
   #deliveryStarted(deliveryId: string | null): boolean {
-    const status = deliveryId ? this.mailbox.getDelivery(deliveryId)?.delivery.status : undefined;
+    const status = this.#assignmentDelivery(deliveryId)?.status;
     return status === "starting" || status === "running";
   }
 
@@ -580,6 +619,10 @@ export class ChannelService {
         const channel = yield* channelSync(() => this.store.get(channelId));
         const pump = this.#pumps.get(channelId);
         this.#deletedChannels.add(channelId);
+        this.#heldStartTasks.delete(channelId);
+        const notice = this.#startNoticeTimers.get(channelId);
+        if (notice) clearTimeout(notice.timer);
+        this.#startNoticeTimers.delete(channelId);
         const summary = this.#summaries.get(channelId);
         if (summary) yield* Fiber.interrupt(summary);
         yield* Effect.gen({ self: this }, function* () {
@@ -661,7 +704,7 @@ export class ChannelService {
   private readonly apply = Effect.fn("ChannelService.apply")(function* (
     this: ChannelService,
     command: ChannelServiceCommand,
-    actor: { id: string; name: string },
+    actor: ChannelActor,
     notes: ChannelMessage[] = [],
   ): Effect.fn.Return<Channel, ChannelOperationError> {
     const operationId = `${actor.id}:${command.operationId}`;
@@ -713,6 +756,7 @@ export class ChannelService {
               ...tasks.map(
                 (task): ChannelTask => ({
                   ...task,
+                  retry: undefined,
                   state: "paused",
                   revision: task.revision + 1,
                   error: sourceText("error.backend.channelAssigneeRemoved"),
@@ -761,7 +805,9 @@ export class ChannelService {
           { ...channel, archived: command.type === "archive" },
           {
             tasks: [
-              ...tasks.map((task): ChannelTask => ({ ...task, state: "paused", revision: task.revision + 1 })),
+              ...tasks.map(
+                (task): ChannelTask => ({ ...task, retry: undefined, state: "paused", revision: task.revision + 1 }),
+              ),
               ...restored,
             ],
           },
@@ -773,6 +819,27 @@ export class ChannelService {
       return result;
     }
     if (channel.archived) return yield* channelFailure(new Error(sourceText("error.backend.channelArchived")));
+    if (command.type === "set-retry") {
+      const tasks =
+        command.rule === "wait"
+          ? (yield* channelSync(() => this.store.tasks(channel.id)))
+              .filter((task) => task.state === "waiting" && task.retry?.at != null)
+              .map((task) => resolveRetry(task, false))
+          : [];
+      const result = yield* channelSync(() =>
+        this.store.update({ ...channel, retryRule: command.rule }, { tasks }, operationId),
+      );
+      this.publish(channel.id);
+      return result;
+    }
+    if (command.type === "set-parallel-limit") {
+      const result = yield* channelSync(() =>
+        this.store.update({ ...channel, parallelLimit: command.limit }, {}, operationId),
+      );
+      this.publish(channel.id);
+      yield* this.wake(channel.id);
+      return result;
+    }
     if (command.type === "send") {
       const recipientAgentId = command.recipientAgentId;
       if (recipientAgentId) yield* channelSync(() => this.requireMember(channel, recipientAgentId));
@@ -784,25 +851,21 @@ export class ChannelService {
               messageId: id,
               text: command.text,
               draftIds: command.attachmentDraftIds,
-              assertOpen: () => {
-                if (this.store.get(channel.id).archived) throw new Error(sourceText("error.backend.channelArchived"));
-              },
+              assertOpen: () => this.#openChannel(channel.id),
             })
             .pipe(Effect.mapError(channelFailure))
         : null;
-      const stored = yield* Effect.gen({ self: this }, function* () {
-        const current = committed ? yield* channelSync(() => this.store.get(channel.id)) : channel;
-        if (current.archived) return yield* channelFailure(new Error(sourceText("error.backend.channelArchived")));
+      const send = Effect.gen({ self: this }, function* () {
+        const { replyToMessageId } = command;
+        const { current, referenced, allTasks } = yield* channelSync(() => {
+          const current = committed ? this.#openChannel(channel.id) : channel;
+          const referenced = replyToMessageId ? this.store.message(current.id, replyToMessageId) : undefined;
+          if (replyToMessageId && !referenced) throw new Error(sourceText("error.backend.channelReferenceUnavailable"));
+          return { current, referenced, allTasks: this.store.tasks(current.id) };
+        });
         const text = committed?.text ?? command.text;
-        const replyToMessageId = command.replyToMessageId;
-        const referenced = replyToMessageId
-          ? ((yield* channelSync(() => this.store.message(current.id, replyToMessageId))) ?? undefined)
-          : undefined;
-        if (command.replyToMessageId && !referenced)
-          return yield* channelFailure(new Error(sourceText("error.backend.channelReferenceUnavailable")));
-        const allTasks = yield* channelSync(() => this.store.tasks(current.id));
-        const open = allTasks.filter((task) => !terminal(task));
-        const eligible = this.eligibleMembers(current);
+        const open = allTasks.filter((candidate) => !terminal(candidate));
+        const eligible = this.eligibleMembers(current).filter((agentId) => !unusableBy(actor, agentId));
         const recipients = this.#recipients(eligible, text, command.recipientAgentId);
         const runningRequest = open.length === 1 && open[0]?.state === "running" ? open[0].requestMessageId : null;
         const runningRequestMessage = runningRequest
@@ -854,7 +917,7 @@ export class ChannelService {
         const stoppedRequest = newestStopped ? stoppedTasks.filter((task) => sameRequest(task, newestStopped)) : [];
         const own = (tasks: ChannelTask[]) => newest(tasks.filter((task) => task.ownerAgentId === recipients[0]));
         const recipientStopped = own(paused) ?? own(failed);
-        const continued: ChannelTask[] =
+        const candidates: ChannelTask[] =
           recipients.length > 1
             ? []
             : referenced?.taskId
@@ -873,16 +936,20 @@ export class ChannelService {
                         open.every((task) => roots.some((root) => root.id === task.rootTaskId))
                       ? openRoots
                       : [];
+        const continued = candidates.some((item) =>
+          [item, ...descendants(allTasks, item.id)].some((task) => unusableBy(actor, task.ownerAgentId)),
+        )
+          ? []
+          : candidates;
         const previous = continued[0];
-        const repliedMember =
-          !previous && referenced && !referenced.taskId && referenced.author.kind === "agent"
-            ? eligible.find((agentId) => agentId === referenced.author.id)
-            : undefined;
+        const author = previous || referenced?.taskId ? undefined : referenced?.author;
+        const repliedMember = author?.kind === "agent" && eligible.includes(author.id) ? author.id : null;
         const heldReply = (item: ChannelTask) =>
           !referenced && isReplyTask(item) && heldSubtasks.some((task) => task.id === item.id);
         const resumed = continued.map(
           (item, index): ChannelTask => ({
             ...item,
+            retry: undefined,
             dependencies: [],
             requestMessageId: heldReply(item) ? item.requestMessageId : id,
             expectedResult: isReplyTask(item) && !heldReply(item) ? TASK_EXPECTED_RESULT : item.expectedResult,
@@ -890,6 +957,7 @@ export class ChannelService {
             revision: item.revision + 1,
             state: "queued",
             error: null,
+            assignmentCount: item.id === item.rootTaskId ? 0 : item.assignmentCount,
             ownerAgentId: (index === 0 ? recipients[0] : undefined) ?? item.ownerAgentId,
           }),
         );
@@ -898,51 +966,37 @@ export class ChannelService {
           ...resumed.slice(1),
           ...recipients.slice(1).map((agentId) => this.newTask(current.id, id, text, agentId)),
         ];
-        const message = this.message(current.id, task.id, { kind: "member", ...actor }, text, id);
-        message.message.replyToMessageId = command.replyToMessageId;
-        if (committed) message.message.attachments = committed.attachments;
+        const message = this.message(current.id, task.id, { kind: "member", id: actor.id, name: actor.name }, text, id);
+        message.message.replyToMessageId = replyToMessageId;
+        if (committed !== null) message.message.attachments = committed.attachments;
         const affected = continued.flatMap((item) => descendants(allTasks, item.id));
-        const stopped = affected
-          .filter((item) => !continued.some((entry) => entry.id === item.id))
-          .map(
-            (item): ChannelTask => ({
-              ...item,
-              revision: item.revision + 1,
-              state: "paused",
-              error: "The parent request changed.",
-            }),
-          );
-        const continuedIds = continued.map((item) => item.id);
-        const continuedMessages = yield* channelSync(() => this.store.messagesMentioning(current.id, 0, continuedIds));
-        const result = yield* channelSync(() =>
-          this.store.update(
-            current,
-            {
-              messages: [
-                ...continuedMessages
-                  .filter(
-                    (entry) =>
-                      entry.author.kind === "agent" && entry.taskId !== null && continuedIds.includes(entry.taskId),
-                  )
-                  .map((entry) => ({ ...entry, superseded: true })),
-                message,
-              ],
-              tasks: [...stopped, task, ...others],
-            },
-            operationId,
-          ),
-        );
-        return { current, continued, affected, resumed, message, result, tasks: [task, ...others] };
-      }).pipe(
-        Effect.onExit((exit) =>
-          committed
-            ? Exit.isSuccess(exit)
-              ? committed.accept
-              : // A failed restore keeps the request committed in memory and on disk alike; report it.
-                committed.revert.pipe(Effect.catch((failure) => Effect.sync(() => this.hooks.error(failure.cause))))
-            : Effect.void,
-        ),
-      );
+        const activeIds = new Set(continued.map(({ id }) => id));
+        const tasks = [task, ...others];
+        const changes: ChannelTask[] = [];
+        for (const child of affected) {
+          if (activeIds.has(child.id)) continue;
+          changes.push({
+            ...child,
+            state: "paused",
+            error: "The parent request changed.",
+            revision: child.revision + 1,
+            retry: undefined,
+          });
+        }
+        changes.push(...freshBudgetRoots(allTasks, continued));
+        const result = yield* channelSync(() => {
+          const messages: ChannelMessage[] = [];
+          for (const prior of this.store.messagesMentioning(current.id, 0, [...activeIds])) {
+            if (prior.author.kind === "agent" && prior.taskId !== null && activeIds.has(prior.taskId)) {
+              messages.push({ ...prior, superseded: true });
+            }
+          }
+          messages.push(message);
+          return this.store.update(current, { messages, tasks: changes.concat(tasks) }, operationId);
+        });
+        return { current, continued, affected, resumed, message, result, tasks };
+      });
+      const stored = yield* send.pipe(Effect.onExit((exit) => this.#finishTransfers(committed, Exit.isSuccess(exit))));
       const { current, continued, affected, resumed, message, result, tasks } = stored;
       for (const item of tasks) this.#tryTasks.add(item.id);
       if (current.leadAgentId && tasks.some((item) => !item.ownerAgentId)) this.hooks.retry?.(current.leadAgentId);
@@ -997,7 +1051,11 @@ export class ChannelService {
     if (command.type === "request") {
       const recipientAgentId = command.recipientAgentId;
       if (recipientAgentId) yield* channelSync(() => this.requireMember(channel, recipientAgentId));
-      const recipients = this.#recipients(this.eligibleMembers(channel), command.text, recipientAgentId);
+      const recipients = this.#recipients(
+        this.eligibleMembers(channel).filter((agentId) => !unusableBy(actor, agentId)),
+        command.text,
+        recipientAgentId,
+      );
       const [owner = null, ...rest] = recipients;
       const task = this.newTask(channel.id, command.requestMessageId, command.text, owner);
       const others = rest.map((agentId) => this.newTask(channel.id, command.requestMessageId, command.text, agentId));
@@ -1019,6 +1077,17 @@ export class ChannelService {
     const selected = tasks.find((task) => task.id === command.taskId);
     if (!selected) return yield* channelFailure(new Error(sourceText("error.backend.channelTaskNotFound")));
     if (terminal(selected)) return yield* channelFailure(new Error(sourceText("error.backend.channelTaskComplete")));
+    if (command.type === "retry-now" || command.type === "pause-retry") {
+      if (selected.state !== "waiting" || selected.retry?.at == null || selected.revision !== command.revision)
+        return yield* channelFailure(new Error(sourceText("error.backend.channelAssignmentChanged")));
+      const now = command.type === "retry-now";
+      const result = yield* channelSync(() =>
+        this.store.update(channel, { tasks: [resolveRetry(selected, now)] }, operationId),
+      );
+      this.publish(channel.id);
+      if (now) yield* this.wake(channel.id);
+      return result;
+    }
     if (command.type === "cancel") {
       if (selected.state !== "paused" && selected.state !== "failed")
         return yield* channelFailure(new Error(sourceText("error.backend.channelTaskNotStopped")));
@@ -1041,6 +1110,7 @@ export class ChannelService {
     const updated = affected.map(
       (task): ChannelTask => ({
         ...task,
+        retry: undefined,
         state: command.type === "stop" ? "paused" : "queued",
         error: command.type === "stop" ? sourceText("error.backend.channelTaskStopped") : null,
         revision: task.revision + 1,
@@ -1081,6 +1151,18 @@ export class ChannelService {
     );
   }
 
+  #openChannel(id: string): Channel {
+    const channel = this.store.get(id);
+    if (channel.archived) throw new Error(sourceText("error.backend.channelArchived"));
+    return channel;
+  }
+
+  #finishTransfers(transfer: CommittedChannelAttachments | null, saved: boolean) {
+    if (!transfer) return Effect.void;
+    if (saved) return transfer.accept;
+    return transfer.revert.pipe(Effect.catch(({ cause }) => Effect.sync(() => this.hooks.error(cause))));
+  }
+
   readonly #applyHandoff = Effect.fn("ChannelService.applyHandoff")(function* (
     this: ChannelService,
     channel: Channel,
@@ -1106,15 +1188,12 @@ export class ChannelService {
             draftIds: [],
             sourcePaths: command.sourcePaths,
             sender: { kind: "agent", agentId: command.senderAgentId },
-            assertOpen: () => {
-              if (this.store.get(channel.id).archived) throw new Error(sourceText("error.backend.channelArchived"));
-            },
+            assertOpen: () => this.#openChannel(channel.id),
           })
           .pipe(Effect.mapError(channelFailure))
       : null;
     const result = yield* Effect.gen({ self: this }, function* () {
-      const current = committed ? yield* channelSync(() => this.store.get(channel.id)) : channel;
-      if (current.archived) return yield* channelFailure(new Error(sourceText("error.backend.channelArchived")));
+      const current = committed ? yield* channelSync(() => this.#openChannel(channel.id)) : channel;
       const text = committed?.text ?? command.text;
       const recipients = [
         ...new Set([...command.recipientAgentIds, ...this.#recipients(this.eligibleMembers(current), text, null)]),
@@ -1129,15 +1208,8 @@ export class ChannelService {
       return yield* channelSync(() =>
         this.store.update(current, { messages: [request], tasks: [task, ...others] }, operationId),
       );
-    }).pipe(
-      Effect.onExit((exit) =>
-        committed
-          ? Exit.isSuccess(exit)
-            ? committed.accept
-            : committed.revert.pipe(Effect.catch((failure) => Effect.sync(() => this.hooks.error(failure.cause))))
-          : Effect.void,
-      ),
-    );
+    }).pipe(Effect.onExit((exit) => this.#finishTransfers(committed, Exit.isSuccess(exit))));
+    if (command.senderTurnId) this.#rememberHandoffTurn(id, command.senderTurnId);
     this.publish(channel.id);
     yield* this.wake(channel.id);
     return result;
@@ -1194,7 +1266,7 @@ export class ChannelService {
     assignments: readonly ChannelAssignment[],
   ): boolean {
     const root = tasks.get(task.rootTaskId);
-    if (root && (root.state === "paused" || root.state === "failed" || root.state === "cancelled")) return true;
+    if (stopped(root)) return true;
     return (
       assignments.some(
         (assignment) =>
@@ -1202,12 +1274,17 @@ export class ChannelService {
           (assignment.agentId === task.ownerAgentId && assignment.channelId === task.channelId),
       ) ||
       (task.ownerAgentId !== null && this.#agentAtChannelLimit(task.ownerAgentId, assignments)) ||
-      assignments.filter((assignment) => assignment.channelId === task.channelId).length >= CHANNEL_PARALLEL_LIMIT ||
+      this.#channelFull(task.channelId, assignments) ||
       task.dependencies.some((id) => {
         const dependency = tasks.get(id);
         return !dependency || !settled(dependency);
       })
     );
+  }
+
+  #channelFull(channelId: string, assignments: readonly ChannelAssignment[]): boolean {
+    const active = assignments.filter((assignment) => assignment.channelId === channelId).length;
+    return active > 0 && active >= channelParallelLimit(this.store.get(channelId));
   }
 
   #agentAtChannelLimit(agentId: string, assignments: readonly ChannelAssignment[]): boolean {
@@ -1219,10 +1296,6 @@ export class ChannelService {
 
   #channelTurnLimit(agentId: string): number {
     return this.hooks.channelTurnLimit?.(agentId) ?? 1;
-  }
-
-  #holdPlace(taskId: string): void {
-    if (!this.#queuePlaces.has(taskId)) this.#queuePlaces.set(taskId, this.#nextQueuePlace++);
   }
 
   #waiterReady(
@@ -1247,18 +1320,42 @@ export class ChannelService {
     tasks: ReadonlyMap<string, ChannelTask>,
     assignments: readonly ChannelAssignment[],
   ): ChannelTask | undefined {
-    const place = this.#queuePlaces.get(task.id);
-    for (const [id, otherPlace] of this.#queuePlaces) {
-      const waiter = tasks.get(id);
-      if (waiter?.state !== "queued") {
-        this.#queuePlaces.delete(id);
-        continue;
+    let ahead = true;
+    for (const id of this.#resourceQueue) {
+      const candidate = tasks.get(id);
+      if (candidate?.state !== "queued") {
+        this.#resourceQueue.delete(id);
+      } else if (task.id === id) {
+        ahead = false;
+      } else if (
+        ahead &&
+        resourcesConflict(task.resources, candidate.resources) &&
+        this.#waiterReady(candidate, tasks, assignments)
+      ) {
+        return candidate;
       }
-      if (id === task.id || (place !== undefined && otherPlace > place)) continue;
-      if (resourcesConflict(task.resources, waiter.resources) && this.#waiterReady(waiter, tasks, assignments))
-        return waiter;
     }
     return undefined;
+  }
+
+  #reserveResources(
+    task: ChannelTask,
+    tasks: ReadonlyMap<string, ChannelTask>,
+    assignments: readonly ChannelAssignment[],
+  ): boolean {
+    const occupied = assignments.some(({ resources }) => resourcesConflict(task.resources, resources));
+    const first = occupied ? undefined : this.#olderWaiter(task, tasks, assignments);
+    if (!occupied && !first) {
+      this.#resourceQueue.delete(task.id);
+      return true;
+    }
+    this.#resourceQueue.add(task.id);
+    if (first) {
+      const channels = this.#heldBehind.get(first.id) ?? new Set<string>();
+      channels.add(task.channelId);
+      this.#heldBehind.set(first.id, channels);
+    }
+    return false;
   }
 
   #wakeHeldBehind(): Effect.Effect<void, ChannelOperationError> {
@@ -1338,6 +1435,14 @@ export class ChannelService {
     });
   }
 
+  namedAgents(channelId: string, text: string): string[] {
+    if (!this.store.exists(channelId)) return [];
+    const eligible = this.eligibleMembers(this.store.get(channelId));
+    const address = leadingAddress(text);
+    const mentions = address.mentions.map((mention) => mention.id).filter((agentId) => eligible.includes(agentId));
+    return mentions.length || address.everyone ? mentions : this.#typedAddress(eligible, text.slice(address.end));
+  }
+
   #recipients(eligible: readonly string[], text: string, recipientAgentId: string | null | undefined): string[] {
     const address = leadingAddress(text);
     const mentions = address.mentions.map((mention) => mention.id).filter((agentId) => eligible.includes(agentId));
@@ -1399,8 +1504,7 @@ export class ChannelService {
     action: ChannelRoutingConversationEventAction,
     targetAgentId: string,
   ): ChannelMessage {
-    const name = this.memberName(targetAgentId);
-    const text = action === "assigned" ? `Assigned to ${name}.` : `Continuing existing work with ${name}.`;
+    const text = channelRoutingText(action, this.memberName(targetAgentId));
     return this.message(
       channelId,
       taskId,
@@ -1445,7 +1549,7 @@ export class ChannelService {
       let task = candidateTask;
       const rootId = task.rootTaskId;
       const root = yield* channelSync(() => this.store.task(channelId, rootId));
-      if (root && (root.state === "paused" || root.state === "failed" || root.state === "cancelled")) continue;
+      if (stopped(root)) continue;
       if (!task.ownerAgentId) {
         const [onlyMember, ...otherMembers] = this.eligibleMembers(channel);
         if (onlyMember && otherMembers.length === 0) {
@@ -1601,13 +1705,26 @@ export class ChannelService {
               decision = { agentId: lead.id };
             }
           }
+          const members = this.eligibleMembers(channel);
+          const person = channelResult(
+            yield* Effect.result(channelSync(() => this.#requester(channelId, task, [task]))),
+          );
+          const usable = (agentId: string | null) =>
+            person === null ||
+            agentId === null ||
+            agentAccessRank(this.hooks.personAgentLevel?.(person.id, agentId) ?? "manage") >= agentAccessRank("chat");
           const continuedTaskId = "taskId" in decision && inScope === null ? decision.taskId : null;
-          const existing =
+          const openTasks =
             continuedTaskId === null
-              ? undefined
-              : channelResult(yield* Effect.result(channelSync(() => this.store.tasks(channelId)))).find(
-                  (item) => item.id === continuedTaskId && item.id !== task?.id && !terminal(item),
-                );
+              ? []
+              : channelResult(yield* Effect.result(channelSync(() => this.store.tasks(channelId))));
+          const existing = openTasks.find(
+            (item) =>
+              item.id === continuedTaskId &&
+              item.id !== task?.id &&
+              !terminal(item) &&
+              [item, ...descendants(openTasks, item.id)].every((entry) => usable(entry.ownerAgentId)),
+          );
           const ownerAgentId = existing?.ownerAgentId;
           if (existing && ownerAgentId) {
             channelResult(yield* Effect.result(channelSync(() => this.requireMember(channel, ownerAgentId))));
@@ -1616,15 +1733,15 @@ export class ChannelService {
                   yield* Effect.result(channelSync(() => this.store.message(channelId, task.requestMessageId))),
                 )
               : null;
-            const affected = descendants(
-              channelResult(yield* Effect.result(channelSync(() => this.store.tasks(channelId)))),
-              existing.id,
-            );
+            const channelTasks = channelResult(yield* Effect.result(channelSync(() => this.store.tasks(channelId))));
+            const affected = descendants(channelTasks, existing.id);
+            const freshBudget = requestPerson(source) !== null;
             channelResult(
               yield* Effect.result(
                 channelSync(() =>
                   this.store.update(channel, {
                     tasks: [
+                      ...(freshBudget ? freshBudgetRoots(channelTasks, [existing]) : []),
                       ...affected
                         .filter((item) => item.id !== existing.id)
                         .map(
@@ -1645,6 +1762,8 @@ export class ChannelService {
                         state: "queued",
                         revision: existing.revision + 1,
                         error: null,
+                        assignmentCount:
+                          freshBudget && existing.id === existing.rootTaskId ? 0 : existing.assignmentCount,
                       },
                     ],
                     messages: [
@@ -1668,7 +1787,7 @@ export class ChannelService {
             });
             decision = { agentId: lead.id };
           }
-          const eligible = this.eligibleMembers(channel);
+          const eligible = members.filter(usable);
           const tags = chatTagReferences(task.instruction);
           const named = [
             ...new Set([
@@ -1682,10 +1801,7 @@ export class ChannelService {
             ]),
           ];
           const unnamedIdle = "idle" in decision && !named.length;
-          if (
-            unnamedIdle &&
-            channelResult(yield* Effect.result(channelSync(() => this.#requester(channelId, task, [task])))) === null
-          ) {
+          if (unnamedIdle && person === null) {
             channelResult(
               yield* Effect.result(
                 channelSync(() => this.store.update(channel, { tasks: [{ ...task, state: "completed" }] })),
@@ -1708,7 +1824,7 @@ export class ChannelService {
             ),
           ];
           const chosen = picked.filter((agentId) => eligible.includes(agentId));
-          if (!chosen.length && eligible.includes(lead.id)) {
+          if (!chosen.length && members.includes(lead.id)) {
             logger.warn("A routing answer named no member who can take work, so the lead takes the request.", {
               channelId,
               provider: lead.provider,
@@ -1822,18 +1938,8 @@ export class ChannelService {
       }
       const { tasks: allTasks, assignments: allAssignments } = yield* channelSync(() => this.#scheduling());
       if (this.#waitsForWork(task, allTasks, allAssignments)) continue;
-      if (allAssignments.some((assignment) => resourcesConflict(task.resources, assignment.resources))) {
-        this.#holdPlace(task.id);
-        continue;
-      }
-      const olderWaiter = yield* channelSync(() => this.#olderWaiter(task, allTasks, allAssignments));
-      if (olderWaiter) {
-        this.#holdPlace(task.id);
-        const held = this.#heldBehind.get(olderWaiter.id) ?? new Set<string>();
-        this.#heldBehind.set(olderWaiter.id, held.add(channelId));
-        continue;
-      }
-      this.#queuePlaces.delete(task.id);
+      const ready = yield* channelSync(() => this.#reserveResources(task, allTasks, allAssignments));
+      if (!ready) continue;
       const assignment: ChannelAssignment = {
         id: randomUUID(),
         channelId,
@@ -1912,103 +2018,34 @@ export class ChannelService {
               this.mailbox.cancel(assignment.agentId, delivery.id).pipe(Effect.mapError(channelFailure)),
             ),
           );
-          const context = this.mailbox.getDelivery(delivery.id);
+          const interrupted: ChannelAssignment = { ...assignment, state: "interrupted" };
           channelResult(
             yield* Effect.result(
-              channelSync(() =>
-                this.store.update(this.store.get(channelId), {
-                  assignments: [{ ...assignment, state: "interrupted" }],
-                  tasks: latest ? [{ ...latest, attachmentDraftIds: [] }] : [],
-                  messages:
-                    committing && request && context
-                      ? [
-                          {
-                            ...request,
-                            message: {
-                              ...request.message,
-                              text: context.delivery.text,
-                              attachments: context.delivery.attachments,
-                            },
-                          },
-                        ]
-                      : [],
-                }),
-              ),
+              channelSync(() => this.#saveAssignment(interrupted, latest, committing ? request : null)),
             ),
           );
           this.#wakeAgain.add(channelId);
           yield* this.#releaseHeldAgents([assignment.agentId]);
           continue;
         }
-        const context = this.mailbox.getDelivery(delivery.id);
         channelResult(
           yield* Effect.result(
-            channelSync(() =>
-              this.store.update(this.store.get(channelId), {
-                assignments: [assignment],
-                tasks: [{ ...latest, attachmentDraftIds: [] }],
-                messages:
-                  committing && request && context
-                    ? [
-                        {
-                          ...request,
-                          message: {
-                            ...request.message,
-                            text: context.delivery.text,
-                            attachments: context.delivery.attachments,
-                          },
-                        },
-                      ]
-                    : [],
-              }),
-            ),
+            channelSync(() => this.#saveAssignment(assignment, latest, committing ? request : null)),
           ),
         );
         this.publish(channelId);
         this.hooks.schedule(assignment.agentId);
       } catch {
-        const deliveryId = assignment.deliveryId;
-        if (deliveryId && this.mailbox.getDelivery(deliveryId)?.delivery.status === "queued") {
-          const cancelled = yield* Effect.result(
-            channelSync(() => this.mailbox.cancelNow(assignment.agentId, deliveryId)),
+        const { agentId, deliveryId } = assignment;
+        if (deliveryId && this.#assignmentDelivery(deliveryId)?.status === "queued") {
+          yield* channelSync(() => this.mailbox.cancelNow(agentId, deliveryId)).pipe(
+            Effect.catch(({ cause }) => Effect.sync(() => this.hooks.error(cause))),
           );
-          if (Result.isFailure(cancelled)) this.hooks.error(cancelled.failure.cause);
         }
         yield* channelSync(() => {
-          const tasks = this.store.tasks(channelId);
-          const latest = tasks.find((item) => item.id === task.id);
-          const current = latest?.revision === task.revision && latest.state === "queued";
-          const context = deliveryId ? this.mailbox.getDelivery(deliveryId) : null;
-          const consumed = context ? { attachmentDraftIds: [] } : {};
-          return this.store.update(this.store.get(channelId), {
-            assignments: [{ ...assignment, state: "failed" }],
-            tasks: current
-              ? [
-                  {
-                    ...latest,
-                    ...consumed,
-                    state: "failed",
-                    error: "Could not queue this assignment. Resume to try again.",
-                  },
-                  ...releasedParent(tasks, latest, "failed"),
-                ]
-              : latest && context
-                ? [{ ...latest, attachmentDraftIds: [] }]
-                : [],
-            messages:
-              committing && request && context
-                ? [
-                    {
-                      ...request,
-                      message: {
-                        ...request.message,
-                        text: context.delivery.text,
-                        attachments: context.delivery.attachments,
-                      },
-                    },
-                  ]
-                : [],
-          });
+          const snapshot = this.store.tasks(channelId);
+          const latest = snapshot.find(({ id }) => id === assignment.taskId);
+          this.#saveAssignment({ ...assignment, state: "failed" }, latest, committing ? request : null, snapshot);
         });
         this.publish(channelId);
         yield* this.#releaseHeldAgents([assignment.agentId]);
@@ -2031,10 +2068,28 @@ export class ChannelService {
     return !this.store.hasAgentAssignmentInState(agentId, ACTIVE_ASSIGNMENT_STATES);
   }
 
-  hasActiveWork(): boolean {
-    return (
-      this.store.hasAssignmentInState(ACTIVE_ASSIGNMENT_STATES) || this.store.hasTaskInState(["queued", "running"])
-    );
+  hasActiveWork(waitsForLimitReset: (agentId: string) => boolean = () => false): boolean {
+    if (this.store.hasAssignmentInState(ACTIVE_ASSIGNMENT_STATES)) return true;
+    const archived = this.store.archivedIds();
+    return this.store
+      .channelIdsWithTaskInState(["queued"])
+      .filter((id) => !archived.has(id) && !this.#deletedChannels.has(id))
+      .some((channelId) => {
+        const tasks = this.store.tasks(channelId);
+        const progresses = progressesWithoutLiveWork(tasks, (task) =>
+          this.#startWaitsForLimit(task, waitsForLimitReset),
+        );
+        return tasks.some((task) => task.state === "queued" && progresses(task));
+      });
+  }
+
+  #startWaitsForLimit(task: ChannelTask, waitsForLimitReset: (agentId: string) => boolean): boolean {
+    if (task.ownerAgentId) return waitsForLimitReset(task.ownerAgentId);
+    const channel = this.store.get(task.channelId);
+    const [onlyMember, ...otherMembers] = this.eligibleMembers(channel);
+    if (onlyMember && otherMembers.length === 0) return waitsForLimitReset(onlyMember);
+    const lead = channel.leadAgentId;
+    return lead !== null && (waitsForLimitReset(lead) || this.hooks.failedOver?.(lead) === true);
   }
 
   queueHold(agentId: string): QueueHold | null {
@@ -2068,10 +2123,12 @@ export class ChannelService {
     const stoppedRoots = new Set(
       tasks.filter((task) => STOPPED_TASK_STATES.includes(task.state)).map((task) => task.id),
     );
+    const held = this.#heldStarts(channelId, tasks);
     return tasks.flatMap((task) =>
       task.state === "queued" &&
       task.ownerAgentId &&
       starting.has(task.id) &&
+      !held.has(task.id) &&
       !stoppedRoots.has(task.rootTaskId) &&
       !this.hooks.usageLimited?.(task.ownerAgentId)
         ? [task.id]
@@ -2079,11 +2136,74 @@ export class ChannelService {
     );
   }
 
+  #heldStarts(channelId: string, tasks: readonly ChannelTask[]): Map<string, ChannelTaskWait> {
+    const held = new Map<string, ChannelTaskWait>();
+    const queueHold = this.hooks.queueHold;
+    if (!queueHold) return held;
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const now = Date.now();
+    let nextNotice: number | null = null;
+    for (const assignment of this.store.assignmentsInStates(channelId, ["starting"])) {
+      const task = byId.get(assignment.taskId);
+      const { agentId, deliveryId } = assignment;
+      if (task?.state !== "queued" || task.ownerAgentId !== agentId || !deliveryId) continue;
+      if (stopped(byId.get(task.rootTaskId)) || this.hooks.usageLimited?.(agentId)) continue;
+      const delivery = this.mailbox.getDelivery(deliveryId)?.delivery;
+      if (delivery?.status !== "queued") continue;
+      const hold = queueHold(agentId, channelId);
+      if (hold === "usage-limit") continue;
+      if (hold !== null && hold !== "sign-in") {
+        held.set(task.id, { taskId: task.id, agentId, reason: "queue-held", hold });
+        continue;
+      }
+      const waited = now - Date.parse(delivery.createdAt);
+      if (!Number.isFinite(waited) || waited >= QUEUE_START_NOTICE_MS)
+        held.set(task.id, { taskId: task.id, agentId, reason: "queue-held" });
+      else nextNotice = Math.min(nextNotice ?? QUEUE_START_NOTICE_MS, QUEUE_START_NOTICE_MS - waited);
+    }
+    if (held.size > 0) this.#heldStartTasks.set(channelId, new Set(held.keys()));
+    else this.#heldStartTasks.delete(channelId);
+    if (nextNotice !== null) this.#publishAfter(channelId, nextNotice);
+    return held;
+  }
+
+  #publishAfter(channelId: string, delay: number): void {
+    const at = Date.now() + delay + 1_000;
+    const scheduled = this.#startNoticeTimers.get(channelId);
+    if (this.#stopped || (scheduled && scheduled.at <= at)) return;
+    if (scheduled) clearTimeout(scheduled.timer);
+    const timer = setTimeout(() => {
+      this.#startNoticeTimers.delete(channelId);
+      this.#publishWaits(channelId);
+    }, at - Date.now());
+    timer.unref?.();
+    this.#startNoticeTimers.set(channelId, { at, timer });
+  }
+
+  #publishWaits(channelId: string): void {
+    if (this.#stopped || this.#deletedChannels.has(channelId) || !this.store.exists(channelId)) return;
+    this.hooks.changed(channelId, this.store.get(channelId).revision, true);
+  }
+
+  queueHoldChanged(channelId: string): void {
+    if (this.#stopped || this.#deletedChannels.has(channelId) || !this.store.exists(channelId)) return;
+    if (this.store.assignmentsInStates(channelId, ["starting"]).length === 0) return;
+    this.#publishWaits(channelId);
+  }
+
+  queueDeliveryStarted(deliveryId: string): void {
+    const assignment = this.store.assignmentForDelivery(deliveryId);
+    if (!assignment || !this.#heldStartTasks.get(assignment.channelId)?.delete(assignment.taskId)) return;
+    this.#publishWaits(assignment.channelId);
+  }
+
   taskWaits(channelId: string, tasks: readonly ChannelTask[]): ChannelTaskWait[] {
     const assignments = this.store.assignments(channelId).filter(activeAssignment);
     let scheduling: { tasks: ReadonlyMap<string, ChannelTask>; assignments: ChannelAssignment[] } | undefined;
+    const parallelLimit = channelParallelLimit(this.store.get(channelId));
     const byId = new Map(tasks.map((task) => [task.id, task]));
     let stored: Map<string, ChannelTask> | undefined;
+    let heldStarts: Map<string, ChannelTaskWait> | undefined;
     const dependencySettled = (id: string): boolean => {
       let dependency = byId.get(id);
       if (!dependency) {
@@ -2096,8 +2216,12 @@ export class ChannelService {
       const agentId = task.ownerAgentId;
       if (task.state !== "queued" || !agentId || this.hooks.usageLimited?.(agentId)) return [];
       const root = byId.get(task.rootTaskId);
-      if (root && (root.state === "paused" || root.state === "failed" || root.state === "cancelled")) return [];
-      if (assignments.some((assignment) => assignment.taskId === task.id)) return [];
+      if (stopped(root)) return [];
+      if (assignments.some((assignment) => assignment.taskId === task.id)) {
+        heldStarts ??= this.#heldStarts(channelId, tasks);
+        const held = heldStarts.get(task.id);
+        return held ? [held] : [];
+      }
       if (task.dependencies.some((id) => !dependencySettled(id))) return [];
       if (assignments.some((assignment) => assignment.agentId === agentId)) {
         const here = this.store.get(channelId);
@@ -2117,7 +2241,7 @@ export class ChannelService {
             channelName: busyIn.channel.name,
           },
         ];
-      if (assignments.length >= CHANNEL_PARALLEL_LIMIT)
+      if (assignments.length >= parallelLimit)
         return [
           {
             taskId: task.id,
@@ -2134,13 +2258,41 @@ export class ChannelService {
     });
   }
 
+  #saveAssignment(
+    assignment: ChannelAssignment,
+    latest: ChannelTask | undefined,
+    request: ChannelMessage | null,
+    snapshot?: ChannelTask[],
+  ): void {
+    const { channelId, deliveryId, taskRevision } = assignment;
+    const delivery = this.#assignmentDelivery(deliveryId);
+    const messages: ChannelMessage[] = [];
+    if (request && delivery) {
+      const { text, attachments } = delivery;
+      messages.push({ ...request, message: { ...request.message, text, attachments } });
+    }
+    const tasks: ChannelTask[] = [];
+    if (latest) {
+      const clearDrafts = !snapshot || delivery !== undefined;
+      const task = clearDrafts ? { ...latest, attachmentDraftIds: [] } : latest;
+      if (snapshot && latest.state === "queued" && latest.revision === taskRevision) {
+        tasks.push(
+          { ...task, error: "Could not queue this assignment. Resume to try again.", state: "failed" },
+          ...releasedParent(snapshot, latest, "failed"),
+        );
+      } else if (clearDrafts) tasks.push(task);
+    }
+    this.store.update(this.store.get(channelId), { assignments: [assignment], messages, tasks });
+  }
+
   #resourceWait(
     task: ChannelTask,
     tasks: ReadonlyMap<string, ChannelTask>,
     assignments: readonly ChannelAssignment[],
   ): { resource: "browser" | "folder"; folderName?: string; holderAgentId?: string } | null {
     const holding = assignments.find((assignment) => resourcesConflict(task.resources, assignment.resources));
-    const waiter = holding || !this.#queuePlaces.has(task.id) ? undefined : this.#olderWaiter(task, tasks, assignments);
+    const waiter =
+      holding || !this.#resourceQueue.has(task.id) ? undefined : this.#olderWaiter(task, tasks, assignments);
     const holderAgentId = holding?.agentId ?? waiter?.ownerAgentId;
     const resource = conflictingResource(task.resources, holding?.resources ?? waiter?.resources ?? []);
     if (!holderAgentId || !resource) return null;
@@ -2178,25 +2330,30 @@ export class ChannelService {
     });
   }
 
+  #taskForRetry(assignment: ChannelAssignment): ChannelTask | null {
+    const task = this.store.task(assignment.channelId, assignment.taskId);
+    if (!task || task.revision !== assignment.taskRevision) return null;
+    return task.state === "running" || task.state === "queued" ? task : null;
+  }
+
   readonly requeueForLimit = Effect.fn("ChannelService.requeueForLimit")(function* (
     this: ChannelService,
     deliveryId: string,
-    continueWork = false,
+    continueWork?: boolean,
+    backupWait = false,
   ) {
     const assignment = this.store.assignmentForDelivery(deliveryId);
     if (!assignment || !activeAssignment(assignment) || assignment.pendingRevision !== null) return false;
-    const task = this.store.tasks(assignment.channelId).find((item) => item.id === assignment.taskId);
-    const current = task?.revision === assignment.taskRevision && (task.state === "queued" || task.state === "running");
-    const skipped = task && current && this.hooks.skipAtLimit?.(task) ? this.#skippedTasks(task) : null;
+    const task = this.#taskForRetry(assignment);
+    const skipped = task && !backupWait && this.hooks.skipAtLimit?.(task) ? this.#skippedTasks(task) : null;
     if (continueWork) {
-      if (!task || !current || skipped) return false;
-      this.#keepAssignment(assignment, task);
+      if (!task || skipped) return false;
+      this.#keepAssignment(this.store.get(assignment.channelId), assignment, task);
       return true;
     }
     this.store.update(this.store.get(assignment.channelId), {
       assignments: [{ ...assignment, state: "interrupted" }],
-      tasks:
-        skipped ?? (task && current ? [{ ...task, state: "queued", revision: task.revision + 1, error: null }] : []),
+      tasks: skipped ?? (task ? [queuedTask(task, task.revision + 1)] : []),
     });
     this.resolveAssignmentTerminal(assignment.id);
     this.publish(assignment.channelId);
@@ -2204,24 +2361,85 @@ export class ChannelService {
     return true;
   });
 
-  keepForRetry(deliveryId: string): Effect.Effect<boolean> {
-    return Effect.sync(() => {
-      const assignment = this.store.assignmentForDelivery(deliveryId);
-      if (!assignment || !activeAssignment(assignment) || assignment.pendingRevision !== null) return false;
-      const task = this.store.tasks(assignment.channelId).find((item) => item.id === assignment.taskId);
-      if (task?.revision !== assignment.taskRevision || (task.state !== "queued" && task.state !== "running"))
-        return false;
-      this.#keepAssignment(assignment, task);
-      return true;
-    });
+  readonly keepForRetry = Effect.fn("ChannelService.keepForRetry")(function* (
+    this: ChannelService,
+    deliveryId: string,
+    costUsd: number | null,
+  ): Effect.fn.Return<"requeue" | "scheduled" | "stop" | false> {
+    const assignment = this.store.assignmentForDelivery(deliveryId);
+    if (!assignment || !activeAssignment(assignment) || assignment.pendingRevision !== null) return false;
+    const channelId = assignment.channelId;
+    const task = this.#taskForRetry(assignment);
+    if (!task || this.store.message(channelId, channelResultId(assignment))) return false;
+    const channel = this.store.get(channelId);
+    const rule = channel.retryRule ?? "wait";
+    if (rule === "wait") {
+      if (task.retry) return "stop";
+      return this.#keepAssignment(channel, assignment, task);
+    }
+    const previous = task.retry;
+    if (previous?.fallback) return "stop";
+    const limit = (costUsd ?? 0) > 0.25 ? 1 : (previous?.limit ?? 3);
+    const attempt = (previous?.attempt ?? 0) + 1;
+    const next: ChannelTask = { ...task, revision: task.revision + 1, error: null };
+    if (previous && attempt > limit) {
+      if (rule === "backup") {
+        if (!this.hooks.usageLimitBackup?.(assignment.agentId)) return "stop";
+        return this.#keepAssignment(channel, assignment, { ...task, retry: { ...previous, fallback: "backup" } });
+      }
+      if (!channel.leadAgentId || channel.leadAgentId === assignment.agentId) return "stop";
+      next.ownerAgentId = channel.leadAgentId;
+      next.state = "queued";
+      next.retry = { ...previous, fallback: "lead" };
+    } else {
+      next.state = "waiting";
+      next.retry = { attempt, limit, at: Date.now() + 15000 * 2 ** (attempt - 1) };
+    }
+    this.store.update(channel, { tasks: [next], assignments: [{ ...assignment, state: "failed" }] });
+    this.resolveAssignmentTerminal(assignment.id);
+    this.publish(channelId);
+    yield* this.#scheduleRetry(next);
+    yield* this.#forkEvent(this.#releaseHeldAgents([assignment.agentId]));
+    return "scheduled";
+  });
+
+  #scheduleRetry(task: ChannelTask): Effect.Effect<void> {
+    const { channelId, revision } = task;
+    const at = task.retry?.at;
+    if (task.state !== "waiting" || at == null) return Effect.void;
+    const resume = this.#serialize(
+      channelId,
+      Effect.gen({ self: this }, function* () {
+        if (
+          this.#stopped ||
+          this.#deletedChannels.has(channelId) ||
+          !(yield* channelSync(() => this.store.exists(channelId)))
+        )
+          return;
+        const latest = yield* channelSync(() => this.store.task(channelId, task.id));
+        if (latest?.revision !== revision || latest.state !== "waiting" || latest.retry?.at !== at) return;
+        const channel = yield* channelSync(() => this.store.get(channelId));
+        if (channel.archived || (channel.retryRule ?? "wait") === "wait") return;
+        yield* channelSync(() => this.store.update(channel, { tasks: [resolveRetry(latest, true)] }));
+        this.publish(channelId);
+        yield* this.wake(channelId);
+      }),
+    );
+    return Effect.sleep(Math.max(0, at - Date.now())).pipe(
+      Effect.andThen(resume),
+      Effect.catch((failure) => Effect.sync(() => this.hooks.error(failure.cause))),
+      Effect.forkIn(this.#scope, { startImmediately: false, uninterruptible: false }),
+      Effect.asVoid,
+    );
   }
 
-  #keepAssignment(assignment: ChannelAssignment, task: ChannelTask): void {
-    this.store.update(this.store.get(assignment.channelId), {
+  #keepAssignment(channel: Channel, assignment: ChannelAssignment, task: ChannelTask): "requeue" {
+    this.store.update(channel, {
+      tasks: [queuedTask(task, assignment.taskRevision)],
       assignments: [{ ...assignment, state: "queued", turnId: null }],
-      tasks: [{ ...task, state: "queued", error: null }],
     });
-    this.publish(assignment.channelId);
+    this.publish(channel.id);
+    return "requeue";
   }
 
   ownsWaitingWork(agentId: string): boolean {
@@ -2365,7 +2583,9 @@ export class ChannelService {
         yield* this.#settleUnrunAssignment(channelId, assignment, context, task);
       }
       if (!archived.has(channelId)) {
-        const stopped = (yield* channelSync(() => this.store.tasks(channelId)))
+        const tasks = yield* channelSync(() => this.store.tasks(channelId));
+        for (const task of tasks) if (task.retry?.at != null) yield* this.#scheduleRetry(task);
+        const stopped = tasks
           .filter((task) => task.state === "paused" && !task.error)
           .map((task): ChannelTask => ({ ...task, error: sourceText("error.backend.channelTaskStopped") }));
         if (stopped.length) yield* channelSync(() => this.store.update(this.store.get(channelId), { tasks: stopped }));
@@ -2913,6 +3133,7 @@ export class ChannelService {
         message,
       };
       const previous = existing(value.id);
+      if (!previous && this.store.alreadyStored(channelId, value)) continue;
       if (
         !previous ||
         JSON.stringify(previous.message) !== JSON.stringify(value.message) ||
@@ -2980,6 +3201,7 @@ export class ChannelService {
           ...task,
           state: nextState,
           revision: nextState === "queued" ? task.revision + 1 : task.revision,
+          retry: nextState === "waiting" || nextState === "queued" ? undefined : task.retry,
           error:
             state === "failed"
               ? (deliveryError ?? "The agent could not complete this task.")
@@ -3119,7 +3341,13 @@ export class ChannelService {
         channel,
         {
           tasks: cancelled.map(
-            (task): ChannelTask => ({ ...task, state: "cancelled", error: null, revision: task.revision + 1 }),
+            (task): ChannelTask => ({
+              ...task,
+              retry: undefined,
+              state: "cancelled",
+              error: null,
+              revision: task.revision + 1,
+            }),
           ),
           ...(messages.length ? { messages } : {}),
         },
@@ -3487,6 +3715,7 @@ export class ChannelService {
         const answer = isReplyTask(unanswered) ? "answer" : "result";
         return {
           accepted: false,
+          endTurn: true,
           reason: `${settled(unanswered) ? `You continue this task in a new turn with the ${answer} of ${name}.` : isReplyTask(unanswered) ? `${name} has not answered your reply.` : `${name} has not returned the result of your task.`} End your turn now with no text: you continue this task with its ${answer}. Do not mention this refusal.`,
         };
       }
@@ -3550,6 +3779,7 @@ export class ChannelService {
         root,
         tasks,
         target: isString(targetId) ? yield* channelSync(() => this.store.message(channelId, targetId)) : null,
+        handoffSenderAgentId: channelHandoffSenderAgentId,
         resultPosted: (yield* channelSync(() => this.store.message(channelId, channelResultId(assignment)))) !== null,
         available: (id) => eligible.has(id),
       });
@@ -3569,7 +3799,7 @@ export class ChannelService {
       reply.message.turnId = turnId;
       reply.message.replyToMessageId = check.target.id;
       const answer: ChannelTask = {
-        ...this.newTask(channelId, reply.id, check.text, check.target.author.id),
+        ...this.newTask(channelId, reply.id, check.text, check.recipientAgentId),
         parentTaskId: task.id,
         rootTaskId: task.rootTaskId,
         expectedResult: channelReplyExpectedResult(sender),
@@ -3586,7 +3816,7 @@ export class ChannelService {
       return {
         accepted: true,
         messageId: reply.id,
-        instruction: `The reply is in the shared chat. End your turn now with no text and do not promise to report back: you continue this task when ${check.target.author.name} has answered.`,
+        instruction: `The reply is in the shared chat. End your turn now with no text and do not promise to report back: you continue this task when ${this.memberName(check.recipientAgentId)} has answered.`,
       };
     }
     if (tool === "channel_forget_memory") {
@@ -3616,7 +3846,38 @@ export class ChannelService {
           accepted: false,
           reason: `A channel memory has at most ${INPUT_LIMITS.agentMemoryText} characters, and this text has ${text.length}. Save each fact as its own shorter memory.`,
         };
-      yield* channelSync(() => this.memories.saveFromTool(channelId, text, turnId, `channel-memory:${operationId}`));
+      const memoryCommandId = `channel-memory:${operationId}`;
+      if ((yield* channelSync(() => this.store.database.commandResult(memoryCommandId))) !== undefined)
+        return { accepted: true };
+      const forgetMemoryIds = [
+        ...new Set(
+          (Array.isArray(args.forgetMemoryIds) ? args.forgetMemoryIds : [])
+            .filter(isString)
+            .map((id) => /^\[?([^\]\s]+)/u.exec(id.trim())?.[1] ?? ""),
+        ),
+      ];
+      const memoriesHidden = runHistoryScope(tasks, task) !== undefined;
+      if (memoriesHidden && forgetMemoryIds.length > 0)
+        return {
+          accepted: false,
+          reason: "This request leaves out the saved channel memories, so it cannot forget any. Nothing was saved.",
+        };
+      const memories = yield* channelSync(() => this.memories.list(channelId));
+      const agentSaved = new Set(memories.filter((memory) => memory.origin === "automatic").map((memory) => memory.id));
+      if (forgetMemoryIds.some((memoryId) => !agentSaved.has(memoryId)))
+        return {
+          accepted: false,
+          reason: "forgetMemoryIds can name only memories that agents saved. Nothing was forgotten or saved.",
+        };
+      const fullMemories = yield* channelSync(() =>
+        this.memories.memoriesWhenFullFor(channelId, text, forgetMemoryIds.length),
+      );
+      if (fullMemories)
+        return {
+          accepted: false,
+          reason: channelMemoryFullReason(fullMemories, this.memories.limit(), memoriesHidden),
+        };
+      yield* channelSync(() => this.memories.saveFromTool(channelId, text, turnId, memoryCommandId, forgetMemoryIds));
       this.hooks.memoriesChanged?.(channelId);
       return { accepted: true };
     }
@@ -4059,68 +4320,84 @@ export class ChannelService {
     if (this.memories.clear(channelId) > 0) this.hooks.memoriesChanged?.(channelId);
   }
 
-  withdrawRequests(channelId: string, requests: ReadonlySet<string>): void {
-    const assignments = this.store.assignments(channelId);
-    const tasks = this.store.tasks(channelId).filter((task) => requests.has(task.requestMessageId));
-    const requestOf = new Map(tasks.map((task) => [task.id, task.requestMessageId]));
-    const ran = (item: ChannelAssignment) => {
-      if (item.turnId || item.state === "running" || item.state === "completed") return true;
-      if (item.deliveryId === null) return false;
-      const status = this.mailbox.getDelivery(item.deliveryId)?.delivery.status;
-      return status !== undefined && status !== "queued" && status !== "cancelled";
-    };
-    const started = (item: ChannelAssignment) => {
-      if (item.requestMessageId !== null && item.requestMessageId !== requestOf.get(item.taskId)) return false;
-      return ran(item);
-    };
-    const held = new Set(assignments.filter(started).map((item) => item.taskId));
-    const parentOf = new Map(this.store.tasks(channelId).map((task) => [task.id, task.parentTaskId]));
-    const legacyRan = new Set(
-      assignments.filter((item) => item.requestMessageId === null && ran(item)).map((item) => item.taskId),
-    );
-    const underLegacyRun = (task: ChannelTask) => {
-      const seen = new Set<string>();
-      for (let id = task.parentTaskId; id && !seen.has(id); id = parentOf.get(id) ?? null) {
-        if (legacyRan.has(id)) return true;
-        seen.add(id);
-      }
-      return false;
-    };
-    const begun = new Set([
-      ...tasks
-        .filter(
-          (task) =>
-            held.has(task.id) || (task.state !== "queued" && task.state !== "cancelled") || underLegacyRun(task),
-        )
-        .map((task) => task.requestMessageId),
-      ...assignments.flatMap((item) =>
-        item.requestMessageId !== null && requests.has(item.requestMessageId) && ran(item)
-          ? [item.requestMessageId]
-          : [],
-      ),
-    ]);
-    const pending = tasks.filter((task) => task.state === "queued" && !begun.has(task.requestMessageId));
-    if (!pending.length) return;
-    const pendingIds = new Set(pending.map((task) => task.id));
-    const withdrawn = assignments.filter(
-      (item) =>
-        activeAssignment(item) &&
-        pendingIds.has(item.taskId) &&
-        item.deliveryId !== null &&
-        (item.requestMessageId === null || item.requestMessageId === requestOf.get(item.taskId)),
-    );
-    for (const item of withdrawn) {
-      if (item.deliveryId && this.mailbox.getDelivery(item.deliveryId)?.delivery.status !== "cancelled") {
-        this.mailbox.cancelNow(item.agentId, item.deliveryId);
-      }
+  #hasStarted(assignment: ChannelAssignment): boolean {
+    const { turnId, state, deliveryId } = assignment;
+    if (turnId || state === "completed" || state === "running") return true;
+    if (deliveryId === null) return false;
+    switch (this.mailbox.getDelivery(deliveryId)?.delivery.status) {
+      case undefined:
+      case "queued":
+      case "cancelled":
+        return false;
+      default:
+        return true;
     }
-    this.store.update(this.store.get(channelId), {
-      assignments: withdrawn.map((item) => ({ ...item, state: "interrupted" as const })),
-      tasks: pending.map((task) => ({ ...task, state: "cancelled", revision: task.revision + 1 })),
-    });
-    for (const item of withdrawn) this.resolveAssignmentTerminal(item.id);
+  }
+
+  withdrawRequests(channelId: string, requests: ReadonlySet<string>): void {
+    if (!requests.size) return;
+    const assignments = this.store.assignments(channelId);
+    const tasks = this.store.tasks(channelId);
+    const protectedRequests = new Set<string>();
+    const legacy = new Set<string>();
+    for (const assignment of assignments) {
+      const request = assignment.requestMessageId;
+      if (request !== null && !requests.has(request)) continue;
+      if (!this.#hasStarted(assignment)) continue;
+      if (request === null) legacy.add(assignment.taskId);
+      else protectedRequests.add(request);
+    }
+
+    const children = new Map<string, string[]>();
+    const queued: ChannelTask[] = [];
+    for (const task of tasks) {
+      if (legacy.size && task.parentTaskId) {
+        const ids = children.get(task.parentTaskId) ?? [];
+        ids.push(task.id);
+        children.set(task.parentTaskId, ids);
+      }
+      if (!requests.has(task.requestMessageId)) continue;
+      if (task.state === "queued") queued.push(task);
+      else if (task.state !== "cancelled") protectedRequests.add(task.requestMessageId);
+    }
+    for (const id of legacy) {
+      for (const child of children.get(id) ?? []) legacy.add(child);
+    }
+    for (const task of tasks) {
+      if (legacy.has(task.id)) protectedRequests.add(task.requestMessageId);
+    }
+
+    const cancelled = new Map<string, ChannelTask>();
+    for (const task of queued) {
+      if (protectedRequests.has(task.requestMessageId)) continue;
+      cancelled.set(task.id, { ...task, revision: task.revision + 1, state: "cancelled" });
+    }
+    if (!cancelled.size) return;
+
+    const interrupted: ChannelAssignment[] = [];
+    for (const assignment of assignments) {
+      const { taskId, requestMessageId, deliveryId, agentId } = assignment;
+      const task = cancelled.get(taskId);
+      if (!task || !activeAssignment(assignment) || deliveryId === null) continue;
+      if (requestMessageId !== null && requestMessageId !== task.requestMessageId) continue;
+      if (deliveryId && this.mailbox.getDelivery(deliveryId)?.delivery.status !== "cancelled") {
+        this.mailbox.cancelNow(agentId, deliveryId);
+      }
+      interrupted.push({ ...assignment, state: "interrupted" });
+    }
+    this.store.update(this.store.get(channelId), { tasks: Array.from(cancelled.values()), assignments: interrupted });
+    for (const { id } of interrupted) this.resolveAssignmentTerminal(id);
     this.publish(channelId);
-    if (withdrawn.length) for (const agent of this.hooks.agents()) this.hooks.schedule(agent.id);
+    if (!interrupted.length) return;
+    for (const { id } of this.hooks.agents()) this.hooks.schedule(id);
+  }
+
+  agentRenamed(agentId: string): void {
+    for (const channelId of this.store.ids()) {
+      const channel = this.store.get(channelId);
+      if (channel.members.some((member) => member.agentId === agentId) || this.store.previewIsBy(channelId, agentId))
+        this.hooks.changed(channelId, channel.revision, true);
+    }
   }
 
   private publish(channelId: string): void {
@@ -4169,6 +4446,9 @@ export class ChannelService {
     this: ChannelService,
   ): Effect.fn.Return<void, ChannelOperationError> {
     this.#stopped = true;
+    for (const { timer } of this.#startNoticeTimers.values()) clearTimeout(timer);
+    this.#startNoticeTimers.clear();
+    this.#heldStartTasks.clear();
     yield* Fiber.awaitAll([
       ...this.#events,
       ...this.#pumps.values(),
@@ -4290,10 +4570,55 @@ function settled(task: ChannelTask, state: string = task.state): boolean {
   return state === "completed" || (state === "failed" && isReplyTask(task));
 }
 
+function queuedTask(task: ChannelTask, revision: number): ChannelTask {
+  return { ...task, revision, state: "queued", error: null };
+}
+
+function resolveRetry(task: ChannelTask, now: boolean): ChannelTask {
+  return {
+    ...task,
+    revision: task.revision + 1,
+    state: now ? "queued" : "paused",
+    error: now ? null : sourceText("error.backend.channelTaskStopped"),
+    retry: now && task.retry ? { ...task.retry, at: null } : undefined,
+  };
+}
+
+function stopped(task: ChannelTask | null | undefined): boolean {
+  return task != null && STOPPED_TASK_STATES.includes(task.state);
+}
+
+function progressesWithoutLiveWork(
+  tasks: readonly ChannelTask[],
+  startWaitsForLimit: (task: ChannelTask) => boolean,
+): (task: ChannelTask) => boolean {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const known = new Map<string, boolean>();
+  const progresses = (task: ChannelTask): boolean => {
+    const cached = known.get(task.id);
+    if (cached !== undefined) return cached;
+    known.set(task.id, false);
+    const result = mayProgress(task);
+    known.set(task.id, result);
+    return result;
+  };
+  const mayProgress = (task: ChannelTask): boolean => {
+    if (settled(task)) return true;
+    if (stopped(byId.get(task.rootTaskId))) return false;
+    if (task.state !== "queued" && task.state !== "waiting") return false;
+    const dependencies = task.dependencies.map((id) => byId.get(id));
+    if (dependencies.some((dependency) => !dependency || !progresses(dependency))) return false;
+    if (task.state === "queued") return !startWaitsForLimit(task);
+    return dependencies.some((dependency) => dependency && !settled(dependency));
+  };
+  return progresses;
+}
+
 function releasedParent(tasks: readonly ChannelTask[], task: ChannelTask, state: string): ChannelTask[] {
   const parent = task.parentTaskId ? tasks.find((item) => item.id === task.parentTaskId) : undefined;
   if (
     parent?.state !== "waiting" ||
+    parent.retry?.at != null ||
     !tasks
       .filter((item) => parent.dependencies.includes(item.id))
       .every((item) => (item.id === task.id ? settled(task, state) : settled(item)))
@@ -4326,14 +4651,19 @@ function channelCandidate(message: ConversationMessage): boolean {
     Boolean(message.questionPrompt) ||
     Boolean(message.attachments?.length && message.author !== "user") ||
     mcpSignInEvent(message) !== null ||
-    settingLinkEvent(message) !== null
+    settingLinkEvent(message) !== null ||
+    marketplaceSuggestionEvent(message) !== null
   );
 }
 
 function activeAssignment(assignment: ChannelAssignment): boolean {
   return ACTIVE_ASSIGNMENT_STATES.includes(assignment.state);
 }
-function descendants(tasks: ChannelTask[], id: string): ChannelTask[] {
+function unusableBy(actor: ChannelActor, agentId: string | null): boolean {
+  return agentId !== null && actor.unusableAgentIds?.has(agentId) === true;
+}
+
+export function descendants(tasks: readonly ChannelTask[], id: string): ChannelTask[] {
   const selected = new Set([id]);
   for (let changed = true; changed; ) {
     changed = false;
@@ -4344,6 +4674,24 @@ function descendants(tasks: ChannelTask[], id: string): ChannelTask[] {
       }
   }
   return tasks.filter((task) => selected.has(task.id) && !terminal(task));
+}
+function channelMemoryFullReason(memories: readonly ChannelMemory[], limit: number, memoriesHidden: boolean): string {
+  const full = `This channel has ${memories.length} of ${limit} memories.`;
+  const agentSaved = memories.filter((memory) => memory.origin === "automatic").map((memory) => memory.id);
+  if (memoriesHidden || agentSaved.length === 0)
+    return `${full} ${memoriesHidden ? "This request leaves out the saved memories" : "People saved all of them"}, so do not forget any. Tell the user that this fact was not saved, and that they can delete old memories in the Memories panel of this channel.`;
+  return `${full} To make room, call channel_remember again with forgetMemoryIds: the ids of memories that are no longer true, or of two related memories when you save their combined text. Only these memories, which agents saved, can be forgotten: ${agentSaved.join(", ")}. Tell the user which memories you forgot.`;
+}
+
+function freshBudgetRoots(tasks: readonly ChannelTask[], continued: readonly ChannelTask[]): ChannelTask[] {
+  return tasks
+    .filter(
+      (root) =>
+        root.assignmentCount > 0 &&
+        continued.some((item) => item.rootTaskId === root.id) &&
+        !continued.some((item) => item.id === root.id),
+    )
+    .map((root) => ({ ...root, assignmentCount: 0 }));
 }
 function resourcesConflict(left: string[], right: string[]): boolean {
   return conflictingResource(left, right) !== undefined;

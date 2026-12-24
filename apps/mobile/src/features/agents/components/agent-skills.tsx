@@ -1,24 +1,26 @@
-import { Host } from "@expo/ui";
 import { type InstalledSkill, SKILL_CREATION_REQUEST } from "@openbot/contracts/ipc";
 import type { MobileTranslate } from "@openbot/i18n/mobile";
 import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { Stack, useNavigation } from "expo-router";
 import { StackActions } from "expo-router/react-navigation";
 import { Typography } from "heroui-native";
-import Plus from "lucide-react-native/icons/plus";
 import { useEffect, useRef, useState } from "react";
 import { useUniwind } from "uniwind";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
+import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import { requestComposerFocus, requestComposerText } from "@/features/chat/model/composer-requests";
 import { SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
 import { type MobileAgent, useMobileWorkspaceActions } from "@/features/workspace/context/mobile-workspace-context";
 import { AndroidHeaderButton } from "@/shared/components/android-header-button";
 import { AppSwitch } from "@/shared/components/app-switch";
+import { SwitchHost } from "@/shared/components/switch-host";
 import { haptics } from "@/shared/lib/haptics";
 import { useNativeLabelFont } from "@/shared/lib/native-label-font";
 import { isAndroid, isIOS } from "@/shared/lib/platform";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
+import { Plus } from "@/shared/ui/icons";
+import { chatSkillsQuery } from "../model/agent-skills-query";
 
 const CHAT_ROUTE = "chat/[agentId]";
 
@@ -82,6 +84,7 @@ export function AgentSkills({
   const { t } = useText();
   const workspace = useMobileWorkspaceActions();
   const queryClient = useQueryClient();
+  const chatSkillsKey = chatSkillsQuery(useQueryScope(), agent.serverId, agent.id, workspace.loadAgentSkills).queryKey;
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [updating, setUpdating] = useState<ReadonlySet<string>>(new Set());
@@ -99,7 +102,10 @@ export function AgentSkills({
         const text = currentText();
         showFailureAlert(cause, "agent", failure, text.errorMessage(cause, text.t("mobile.agent.menu.actionFailed")));
       })
-      .finally(() => setBusy((current) => withoutItem(current, skill.skillId)));
+      .finally(() => {
+        setBusy((current) => withoutItem(current, skill.skillId));
+        void queryClient.invalidateQueries({ queryKey: chatSkillsKey, exact: true });
+      });
   }
 
   function setEnabled(skill: InstalledSkill, enabled: boolean) {
@@ -254,7 +260,7 @@ function ManagedSkill({
   return (
     <SettingsSection>
       <SettingsRow supportingText={skillMeta(skill, t, false)}>
-        <Host
+        <SwitchHost
           matchContents={{ vertical: true }}
           style={{ width: "100%" }}
           colorScheme={theme === "dark" ? "dark" : "light"}
@@ -266,7 +272,7 @@ function ManagedSkill({
             modifiers={nativeLabelFont}
             onValueChange={onEnabledChange}
           />
-        </Host>
+        </SwitchHost>
         <SkillDescription skill={skill} />
       </SettingsRow>
       {skill.state !== "installed" ? (

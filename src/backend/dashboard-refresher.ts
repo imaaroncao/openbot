@@ -5,9 +5,12 @@ import {
   type DashboardCardBody,
   type DashboardRefreshFailure,
   dashboardChartSource,
+  decodeDashboardCardBody,
 } from "@openbot/contracts/ipc";
-import { Effect } from "effect";
+import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
+import { Effect, Result, Semaphore } from "effect";
 import type { DashboardStore } from "./dashboard-store";
+import { limitProcessOutputDrain, releaseProcessOutput } from "./process-launch";
 import { PROVIDER_PROCESS_GROUP, readProcessGroupOutput } from "./provider-process-group";
 import { stopWindowsProcessTree } from "./windows-process-tree";
 
@@ -48,7 +51,7 @@ interface Slot {
 
 type CommandFailure = Error & { code?: string | number | null; killed?: boolean };
 
-function runShellCommand(run: DashboardCommandRun): Promise<string> {
+export function runShellCommand(run: DashboardCommandRun): Promise<string> {
   const { command, context, timeout, signal } = run;
   if (PROVIDER_PROCESS_GROUP)
     return readProcessGroupOutput("/bin/sh", ["-c", command], {
@@ -81,7 +84,11 @@ function runPowerShellCommand({ command, context, timeout, signal }: DashboardCo
         reject(timedOut ? Object.assign(error, { killed: true }) : error);
       },
     );
-    const stopTree = () => void Effect.runPromise(stopWindowsProcessTree(child).pipe(Effect.ignore));
+    limitProcessOutputDrain(child);
+    const stopTree = () => {
+      releaseProcessOutput(child);
+      void Effect.runPromise(stopWindowsProcessTree(child).pipe(Effect.ignore));
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       stopTree();
@@ -101,7 +108,7 @@ export function dashboardCommandEnvironment(path: string | null): NodeJS.Process
   return environment;
 }
 
-function commandFailure(error: unknown): DashboardRefreshFailure {
+export function commandFailure(error: unknown): DashboardRefreshFailure {
   const failure: CommandFailure = error instanceof Error ? error : new Error(String(error));
   if (failure instanceof RangeError || failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return "output";
   if (failure.killed) return "timeout";
@@ -113,13 +120,47 @@ function clip(text: string, limit: number): string {
   return text.length > limit ? text.slice(0, limit) : text;
 }
 
+function numberJson(output: string): DynamicRecord | null {
+  try {
+    const input = JSON.parse(output.trim());
+    return isDynamicRecord(input) && ("number" in input || "numbers" in input) ? input : null;
+  } catch {
+    return null;
+  }
+}
+
+function withNumberAsText(record: DynamicRecord, key: string): DynamicRecord {
+  const value = record[key];
+  return typeof value === "number" && Number.isFinite(value) ? { ...record, [key]: String(value) } : record;
+}
+
+function numberBodyFromJson(input: DynamicRecord): DashboardCardBody | null {
+  const { number, numbers, ...rest } = withNumberAsText(input, "number");
+  const items = Array.isArray(numbers)
+    ? numbers.map((item) => (isDynamicRecord(item) ? withNumberAsText(item, "value") : item))
+    : numbers;
+  try {
+    return decodeDashboardCardBody(
+      numbers === undefined ? { kind: "stat", value: number, ...rest } : { kind: "numbers", items, ...rest },
+    );
+  } catch {
+    return null;
+  }
+}
+
 function dashboardBodyFromOutput(previous: DashboardCardBody, output: string): DashboardCardBody | null {
   switch (previous.kind) {
     case "chart": {
       const source = dashboardChartSource(output).trim();
       return source ? { kind: "chart", source } : null;
     }
+    case "numbers": {
+      const json = numberJson(output);
+      return json ? numberBodyFromJson(json) : null;
+    }
     case "stat": {
+      const json = output.trimStart().startsWith("{") ? numberJson(output) : null;
+      if (json) return numberBodyFromJson(json);
       const [value, caption] = output
         .split(/\r?\n/u)
         .map((line) => line.trim())
@@ -146,6 +187,7 @@ function backoff(everySeconds: number, failures: number): number {
 export class DashboardRefresher {
   readonly #sources: DashboardRefresherSources;
   readonly #runCommand: (run: DashboardCommandRun) => Promise<string>;
+  readonly #commands = Semaphore.makeUnsafe(MAX_RUNNING);
   readonly #slots = new Map<string, Slot>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #stopListening: (() => void) | null = null;
@@ -164,7 +206,7 @@ export class DashboardRefresher {
 
   runNow(cardId: string): Effect.Effect<DashboardRefreshOutcome> {
     return Effect.promise(() => {
-      this.#sync();
+      if (!this.#stopListening) this.#sync();
       const slot = this.#slots.get(cardId);
       if (!slot) return Promise.resolve<DashboardRefreshOutcome>("gone");
       return slot.running ?? this.#start(cardId, slot);
@@ -277,14 +319,24 @@ export class DashboardRefresher {
   }
 
   async #outcome(card: DashboardCard, command: string, signal: AbortSignal): Promise<DashboardRefreshOutcome> {
-    let output: string;
-    try {
-      const context = await Effect.runPromise(this.#sources.context(card.agentId));
-      output = await this.#runCommand({ command, context, timeout: RUN_TIMEOUT_MS, signal });
-    } catch (error) {
-      return signal.aborted ? "gone" : commandFailure(error);
-    }
-    const body = dashboardBodyFromOutput(card.body, output);
+    const run = Effect.gen({ self: this }, function* () {
+      if (signal.aborted) return yield* Effect.fail("gone" as const);
+      const context = yield* this.#sources.context(card.agentId);
+      if (signal.aborted) return yield* Effect.fail("gone" as const);
+      return yield* Effect.tryPromise({
+        try: () => this.#runCommand({ command, context, timeout: RUN_TIMEOUT_MS, signal }),
+        catch: commandFailure,
+      });
+    });
+    const output = await Effect.runPromise(
+      this.#commands.withPermit(run).pipe(
+        Effect.catchDefect((error) => Effect.fail(commandFailure(error))),
+        Effect.result,
+      ),
+    );
+    if (signal.aborted) return "gone";
+    if (Result.isFailure(output)) return output.failure;
+    const body = dashboardBodyFromOutput(card.body, output.success);
     if (!body) return "output";
     const saved = await Effect.runPromise(
       this.#sources.store.refresh({ type: "refreshed", cardId: card.id, command, body }).pipe(

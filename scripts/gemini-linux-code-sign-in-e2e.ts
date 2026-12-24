@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { browserSignInOnThisComputer } from "@openbot/contracts/agent-providers";
 import { sourceText } from "@openbot/i18n/source";
 import { Cause, Effect, Exit } from "effect";
 import { accountCodeSignInOffered, type ProviderAccountActions } from "../packages/ui/src/components/provider-accounts";
@@ -17,6 +18,7 @@ import {
 const OUT = resolve(import.meta.dirname, "../.openbot-build/gemini-linux-code-sign-in-e2e");
 const REAL_CLI = process.env.OPENBOT_E2E_ANTIGRAVITY_CLI?.trim() || null;
 const CODE = "4/0-openbot-e2e-code";
+const FAILING_CODE = "4/0-openbot-e2e-failing-code";
 const PLATFORMS = ["linux", "darwin", "win32"] as const;
 
 interface Report {
@@ -26,6 +28,7 @@ interface Report {
   accounts: Record<string, boolean>;
   noBrowserError: string | null;
   codeLogin: { flow: string | null; linkHost: string | null; browserOpened: boolean; submitted: string | null };
+  failedExit: { message: string | null };
   cancel: { stopped: boolean };
   error?: string;
 }
@@ -37,6 +40,7 @@ const report: Report = {
   accounts: {},
   noBrowserError: null,
   codeLogin: { flow: null, linkHost: null, browserOpened: false, submitted: null },
+  failedExit: { message: null },
   cancel: { stopped: false },
 };
 
@@ -47,6 +51,7 @@ for arg in "$@"; do
     if [ -z "$SSH_CONNECTION" ]; then xdg-open "https://accounts.google.com/o/oauth2/auth?client_id=e2e"; fi
     printf 'Open this link in a browser to log in with Google:\\n\\n  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=e2e&state=s\\n\\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\\n'
     read -r code || exit 3
+    if [ "$code" = '${FAILING_CODE}' ]; then echo 'failed to exchange code for token' >&2; exit 1; fi
     printf '%s' "$code" > '${stdinFile}'
     exit 0
   fi
@@ -71,32 +76,23 @@ try {
   }
   assert.deepEqual(report.routes.linux, { connect: "browser", alternative: "code", addressWhileSigningIn: true });
   assert.deepEqual(report.routes.darwin, { connect: "browser", alternative: null, addressWhileSigningIn: true });
-  assert.deepEqual(report.routes.win32, { connect: "browser", alternative: "code", addressWhileSigningIn: false });
+  assert.deepEqual(report.routes.win32, { connect: "browser", alternative: null, addressWhileSigningIn: false });
+  assert.equal(browserSignInOnThisComputer("antigravity", "win32"), false);
+  assert.equal(browserSignInOnThisComputer("antigravity", "darwin"), true);
+  assert.equal(browserSignInOnThisComputer("claude", "win32"), true);
   assert.equal(providerConnectRoute("claude", { kind: "computer", platform: "linux" }).addressWhileSigningIn, false);
 
   report.accounts = {
-    linuxComputer: accountCodeSignInOffered(
-      "antigravity",
-      accountActions({ pasteCodeSignIn: true, windowsCodeSignIn: false, local: true }),
-    ),
-    macComputer: accountCodeSignInOffered(
-      "antigravity",
-      accountActions({ pasteCodeSignIn: false, windowsCodeSignIn: false, local: true }),
-    ),
-    windowsComputer: accountCodeSignInOffered(
-      "antigravity",
-      accountActions({ pasteCodeSignIn: false, windowsCodeSignIn: true, local: true }),
-    ),
+    linuxComputer: accountCodeSignInOffered("antigravity", accountActions({ pasteCodeSignIn: true, local: true })),
+    macComputer: accountCodeSignInOffered("antigravity", accountActions({ pasteCodeSignIn: false, local: true })),
+    windowsComputer: accountCodeSignInOffered("antigravity", accountActions({ pasteCodeSignIn: false, local: true })),
     joinedServer: accountCodeSignInOffered("antigravity", accountActions({ pasteCodeSignIn: true })),
-    claudeWindowsComputer: accountCodeSignInOffered(
-      "claude",
-      accountActions({ pasteCodeSignIn: false, windowsCodeSignIn: true, local: true }),
-    ),
+    claudeWindowsComputer: accountCodeSignInOffered("claude", accountActions({ pasteCodeSignIn: false, local: true })),
   };
   assert.deepEqual(report.accounts, {
     linuxComputer: true,
     macComputer: false,
-    windowsComputer: true,
+    windowsComputer: false,
     joinedServer: false,
     claudeWindowsComputer: false,
   });
@@ -156,7 +152,7 @@ try {
 
   const command = codeSignIn.command;
   const argv = typeof command.argv === "function" ? await Effect.runPromise(command.argv(cli, "global")) : command.argv;
-  const start = (submit: boolean) =>
+  const start = (submit: boolean, code = CODE) =>
     Effect.scoped(
       Effect.gen(function* () {
         const login = yield* startCliCodeLogin({
@@ -169,7 +165,7 @@ try {
         });
         const prompt = yield* login.prompt;
         if (submit) {
-          login.submit(CODE);
+          login.submit(code);
           yield* login.done;
         }
         return { prompt, child: login.child };
@@ -188,6 +184,19 @@ try {
   assert.equal(report.codeLogin.linkHost, "accounts.google.com");
   assert.equal(report.codeLogin.browserOpened, false, "The code sign-in does not open a browser on this computer.");
   if (!REAL_CLI) assert.equal(report.codeLogin.submitted, CODE);
+
+  if (!REAL_CLI) {
+    const failed = await Effect.runPromiseExit(start(true, FAILING_CODE));
+    assert.ok(Exit.isFailure(failed), "A CLI that exits with an error after the code fails the sign-in.");
+    const failure = Cause.squash(failed.cause);
+    const inner = failure instanceof Error && failure.cause instanceof Error ? failure.cause : failure;
+    report.failedExit.message = inner instanceof Error ? inner.message : String(inner);
+    assert.equal(
+      report.failedExit.message,
+      sourceText("error.provider.codeLoginNotFinished"),
+      "A CLI error after the code does not say that the provider refused the code.",
+    );
+  }
 
   const second = await Effect.runPromise(start(false));
   await Effect.runPromise(

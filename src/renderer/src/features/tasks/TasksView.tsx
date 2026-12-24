@@ -7,7 +7,6 @@ import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentApproval,
   AgentTask,
-  AgentTaskInput,
   AgentTasksSnapshot,
   AttachmentDataInput,
   AttachmentSummary,
@@ -16,7 +15,7 @@ import type {
   ResponseStyle,
 } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
-import { plainTaskTitle, taskApproval } from "@openbot/team-client/agent-tasks";
+import { isAgentTaskListed, plainTaskTitle, taskApproval } from "@openbot/team-client/agent-tasks";
 import { retryOperationIds } from "@openbot/team-client/retry-operation-id";
 import type { AgentMessage, AgentProfile } from "@openbot/ui/data";
 import type { AgentTaskWait } from "@openbot/ui/features/conversation/AgentTasks";
@@ -46,12 +45,14 @@ import {
   Show,
   untrack,
 } from "solid-js";
+import { useShowAcpNotes } from "../../acp-notes-preference";
 import { actionToast } from "../../action-toast";
 import { useShowAgentSteps } from "../../agent-steps-preference";
 import { toAgentMessages } from "../../app-message-projection";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import { readPanelWidth, savePanelWidth } from "../../components/panel-width-storage";
 import { usePlatform } from "../../platform";
+import type { AgentTasks } from "../agent-tasks/agent-tasks-state";
 import { readAgentSelection, writeAgentSelection } from "../agents/agent-selection";
 import { rowAttachments } from "../conversation/composer-draft";
 import { latestVisibleAgentMessageId } from "../conversation/conversation-read-state";
@@ -75,6 +76,8 @@ export interface TasksVoiceControls {
   setDraft: (text: string) => void;
   start: (text: string) => boolean;
   showError: (message: string) => void;
+  clearError: () => void;
+  replaceError: (shown: string | null, next: string | null) => void;
   focus: () => void;
   openTaskId: () => string | null;
   appendTaskTranscript: (taskId: string, text: string) => void;
@@ -111,7 +114,7 @@ interface TasksViewProps {
   onRespondApproval: (approval: AgentApproval, decision: "accept" | "decline") => Promise<boolean>;
   mediaApproval?: MediaApprovalControls | undefined;
   approvalCard?: ((approval: AgentApproval) => JSX.Element | undefined) | undefined;
-  onRead?: ((input: AgentTaskInput, messageId: string) => void) | undefined;
+  taskReadHandler?: AgentTasks["taskReadHandler"] | undefined;
   waitsForAnswer?: ((task: AgentTask) => boolean) | undefined;
   onOpenInChat?: ((task: AgentTask) => void) | undefined;
   sendShortcut?: SendShortcut | undefined;
@@ -286,7 +289,7 @@ export function TasksView(props: TasksViewProps) {
   const agentOf = (id: string) => props.agents.find((agent) => agent.id === id);
 
   const tasks = createMemo<AgentTask[]>(() => {
-    const listed = props.agents.flatMap((agent) => state.snapshots[agent.id]?.tasks ?? []);
+    const listed = props.agents.flatMap((agent) => state.snapshots[agent.id]?.tasks.filter(isAgentTaskListed) ?? []);
     return state.pending ? [state.pending, ...listed] : listed;
   });
   const taskOf = (taskId: string) => tasks().find((task) => task.id === taskId);
@@ -497,7 +500,7 @@ export function TasksView(props: TasksViewProps) {
       draft.pending = null;
       draft.took = null;
       if (draft.selectedId === start.task.id) draft.selectedId = null;
-      draft.draft = start.text;
+      draft.draft = draft.draft.trim() ? `${start.text}\n\n${draft.draft}` : start.text;
       draft.agentId = start.task.agentId;
       draft.focusRequest += 1;
     });
@@ -523,6 +526,7 @@ export function TasksView(props: TasksViewProps) {
   }
 
   async function sendToTask(taskId: string, text: string): Promise<boolean> {
+    if (state.selectedId !== taskId) return false;
     const task = taskOf(taskId);
     if (!task || task.id.startsWith("pending:")) return false;
     const target = { agentId: task.agentId, taskId: task.id };
@@ -565,6 +569,14 @@ export function TasksView(props: TasksViewProps) {
     showError: (message) =>
       setState((draft) => {
         draft.startError = message;
+      }),
+    clearError: () =>
+      setState((draft) => {
+        draft.startError = null;
+      }),
+    replaceError: (shown, next) =>
+      setState((draft) => {
+        if (draft.startError === shown) draft.startError = next;
       }),
     focus: () =>
       setState((draft) => {
@@ -717,19 +729,17 @@ export function TasksView(props: TasksViewProps) {
       return current && !current.id.startsWith("pending:") ? current : null;
     };
     const owner = () => agentOf(task()?.agentId ?? "");
-    const messages = createProjection<AgentMessage[]>(
-      () => {
-        const conversation = state.conversations[taskId];
-        const shown = conversation?.messages.filter((message) => message.questionPrompt?.resolution !== null);
-        return shown ? toAgentMessages(shown, task()?.agentId) : [];
-      },
-      [],
-      { key: "id" },
-    );
+    const convertedMessages = createMemo(() => {
+      const conversation = state.conversations[taskId];
+      const shown = conversation?.messages.filter((message) => message.questionPrompt?.resolution !== null);
+      return shown ? toAgentMessages(shown, task()?.agentId) : [];
+    });
+    const messages = createProjection<AgentMessage[]>(() => convertedMessages(), [], { key: "id" });
     const streamHeld = createTurnStreamHold(() => hosted()?.activeTurnId);
+    const showAcpNotes = useShowAcpNotes();
     const shownMessages = createMemo(() =>
       props.responseStyle === "natural"
-        ? naturalThreadRows(messages, (owner() ?? props.agents[0])?.provider, streamHeld)
+        ? naturalThreadRows(messages, (owner() ?? props.agents[0])?.provider, streamHeld, showAcpNotes())
         : classicThreadRows(messages, (owner() ?? props.agents[0])?.provider),
     );
     const questionCard = createThreadQuestionCard({
@@ -776,9 +786,14 @@ export function TasksView(props: TasksViewProps) {
       return <TaskAnswerCard agentName={agentName} onAnswer={chatAction()} />;
     };
     createEffect(
-      () => ({ target: input(), messageId: appFocused() ? latestVisibleAgentMessageId(messages) : null }),
-      ({ target, messageId }) => {
-        if (target && messageId) props.onRead?.(target, messageId);
+      () => {
+        const target = input();
+        if (!target || !appFocused()) return null;
+        const messageId = latestVisibleAgentMessageId(messages);
+        return messageId ? { messageId, read: props.taskReadHandler?.(target.agentId, target.taskId) } : null;
+      },
+      (latest) => {
+        latest?.read?.(latest.messageId);
       },
     );
     const panelVoice = voice && taskVoice(voice, taskId);

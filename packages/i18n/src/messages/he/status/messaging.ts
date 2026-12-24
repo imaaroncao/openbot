@@ -8,6 +8,7 @@ export const messages = {
   "status.messaging.requestRefused":
     "הודעה מ־{name} לא הגיעה לסוכן כי יותר מדי בקשות המתינו. אפשר לשלוח אותה שוב כשהסוכן יתפנה.",
   "status.messaging.failed": "OpenBot לא הצליח לסיים את הבקשה הזו. הפרטים נמצאים במארח OpenBot.",
+  "status.messaging.stalled": "הסוכן לא הראה התקדמות זמן רב, ולכן OpenBot סיים את הבקשה הזו. שלח את ההודעה שוב.",
   "status.messaging.noAnswer": "OpenBot סיים בלי תשובה כתובה.",
   "status.messaging.noAgent": "עדיין אין סוכן שיכול לענות כאן. יש להוסיף את Slack Orchestrator ב-OpenBot.",
   "status.messaging.delegated": "חבר צוות עובד על זה. התשובה תגיע לכאן.",
@@ -58,6 +59,7 @@ export const messages = {
     "ל-OpenBot לא הצליח לחבר את הקבוצה הזו. סיבות אפשריות: תוקף הקישור פג, בשרת OpenBot יש את המספר המרבי של צ'אטים, או שחשבון OpenBot אחר מחובר לקבוצה הזו. ב-OpenBot יש לעבור אל חנות ← אפליקציות ← Telegram ולבחור שוב „הוספה לקבוצה”.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "עונה ב-Telegram ושואל את הצוות",
+  "status.messaging.whatsappGroupFailed": "לא הצלחתי להשלים את הבקשה שלך.",
   "status.messaging.whatsappNoAgent": "עדיין אין סוכן שיכול לענות כאן. יש להוסיף את WhatsApp Orchestrator ב-OpenBot.",
   "status.messaging.whatsappApprovalMenu": "יש להשיב 1 לאישור או 2 לדחייה.",
   "status.messaging.whatsappStopMenu": "יש להשיב stop כדי לעצור.",

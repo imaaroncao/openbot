@@ -1,4 +1,5 @@
 import type { NearOwnerAction } from "@openbot/contracts/ipc";
+import type { McpInstallRefusal } from "@openbot/contracts/mcp-install-links";
 import type { WebMessagingInstallPlatform } from "@openbot/contracts/web-messaging-install";
 import type { AppTranslate } from "@openbot/i18n";
 import { DOWNLOAD_PLATFORMS, type DownloadPlatform } from "../../lib/download-platforms";
@@ -84,6 +85,62 @@ export function messagingConnectText(t: AppTranslate, platform: WebMessagingInst
 
 export type MessagingConnectText = ReturnType<typeof messagingConnectText>;
 
+export function mcpSignInReturnText(t: AppTranslate) {
+  return {
+    title: t("sitePage.connect.title"),
+    sending: t("sitePage.mcpReturn.sending"),
+    sent: t("sitePage.mcpReturn.sent"),
+    pasteTitle: t("sitePage.mcpReturn.pasteTitle"),
+    pasteBody: t("sitePage.mcpReturn.pasteBody"),
+    copy: t("sitePage.mcpReturn.copy"),
+    copied: t("sitePage.mcpReturn.copied"),
+    failedTitle: t("sitePage.connect.failedTitle"),
+    invalid: t("error.mcp.redirectNotSignIn"),
+  };
+}
+
+export type McpSignInReturnText = ReturnType<typeof mcpSignInReturnText>;
+
+export function mcpInstallText(t: AppTranslate, serverName: string) {
+  return {
+    pageTitle: t("sitePage.mcpInstall.pageTitle"),
+    eyebrow: t("sitePage.mcpInstall.eyebrow"),
+    title: t("sitePage.mcpInstall.title", { name: serverName }),
+    intro: t("sitePage.mcpInstall.intro"),
+    name: t("mcp.panel.name"),
+    serverUrl: t("mcp.panel.serverUrl"),
+    openApp: t("sitePage.mcpInstall.openApp"),
+    openWeb: t("sitePage.mcpInstall.openWeb"),
+    webHint: t("sitePage.mcpInstall.webHint"),
+    manualTitle: t("sitePage.mcpInstall.manualTitle"),
+    steps: [
+      t("sitePage.mcpInstall.step.open", {
+        marketplace: t("marketplace.title"),
+        apps: t("marketplace.tab.apps"),
+        addCustom: t("marketplace.app.addCustom"),
+      }),
+      t("sitePage.mcpInstall.step.transport", { transport: t("mcp.panel.transport") }),
+      t("sitePage.mcpInstall.step.values", { name: t("mcp.panel.name"), serverUrl: t("mcp.panel.serverUrl") }),
+      t("sitePage.mcpInstall.step.save", { save: t("common.save"), signIn: t("mcp.panel.signIn") }),
+    ],
+    config: t("sitePage.mcpInstall.config"),
+    copyConfig: t("sitePage.mcpInstall.copyConfig"),
+    copied: t("sitePage.mcpInstall.copied"),
+    refusedTitle: t("sitePage.mcpInstall.refusedTitle"),
+    refused: {
+      config: t("sitePage.mcpInstall.refused.config"),
+      name: t("sitePage.mcpInstall.refused.name"),
+      stdio: t("sitePage.mcpInstall.refused.stdio"),
+      transport: t("sitePage.mcpInstall.refused.transport"),
+      credentials: t("sitePage.mcpInstall.refused.credentials"),
+      url: t("sitePage.mcpInstall.refused.url"),
+    } satisfies Record<McpInstallRefusal, string>,
+    openAppFallback: openAppFallbackText(t, t("sitePage.mcpInstall.notOpened")),
+  };
+}
+
+export type McpInstallText = ReturnType<typeof mcpInstallText>;
+
 function openAppFallbackText(t: AppTranslate, body: string) {
   const downloadFor = (id: DownloadPlatform) =>
     t("sitePage.marketplace.downloadFor", { platform: DOWNLOAD_PLATFORMS[id].label });
@@ -148,6 +205,27 @@ export function nearSignText(t: AppTranslate) {
 
 export type NearSignText = ReturnType<typeof nearSignText>;
 
+export function humanCheckText(t: AppTranslate) {
+  return {
+    pageTitle: t("sitePage.humanCheck.pageTitle"),
+    eyebrow: t("sitePage.humanCheck.eyebrow"),
+    loading: t("sitePage.humanCheck.loading"),
+    intro: t("sitePage.humanCheck.intro"),
+    working: t("sitePage.humanCheck.working"),
+    doneTitle: t("sitePage.humanCheck.doneTitle"),
+    doneBody: t("sitePage.humanCheck.doneBody"),
+    failed: t("sitePage.humanCheck.failed"),
+    expiredTitle: t("sitePage.humanCheck.expiredTitle"),
+    expiredBody: t("sitePage.humanCheck.expiredBody"),
+    limitTitle: t("sitePage.humanCheck.limitTitle"),
+    limitBody: t("sitePage.humanCheck.limitBody"),
+    unavailableTitle: t("sitePage.humanCheck.unavailableTitle"),
+    unavailableBody: t("sitePage.humanCheck.unavailableBody"),
+  };
+}
+
+export type HumanCheckText = ReturnType<typeof humanCheckText>;
+
 export function nearSignedText(t: AppTranslate) {
   return {
     pageTitle: t("sitePage.nearSign.pageTitle"),
@@ -197,6 +275,18 @@ export function reportSiteText(t: AppTranslate) {
 }
 
 export type ReportSiteText = ReturnType<typeof reportSiteText>;
+
+export function artifactPageText(t: AppTranslate) {
+  return {
+    unavailablePageTitle: t("sitePage.artifact.unavailablePageTitle"),
+    unavailableTitle: t("sitePage.artifact.unavailableTitle"),
+    goneBody: t("sitePage.artifact.goneBody"),
+    missingBody: t("sitePage.artifact.missingBody"),
+    home: t("sitePage.artifact.home"),
+  };
+}
+
+export type ArtifactPageText = ReturnType<typeof artifactPageText>;
 
 function pageErrorText(t: AppTranslate) {
   return {

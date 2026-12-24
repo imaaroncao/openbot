@@ -70,6 +70,17 @@ export const messages = {
   "connector.github.disconnectEffectKeptHost": "הצ'אטים, הקבצים והזיכרון של הסוכנים נשארים ב-{host}.",
   "connector.github.keepConnected": "השארת החיבור",
   "connector.github.close": "סגירה",
+  "connector.github.accountsTitle": "חשבונות",
+  "connector.github.accountsDescription": "הסוכנים משתמשים בחשבון שיש לו גישה לכל מאגר. החשבון הראשון הוא ברירת המחדל.",
+  "connector.github.addAccount": "הוספת חשבון",
+  "connector.github.addAccountHint": "GitHub נפתח בדפדפן. יש להתחבר שם עם החשבון שרוצים להוסיף, ואז להקליד את הקוד.",
+  "connector.github.removeAccount": "הסרה",
+  "connector.github.removeAccountLabel": "הסרת @{login}",
+  "connector.github.removeAccountConfirmTitle": "להסיר את @{login}?",
+  "connector.github.removeAccountConfirmDescription":
+    "הסוכנים מאבדים את המאגרים שרק ל־@{login} יש גישה אליהם. שאר חשבונות GitHub נשארים מחוברים.",
+  "connector.github.disconnectAllDescription": "ניתוק מסיר את כל חשבונות GitHub מהמחשב הזה.",
+  "connector.github.disconnectAllDescriptionHost": "ניתוק מסיר את כל חשבונות GitHub מ־{host}.",
   "connector.dangerZone": "אזור מסוכן",
   "connector.statusUnknown": "לא ידוע",
   "connector.readFailed": "OpenBot לא הצליח לקרוא את מצב החיבור הזה.",
@@ -328,6 +339,7 @@ export const messages = {
   "connector.whatsapp.descriptionHost": "אפשר לקשר מספר WhatsApp לשרת הזה. מתזמר WhatsApp פונה לסוכן המתאים ועונה.",
   "connector.whatsapp.statusConnected": "מחובר",
   "connector.whatsapp.statusAttention": "דורש תשומת לב",
+  "connector.whatsapp.statusReconnecting": "מתחבר מחדש",
   "connector.whatsapp.summaryConnected": {
     one: "מספר אחד · מתזמר WhatsApp עונה",
     two: "שני מספרים · מתזמר WhatsApp עונה",
@@ -338,6 +350,7 @@ export const messages = {
     two: "שני מספרים · אין עדיין סוכן שעונה",
     other: "{count} מספרים · אין עדיין סוכן שעונה",
   },
+  "connector.whatsapp.summaryReconnecting": "OpenBot מתחבר מחדש ל-WhatsApp",
   "connector.whatsapp.attentionTitle": {
     one: "מספר אחד דורש תשומת לב",
     two: "שני מספרים דורשים תשומת לב",
@@ -355,6 +368,8 @@ export const messages = {
   "connector.whatsapp.helpLoggedOut": "WhatsApp הסיר את המחשב הזה מהמכשירים המקושרים. יש לקשר את המספר שוב.",
   "connector.whatsapp.helpLoggedOutHost": "WhatsApp הסיר את השרת הזה מהמכשירים המקושרים. יש לקשר את המספר שוב.",
   "connector.whatsapp.helpError": "OpenBot לא מצליח להגיע ל-WhatsApp במספר הזה. יש לחבר מחדש או לנתק את המספר.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot איבד את החיבור ל-WhatsApp ומתחבר מחדש לבד. פרסומים של סוכנים ממתינים כמה דקות.",
   "connector.whatsapp.helpKeysUnreadable":
     "OpenBot לא מצליח לקרוא את המפתחות השמורים של המספר הזה. יש לקשר את המספר שוב.",
   "connector.whatsapp.retryAt": "WhatsApp ביקש מ-OpenBot להמתין. הוא ינסה שוב ב-{time}.",
@@ -377,6 +392,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "תגובות סטטוס",
   "connector.whatsapp.statusReactionsDescription":
     "OpenBot מגיב עם 👀 כשהודעה מגיעה ועם ✅ כשהתשובה מוכנה. יש לכבות כדי לא לשלוח תגובות.",
+  "connector.whatsapp.privateGroupFailures": "שליחת הודעות כשל מקבוצות באופן פרטי",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot שולח את ההודעה, שם הקבוצה והשעה אל ״הודעה לעצמך״. הקבוצה לא מקבלת את ההודעה או את התגובה ❌.",
+  "connector.whatsapp.failureLanguage": "שפת ההודעה",
   "connector.whatsapp.orchestratorTitle": "מתזמר WhatsApp",
   "connector.whatsapp.orchestratorDescription":
     "הסוכן הזה מקבל את ההודעות ל-OpenBot מכל המספרים המקושרים שלך. הוא עונה בעצמו על הודעות קצרות, מעביר עבודה אחרת לסוכן המתאים ועונה ב-WhatsApp.",
@@ -468,11 +487,14 @@ export const messages = {
   "connector.whatsapp.groupsNoMatch": "אין קבוצה בשם הזה.",
   "connector.whatsapp.groupAdded": "נוספה",
   "connector.whatsapp.requestsTitle": "בקשות עבור {number}",
-  "connector.whatsapp.requestsDescription": "האנשים האלה כתבו למספר וקיבלו קוד. יש לאשר אדם רק אם מסר לך את אותו קוד.",
+  "connector.whatsapp.requestsDescription":
+    "האנשים האלה כתבו למספר וקיבלו קוד. יש לאשר אדם רק אם מסר לך את אותו קוד. אחרי דחיית בקשה, האדם יכול לכתוב שוב ולקבל קוד חדש.",
   "connector.whatsapp.requestsEmpty": "אין בקשות.",
   "connector.whatsapp.requestDetail": "קוד {code} · {number}",
   "connector.whatsapp.approve": "אישור",
   "connector.whatsapp.deny": "דחייה",
+  "connector.whatsapp.deniedToast": "הבקשה של {name} נדחתה",
+  "connector.whatsapp.deniedToastDetail": "אם האדם הזה יכתוב שוב, תופיע כאן בקשה חדשה.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "אפשר לשתף עם OpenBot כספת ייעודית של 1Password דרך חשבון שירות, כדי שסוכנים יוכלו להתחבר לאתרים בדפדפן של OpenBot.",

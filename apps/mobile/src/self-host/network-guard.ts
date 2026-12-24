@@ -13,6 +13,9 @@ const BLOCKED_URL_PREFIXES = [
   "https://github.com/nightly-labs/",
   "https://api.github.com/repos/nightly-labs/",
   "https://raw.githubusercontent.com/nightly-labs/",
+  "https://github.com/openbot-hub/",
+  "https://api.github.com/repos/openbot-hub/",
+  "https://raw.githubusercontent.com/openbot-hub/",
 ];
 
 function hostMatches(hostname: string, suffix: string): boolean {

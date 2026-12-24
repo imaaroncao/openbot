@@ -1,18 +1,32 @@
-import { parseChatChart } from "@openbot/contracts/chat-chart";
+import type { ChatChartSpec } from "@openbot/contracts/chat-chart";
 import {
   DASHBOARD_LIMITS,
   DASHBOARD_SIZES,
   type DashboardCard,
+  type DashboardChangeDirection,
+  type DashboardNumbersBody,
+  type DashboardPageIcon,
+  type DashboardPageSummary,
+  type DashboardPageView,
   type DashboardSizeName,
-  dashboardChartType,
+  type DashboardStatBody,
+  type DashboardStatChange,
+  type DashboardStatProgress,
+  dashboardCardChart,
   dashboardNearestSize,
+  dashboardProgressShare,
   dashboardSizeFits,
+  dashboardTrendReading,
+  dashboardTrendValue,
 } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import {
   AppWindow,
+  ArrowDown,
+  ArrowUp,
   Button,
   buttonVariants,
+  Check,
   DropdownMenu,
   Ellipsis,
   GripVertical,
@@ -20,27 +34,75 @@ import {
   LabelTooltip,
   LabelTooltipTrigger,
   LayoutDashboard,
+  Minus,
   RefreshCw,
   Trash2,
   TriangleAlert,
 } from "@openbot/ui";
-import { useChatChartView } from "@openbot/ui/features/conversation/chat-chart-view";
+import { createScrollFades } from "@openbot/ui/components/createScrollFades";
+import { useSparklineView } from "@openbot/ui/features/conversation/chat-chart-view";
 import { MarkdownMessageText } from "@openbot/ui/features/conversation/MarkdownMessageText";
 import { PageHeader } from "@openbot/ui/features/window/PageHeader";
 import { useText } from "@openbot/ui/text";
-import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, flush, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  flush,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
+import { DashboardChart, DashboardChartToggle } from "./DashboardChart";
+import {
+  createDashboardPageDraft,
+  type DashboardModelPicker,
+  DashboardPageDocument,
+  type DashboardPagePublishing,
+} from "./DashboardPageDocument";
+import { type DashboardPageTabs, DashboardTabs } from "./DashboardTabs";
+import { activeDashboardPageId, DASHBOARD_CARDS_VIEW } from "./dashboard-pages";
+import { createClock, relativeTime } from "./dashboard-time";
+
+export type { DashboardModelPicker, DashboardPageTabs };
 
 export type DashboardViewProps = Readonly<{
   cards: readonly DashboardCard[];
   loaded: boolean;
+  canChange?: ((agentId: string) => boolean) | undefined;
+  pagesEnabled?: boolean | undefined;
+  pagesLoaded?: boolean | undefined;
+  onRetryPages?: (() => void) | undefined;
   agentName: (agentId: string) => string | undefined;
   onMove: (cardId: string, beforeCardId: string | null) => void;
   onResize: (cardId: string, cols: number, rows: number) => void;
   onRemove: (cardId: string) => void;
+  onRefresh?: ((card: DashboardCard) => Promise<boolean>) | undefined;
   onAskUpdate?: ((card: DashboardCard) => void) | undefined;
   onOpenLink: (url: string) => void;
   onOpenWindow?: (() => void) | undefined;
+  pages?: readonly DashboardPageSummary[] | undefined;
+  selectedPageId?: string | null | undefined;
+  mainPageId?: string | null | undefined;
+  page?: DashboardPageView | null | undefined;
+  pageSource?: string | null | undefined;
+  onSelectPage?: ((pageId: string | null) => void) | undefined;
+  onSendPageRequest?: ((page: DashboardPageView, text: string) => Promise<void>) | undefined;
+  onRemovePage?: ((pageId: string) => void) | undefined;
+  onMakeMainPage?: ((pageId: string) => void) | undefined;
+  onSetPageIcon?: ((pageId: string, icon: DashboardPageIcon | null) => void) | undefined;
+  canPublishPages?: boolean | undefined;
+  publishingPageId?: string | null | undefined;
+  onPublishPage?: ((pageId: string, password?: string | null) => void) | undefined;
+  onUnpublishPage?: ((pageId: string) => void) | undefined;
+  onCopyPageLink?: ((url: string) => void) | undefined;
+  remoteContent?: boolean | undefined;
+  onOpenAgentChat?: ((agentId: string) => void) | undefined;
+  modelPicker?: ((agentId: string) => DashboardModelPicker | undefined) | undefined;
+  tabs?: DashboardPageTabs | undefined;
   class?: string | undefined;
 }>;
 
@@ -59,12 +121,20 @@ const SIZE_LABELS = {
   fullExtraTall: "dashboard.size.fullExtraTall",
 } as const satisfies Record<DashboardSizeName, AppTextKey>;
 
+const CHANGE_LABELS = {
+  up: "dashboard.stat.up",
+  down: "dashboard.stat.down",
+  flat: "dashboard.stat.flat",
+} as const satisfies Record<DashboardChangeDirection, AppTextKey>;
+
+const RING_RADIUS = 15;
+const MIN_VALUE_CHARS = 3;
+
 const GRID_ROW = 136;
 const GRID_GAP = 8;
 const CARD_CHROME = 60;
 const LAYOUT_DURATION = 160;
 const LAYOUT_EASING = "cubic-bezier(0.2, 0, 0, 1)";
-const SCROLLED_CHARTS = new Set(["heatmap", "gantt"]);
 const RESIZE_KEYS: Readonly<Record<string, GridSize>> = {
   ArrowRight: { cols: 1, rows: 0 },
   ArrowLeft: { cols: -1, rows: 0 },
@@ -72,6 +142,12 @@ const RESIZE_KEYS: Readonly<Record<string, GridSize>> = {
   ArrowUp: { cols: 0, rows: -1 },
 };
 const MOVE_KEYS: Readonly<Record<string, number>> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
+const EXAMPLE_REQUESTS = [
+  "dashboard.empty.example.usage",
+  "dashboard.empty.example.issues",
+  "dashboard.empty.example.leads",
+  "dashboard.empty.example.page",
+] as const satisfies readonly AppTextKey[];
 
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
@@ -85,9 +161,10 @@ function bodyHeight(rows: number): number {
   return rows * GRID_ROW + (rows - 1) * GRID_GAP - CARD_CHROME;
 }
 
-function cardPixels(size: GridSize, column: number): { width: number; height: number } {
+function cardPixels(size: GridSize, column: number, minCols: number): { width: number; height: number } {
+  const cols = Math.max(size.cols, minCols);
   return {
-    width: size.cols * column + (size.cols - 1) * GRID_GAP,
+    width: cols * column + (cols - 1) * GRID_GAP,
     height: size.rows * GRID_ROW + (size.rows - 1) * GRID_GAP,
   };
 }
@@ -139,8 +216,11 @@ function createDashboardGrid(props: DashboardViewProps) {
 
   const cards = createMemo(() => {
     const order = dragOrder();
-    const byId = new Map(props.cards.map((card) => [card.id, card]));
-    const listed = order ? order.flatMap((id) => byId.get(id) ?? []) : props.cards;
+    let listed = props.cards;
+    if (order) {
+      const byId = new Map(listed.map((card) => [card.id, card]));
+      listed = order.flatMap((id) => byId.get(id) ?? []);
+    }
     const resized = span();
     return resized
       ? listed.map((card) => (card.id === resized.id ? { ...card, cols: resized.cols, rows: resized.rows } : card))
@@ -225,8 +305,9 @@ function createDashboardGrid(props: DashboardViewProps) {
     const startWidth = slot.offsetWidth;
     const startHeight = slot.offsetHeight;
     const column = (grid.clientWidth - GRID_GAP * (DASHBOARD_LIMITS.columns - 1)) / DASHBOARD_LIMITS.columns;
-    const minimum = cardPixels(fittedSize(card, 1, 1) ?? { cols: 1, rows: 1 }, column);
-    const maximumHeight = cardPixels({ cols: 1, rows: DASHBOARD_LIMITS.rows }, column).height;
+    const minCols = Number(getComputedStyle(slot).getPropertyValue("--dashboard-min-cols")) || 1;
+    const minimum = cardPixels(fittedSize(card, 1, 1) ?? { cols: 1, rows: 1 }, column, minCols);
+    const maximumHeight = cardPixels({ cols: 1, rows: DASHBOARD_LIMITS.rows }, column, minCols).height;
     const started = startPointerDrag(
       event,
       (pointer) => {
@@ -236,11 +317,9 @@ function createDashboardGrid(props: DashboardViewProps) {
         const height = clamp(startHeight + pointer.clientY - startY, minimum.height, maximumHeight);
         setLive({ id: card.id, width, height, settling: false });
         const shown = current(card.id) ?? card;
-        const next = fittedSize(
-          card,
-          Math.round((width + GRID_GAP) / (column + GRID_GAP)),
-          Math.round((height + GRID_GAP) / (GRID_ROW + GRID_GAP)),
-        );
+        const span = Math.round((width + GRID_GAP) / (column + GRID_GAP));
+        const cols = span === minCols ? Math.min(card.cols, minCols) : span;
+        const next = fittedSize(card, cols, Math.round((height + GRID_GAP) / (GRID_ROW + GRID_GAP)));
         if (!next || (next.cols === shown.cols && next.rows === shown.rows)) return;
         animateLayout(() => setSpan({ id: card.id, ...next }));
       },
@@ -249,7 +328,7 @@ function createDashboardGrid(props: DashboardViewProps) {
         const size = live();
         if (shown.cols !== card.cols || shown.rows !== card.rows) props.onResize(card.id, shown.cols, shown.rows);
         setSpan(null);
-        const target = cardPixels(shown, column);
+        const target = cardPixels(shown, column, minCols);
         const settled = !size || (Math.abs(size.width - target.width) < 1 && Math.abs(size.height - target.height) < 1);
         if (settled || reducedMotion()) {
           setLive(null);
@@ -313,6 +392,7 @@ function OpenWindowButton(props: { onOpen: (() => void) | undefined }) {
       {(open) => (
         <IconButton
           variant="ghost"
+          class="dashboard-window-button"
           label={t("dashboard.page.openWindow")}
           tooltip={t("dashboard.page.openWindow")}
           onClick={() => open()()}
@@ -330,6 +410,7 @@ function sizeName(card: DashboardCard): string {
 
 function CardMenu(props: {
   card: DashboardCard;
+  title: string;
   agent: string | undefined;
   onSize: (cols: number, rows: number) => void;
   onAskUpdate: (() => void) | undefined;
@@ -346,16 +427,20 @@ function CardMenu(props: {
     <DropdownMenu.Root placement="bottom-end" gutter={4}>
       <DropdownMenu.Trigger
         class={buttonVariants({ variant: "ghost", size: "icon-xs", class: "dashboard-card-action" })}
-        aria-label={t("dashboard.card.options", { title: props.card.title })}
+        aria-label={t("dashboard.card.options", { title: props.title })}
       >
         <Ellipsis aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content aria-label={t("dashboard.card.options", { title: props.card.title })}>
+        <DropdownMenu.Content aria-label={t("dashboard.card.options", { title: props.title })}>
           <DropdownMenu.RadioGroup value={sizeName(props.card)}>
             <For each={sizes()}>
               {(size) => (
-                <DropdownMenu.RadioItem value={size.name} onSelect={() => props.onSize(size.cols, size.rows)}>
+                <DropdownMenu.RadioItem
+                  closeOnSelect
+                  value={size.name}
+                  onSelect={() => props.onSize(size.cols, size.rows)}
+                >
                   <span>{t(SIZE_LABELS[size.name])}</span>
                 </DropdownMenu.RadioItem>
               )}
@@ -380,47 +465,203 @@ function CardMenu(props: {
   );
 }
 
-function ChartBody(props: { card: DashboardCard; source: string; height: number }) {
-  const { t } = useText();
-  const view = useChatChartView();
-  const spec = createMemo(() => parseChatChart(props.source));
-  const scrolled = () => SCROLLED_CHARTS.has(dashboardChartType(props.card.body) ?? "");
-  const chart = () => {
-    const parsed = spec();
-    return parsed && view ? { parsed, view } : null;
-  };
+function valueChars(value: string): number {
+  return Math.max(MIN_VALUE_CHARS, [...value].length);
+}
+
+function ChangeIcon(props: { direction: DashboardChangeDirection }) {
   return (
-    <Show when={chart()} fallback={<p class="dashboard-card-unavailable">{t("dashboard.card.chartUnavailable")}</p>}>
-      {(ready) => {
-        const Chart = ready().view;
-        const drawn = (): JSX.Element => (
-          <Chart
-            spec={ready().parsed}
-            title={props.card.title}
-            fit={{ height: props.height, legend: props.card.rows > 1, narrow: props.card.cols === 1 }}
-          />
-        );
-        return (
-          <Show when={scrolled()} fallback={drawn()}>
-            <section class="dashboard-card-scroll" tabindex="0" aria-label={props.card.title}>
-              {drawn()}
-            </section>
-          </Show>
-        );
-      }}
-    </Show>
+    <Switch fallback={<Minus aria-hidden="true" />}>
+      <Match when={props.direction === "up"}>
+        <ArrowUp aria-hidden="true" />
+      </Match>
+      <Match when={props.direction === "down"}>
+        <ArrowDown aria-hidden="true" />
+      </Match>
+    </Switch>
   );
 }
 
-function CardBody(props: { card: DashboardCard; height: number; onOpenLink: (url: string) => void }) {
-  const body = () => props.card.body;
-  const chartSource = () => {
-    const value = body();
-    return value.kind === "chart" ? value.source : null;
+function StatChange(props: { change: DashboardStatChange }) {
+  const { t } = useText();
+  return (
+    <span class="dashboard-change" data-tone={props.change.tone}>
+      <ChangeIcon direction={props.change.direction} />
+      <span class="sr-only">{`${t(CHANGE_LABELS[props.change.direction])} `}</span>
+      {props.change.text}
+    </span>
+  );
+}
+
+type TrendSelection = {
+  index: () => number | null;
+  select: (index: number | null) => void;
+};
+
+function StatTrend(props: {
+  values: readonly number[];
+  stat: DashboardStatBody;
+  title: string;
+  selection: TrendSelection;
+}) {
+  const { t, format } = useText();
+  const Sparkline = useSparklineView();
+  if (!Sparkline) return null;
+  const rows = createMemo(() => {
+    const labels = props.stat.sparkline?.labels;
+    return props.values.map((value, index) => ({ value, label: labels?.[index] ?? format.number(index + 1) }));
+  });
+  const select = props.selection.select;
+  onCleanup(() => select(null));
+  return (
+    <div class="dashboard-trend openbot-chart-fit">
+      <Sparkline
+        data={rows()}
+        title={`${props.title} · ${t("dashboard.stat.trend")}`}
+        variant={props.stat.sparkline?.variant ?? "area"}
+        color="var(--dashboard-line)"
+        formatValue={(value) => dashboardTrendValue(value, props.stat.sparkline, format.number)}
+        onHoverChange={select}
+      />
+    </div>
+  );
+}
+
+function progressPercent(progress: DashboardStatProgress): number {
+  return Math.round(dashboardProgressShare(progress) * 100);
+}
+
+function ProgressMeter(props: { progress: DashboardStatProgress; label: string }) {
+  return (
+    <meter
+      class="sr-only"
+      aria-label={props.label}
+      min={0}
+      max={props.progress.max}
+      value={Math.min(props.progress.value, props.progress.max)}
+    />
+  );
+}
+
+function StatBar(props: { progress: DashboardStatProgress; label: string }) {
+  return (
+    <>
+      <ProgressMeter progress={props.progress} label={props.label} />
+      <div class="dashboard-bar" aria-hidden="true">
+        <div class="dashboard-bar-fill" style={{ width: `${progressPercent(props.progress)}%` }} />
+      </div>
+    </>
+  );
+}
+
+function StatRing(props: { progress: DashboardStatProgress; label: string }) {
+  return (
+    <>
+      <ProgressMeter progress={props.progress} label={props.label} />
+      <RingShape progress={props.progress} />
+    </>
+  );
+}
+
+function RingShape(props: { progress: DashboardStatProgress }) {
+  return (
+    <svg class="dashboard-ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle class="dashboard-ring-track" cx="18" cy="18" r={RING_RADIUS} pathLength="100" />
+      <circle
+        class="dashboard-ring-fill"
+        cx="18"
+        cy="18"
+        r={RING_RADIUS}
+        pathLength="100"
+        stroke-dasharray={`${progressPercent(props.progress)} 100`}
+        transform="rotate(-90 18 18)"
+      />
+    </svg>
+  );
+}
+
+function StatBody(props: { stat: DashboardStatBody; title: string; selection: TrendSelection }) {
+  const { format } = useText();
+  const reading = createMemo(() => dashboardTrendReading(props.stat, props.selection.index(), format.number));
+  const ring = () => (props.stat.progress?.shape === "ring" ? props.stat.progress : undefined);
+  const bar = () => (props.stat.progress?.shape === "bar" ? props.stat.progress : undefined);
+  const form = () => {
+    if (props.stat.trend) return "trend";
+    if (ring()) return "ring";
+    if (bar()) return "bar";
+    return "plain";
   };
+  return (
+    <div
+      class="dashboard-stat"
+      data-form={form()}
+      data-tone={props.stat.change?.tone}
+      style={{ "--dashboard-value-chars": Math.max(valueChars(props.stat.value), valueChars(reading().value)) }}
+    >
+      <div class="dashboard-stat-layout">
+        <div class="dashboard-stat-main">
+          <Show when={ring()}>{(progress) => <StatRing progress={progress()} label={props.title} />}</Show>
+          <div class="dashboard-stat-figure">
+            <div class="dashboard-stat-value">{reading().value}</div>
+            <Show when={props.stat.change || props.stat.caption}>
+              <div class="dashboard-stat-line" data-historical={reading().historical ? "" : undefined}>
+                <Show when={props.stat.change}>{(change) => <StatChange change={change()} />}</Show>
+                <Show when={props.stat.caption}>
+                  {(caption) => <span class="dashboard-stat-caption">{caption()}</span>}
+                </Show>
+              </div>
+            </Show>
+          </div>
+        </div>
+        <Show when={bar()}>{(progress) => <StatBar progress={progress()} label={props.title} />}</Show>
+        <Show when={props.stat.trend}>
+          {(values) => (
+            <StatTrend values={values()} stat={props.stat} title={props.title} selection={props.selection} />
+          )}
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+function NumbersBody(props: { numbers: DashboardNumbersBody }) {
+  const chars = () => Math.max(...props.numbers.items.map((item) => valueChars(item.value)));
+  return (
+    <div
+      class="dashboard-numbers"
+      data-count={props.numbers.items.length}
+      style={{ "--dashboard-value-chars": chars(), "--dashboard-number-count": props.numbers.items.length }}
+    >
+      <dl class="dashboard-number-list">
+        <For each={props.numbers.items}>
+          {(item) => (
+            <div class="dashboard-number">
+              <dt class="dashboard-number-label">{item.label}</dt>
+              <dd class="dashboard-number-value">{item.value}</dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </div>
+  );
+}
+
+function CardBody(props: {
+  card: DashboardCard;
+  selection: TrendSelection;
+  chart: ChatChartSpec | null;
+  showTable: boolean;
+  height: number;
+  onOpenLink: (url: string) => void;
+}) {
+  const body = () => props.card.body;
   const stat = () => {
     const value = body();
     return value.kind === "stat" ? value : null;
+  };
+  const numbers = () => {
+    const value = body();
+    return value.kind === "numbers" ? value : null;
   };
   const text = () => {
     const value = body();
@@ -428,18 +669,24 @@ function CardBody(props: { card: DashboardCard; height: number; onOpenLink: (url
   };
   const plotAttribute = () => (body().kind === "text" ? undefined : "");
   return (
-    <div class="dashboard-card-body" data-plot={plotAttribute()}>
-      <Show when={chartSource()}>
-        {(source) => <ChartBody card={props.card} source={source()} height={props.height} />}
+    <div class="dashboard-card-body" data-plot={plotAttribute()} data-kind={body().kind}>
+      <Show when={body().kind === "chart"}>
+        <DashboardChart
+          inCard
+          spec={props.chart}
+          showTable={props.showTable}
+          title={props.chart?.title ?? props.card.title}
+          fit={{
+            height: props.height,
+            legend: props.card.rows > 1,
+            narrow: props.card.cols === 1,
+          }}
+        />
       </Show>
       <Show when={stat()}>
-        {(value) => (
-          <div class="dashboard-stat">
-            <div class="dashboard-stat-value">{value().value}</div>
-            <Show when={value().caption}>{(caption) => <div class="dashboard-stat-caption">{caption()}</div>}</Show>
-          </div>
-        )}
+        {(value) => <StatBody stat={value()} title={props.card.title} selection={props.selection} />}
       </Show>
+      <Show when={numbers()}>{(value) => <NumbersBody numbers={value()} />}</Show>
       <Show when={text()}>
         {(value) => (
           <div class="dashboard-text message-markdown">
@@ -458,21 +705,49 @@ function CardBody(props: { card: DashboardCard; height: number; onOpenLink: (url
   );
 }
 
-function cardSource(agent: string | undefined, request: string | undefined, t: ReturnType<typeof useText>["t"]) {
-  if (agent && request) return t("dashboard.card.source", { agent, request });
-  return agent ?? request ?? "";
+function CardDetails(props: {
+  title: string;
+  updatedAt: string;
+  agent?: string | undefined;
+  request?: string | undefined;
+}) {
+  const { t, format } = useText();
+  const now = createClock();
+  const source = () => {
+    const updated = relativeTime(props.updatedAt, now(), format.locale);
+    return [props.agent, updated ? t("dashboard.updated", { time: updated }) : undefined].filter(Boolean).join(" · ");
+  };
+  return (
+    <>
+      <strong>{props.title}</strong>
+      <Show when={source()}>{(text) => <span>{text()}</span>}</Show>
+      <Show when={props.request}>
+        {(request) => <span class="dashboard-card-request">{t("dashboard.card.request", { request: request() })}</span>}
+      </Show>
+    </>
+  );
 }
 
 function DashboardGridCard(props: {
+  canChange: boolean;
   card: DashboardCard;
   grid: DashboardGrid;
   agentName: (agentId: string) => string | undefined;
+  onRefresh: DashboardViewProps["onRefresh"];
   onAskUpdate: ((card: DashboardCard) => void) | undefined;
   onOpenLink: (url: string) => void;
 }) {
-  const { t } = useText();
+  const { t, format } = useText();
   const agent = () => props.agentName(props.card.agentId);
-  const source = () => cardSource(agent(), props.card.request, t);
+  const chart = createMemo(() => dashboardCardChart(props.card));
+  const [index, select] = createSignal<number | null>(null);
+  const selection = { index, select };
+  const trendLabel = () => {
+    const body = props.card.body;
+    return body.kind === "stat" ? dashboardTrendReading(body, index(), format.number).label : undefined;
+  };
+  const [showTable, setShowTable] = createSignal(false);
+  const title = () => chart()?.title ?? props.card.title;
   const draggingAttribute = () => (props.grid.dragging() === props.card.id ? "" : undefined);
   const liveSize = () => {
     const size = props.grid.live();
@@ -498,66 +773,177 @@ function DashboardGridCard(props: {
     <div
       class="dashboard-slot"
       data-dashboard-card={props.card.id}
+      data-kind={props.card.body.kind}
       data-resizing={resizingAttribute()}
-      style={{ "grid-column": `span ${props.card.cols}`, "grid-row": `span ${props.card.rows}` }}
+      style={{ "--dashboard-cols": props.card.cols, "grid-row": `span ${props.card.rows}` }}
     >
       <article
         class="dashboard-card"
         data-dragging={draggingAttribute()}
         data-settling={settlingAttribute()}
-        aria-label={props.card.title}
+        aria-label={title()}
         style={cardStyle()}
         onTransitionEnd={(event) => {
           if (event.target === event.currentTarget) props.grid.settle(props.card.id);
         }}
       >
         <header class="dashboard-card-header">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            class="dashboard-grip"
-            aria-label={t("dashboard.card.move", { title: props.card.title })}
-            aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
-            onPointerDown={(event) => props.grid.startMove(event, props.card.id)}
-            onKeyDown={(event) => props.grid.moveKey(event, props.card.id)}
+          <LabelTooltip
+            class="dashboard-card-details"
+            content={
+              <CardDetails
+                title={title()}
+                updatedAt={props.card.updatedAt}
+                agent={agent()}
+                request={props.card.request}
+              />
+            }
           >
-            <GripVertical aria-hidden="true" />
-          </Button>
-          <div class="dashboard-card-titles">
-            <span class="dashboard-card-title">{props.card.title}</span>
-            <Show when={source()}>
-              <span class="dashboard-card-source">{source()}</span>
+            <LabelTooltipTrigger as="span" class="dashboard-card-title" tabindex={0}>
+              {title()}
+            </LabelTooltipTrigger>
+          </LabelTooltip>
+          <Show when={trendLabel()}>
+            {(label) => (
+              <bdi class="dashboard-trend-label" title={label()}>
+                {label()}
+              </bdi>
+            )}
+          </Show>
+          <div class="dashboard-card-tools">
+            <Show when={chart()}>
+              <DashboardChartToggle inCard showTable={showTable()} onToggle={() => setShowTable((shown) => !shown)} />
+            </Show>
+            <Show when={props.canChange}>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                class="dashboard-grip"
+                aria-label={t("dashboard.card.move", { title: title() })}
+                aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+                onPointerDown={(event) => props.grid.startMove(event, props.card.id)}
+                onKeyDown={(event) => props.grid.moveKey(event, props.card.id)}
+              >
+                <GripVertical aria-hidden="true" />
+              </Button>
+              <CardMenu
+                card={props.card}
+                title={title()}
+                agent={agent()}
+                onSize={(cols, rows) => props.grid.resize(props.card, cols, rows)}
+                onAskUpdate={askUpdate()}
+                onRemove={() => props.grid.remove(props.card.id)}
+              />
             </Show>
           </div>
-          <Show when={props.card.refresh}>{(refresh) => <RefreshMark failed={refresh().failure !== undefined} />}</Show>
-          <CardMenu
-            card={props.card}
-            agent={agent()}
-            onSize={(cols, rows) => props.grid.resize(props.card, cols, rows)}
-            onAskUpdate={askUpdate()}
-            onRemove={() => props.grid.remove(props.card.id)}
-          />
+          <Show
+            when={props.canChange && props.onRefresh}
+            fallback={
+              <Show when={props.card.refresh}>
+                {(refresh) => <RefreshMark failed={refresh().failure !== undefined} updatedAt={props.card.updatedAt} />}
+              </Show>
+            }
+          >
+            {(refresh) => <CardRefreshButton card={props.card} title={title()} onRefresh={refresh()} />}
+          </Show>
         </header>
-        <CardBody card={props.card} height={height()} onOpenLink={props.onOpenLink} />
-        <Button
-          variant="ghost"
-          class="dashboard-resize"
-          aria-label={t("dashboard.card.resize", { title: props.card.title })}
-          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
-          onPointerDown={(event) => props.grid.startResize(event, props.card)}
-          onKeyDown={(event) => props.grid.resizeKey(event, props.card)}
+        <CardBody
+          card={props.card}
+          selection={selection}
+          chart={chart()}
+          showTable={showTable()}
+          height={height()}
+          onOpenLink={props.onOpenLink}
         />
+        <Show when={props.canChange}>
+          <Button
+            variant="ghost"
+            class="dashboard-resize"
+            aria-label={t("dashboard.card.resize", { title: title() })}
+            aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+            onPointerDown={(event) => props.grid.startResize(event, props.card)}
+            onKeyDown={(event) => props.grid.resizeKey(event, props.card)}
+          />
+        </Show>
       </article>
     </div>
   );
 }
 
-function RefreshMark(props: Readonly<{ failed: boolean }>) {
+function CardRefreshButton(props: {
+  card: DashboardCard;
+  title: string;
+  onRefresh: (card: DashboardCard) => Promise<boolean>;
+}) {
+  const { t } = useText();
+  const [state, setState] = createSignal<"idle" | "running" | "done" | "failed">("idle");
+  let reset: number | undefined;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    window.clearTimeout(reset);
+  });
+  const automatic = () => props.card.refresh;
+  const busy = () => state() === "running" || state() === "done";
+  const failed = () => state() === "failed" || (state() === "idle" && automatic()?.failure !== undefined);
+  const status = () => {
+    if (state() === "running") return t("common.loading");
+    if (state() === "done") return t("common.refreshed");
+    if (state() === "failed") return t("common.refreshFailed");
+    if (failed()) return t("dashboard.card.autoUpdateFailed");
+    return t("common.refresh");
+  };
+  const refresh = async () => {
+    if (busy()) return;
+    window.clearTimeout(reset);
+    setState("running");
+    const ok = await props.onRefresh(props.card).catch(() => false);
+    if (disposed) return;
+    setState(ok ? "done" : "failed");
+    reset = window.setTimeout(() => setState("idle"), 1800);
+  };
+  return (
+    <LabelTooltip
+      class="dashboard-card-details"
+      content={<CardDetails title={status()} updatedAt={props.card.updatedAt} />}
+    >
+      <LabelTooltipTrigger
+        as={Button}
+        variant="ghost"
+        size="icon-xs"
+        class="dashboard-refresh-button"
+        aria-label={`${t("common.refresh")} · ${props.title}`}
+        aria-disabled={busy() ? "true" : undefined}
+        aria-description={
+          automatic() ? t(failed() ? "dashboard.card.autoUpdateFailed" : "dashboard.card.autoUpdate") : undefined
+        }
+        data-failed={failed() ? "true" : undefined}
+        data-transient={!automatic() && state() === "idle" ? "" : undefined}
+        loading={state() === "running"}
+        onClick={() => void refresh()}
+      >
+        <Switch>
+          <Match when={state() === "done"}>
+            <Check aria-hidden="true" />
+          </Match>
+          <Match when={failed()}>
+            <TriangleAlert aria-hidden="true" />
+          </Match>
+          <Match when={state() === "idle"}>
+            <RefreshCw aria-hidden="true" />
+          </Match>
+        </Switch>
+      </LabelTooltipTrigger>
+    </LabelTooltip>
+  );
+}
+
+function RefreshMark(props: Readonly<{ failed: boolean; updatedAt: string }>) {
   const { t } = useText();
   const label = () => t(props.failed ? "dashboard.card.autoUpdateFailed" : "dashboard.card.autoUpdate");
   const failedAttribute = () => (props.failed ? "true" : undefined);
   return (
-    <LabelTooltip content={label()}>
+    <LabelTooltip class="dashboard-card-details" content={<CardDetails title={label()} updatedAt={props.updatedAt} />}>
       <LabelTooltipTrigger
         as="span"
         class="dashboard-refresh-mark"
@@ -574,36 +960,229 @@ function RefreshMark(props: Readonly<{ failed: boolean }>) {
   );
 }
 
+function DashboardEmpty(props: { pagesEnabled: boolean }) {
+  const { t } = useText();
+  return (
+    <div class="dashboard-empty">
+      <span class="dashboard-empty-icon">
+        <LayoutDashboard aria-hidden="true" />
+      </span>
+      <h2 class="dashboard-empty-title">{t("dashboard.empty.title")}</h2>
+      <p class="dashboard-empty-text">{t("dashboard.page.empty")}</p>
+      <p class="dashboard-empty-label">{t("dashboard.empty.examples")}</p>
+      <ul class="dashboard-empty-examples">
+        <For each={EXAMPLE_REQUESTS.filter((key) => props.pagesEnabled || key !== "dashboard.empty.example.page")}>
+          {(key) => <li>{t(key)}</li>}
+        </For>
+      </ul>
+    </div>
+  );
+}
+
+function DashboardCards(props: DashboardViewProps & { grid: DashboardGrid }) {
+  const empty = () => props.loaded && props.cards.length === 0;
+  const fades = createScrollFades();
+  onSettled(() => fades.stop);
+  return (
+    <div class={["dashboard-scroll", fades.classes()]} ref={fades.bind} onScroll={fades.measure}>
+      <Show when={empty()}>
+        <DashboardEmpty pagesEnabled={props.pagesEnabled !== false} />
+      </Show>
+      <div
+        class="dashboard-grid"
+        ref={(element) => {
+          props.grid.attach(element);
+          fades.watch(element);
+        }}
+      >
+        <For each={props.grid.cards()} keyed={(card) => card.id}>
+          {(card) => (
+            <DashboardGridCard
+              canChange={props.canChange?.(card().agentId) !== false}
+              card={card()}
+              grid={props.grid}
+              agentName={props.agentName}
+              onRefresh={props.onRefresh}
+              onAskUpdate={props.onAskUpdate}
+              onOpenLink={props.onOpenLink}
+            />
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
+function DashboardPageArea(
+  props: DashboardViewProps & {
+    page: DashboardPageView;
+    draftFor: (id: string) => ReturnType<typeof createDashboardPageDraft>;
+    actionsMount: HTMLElement | undefined;
+  },
+) {
+  const readOnly = () => props.canChange?.(props.page.agentId) === false;
+  const openChat = () => {
+    const open = props.onOpenAgentChat;
+    if (!open) return undefined;
+    const agentId = props.page.agentId;
+    return () => open(agentId);
+  };
+  const makeMain = () => {
+    const make = props.onMakeMainPage;
+    if (!make || readOnly()) return undefined;
+    const pageId = props.page.id;
+    return () => make(pageId);
+  };
+  const setIcon = () => {
+    const set = props.onSetPageIcon;
+    if (!set || readOnly()) return undefined;
+    const pageId = props.page.id;
+    return (icon: DashboardPageIcon | null) => set(pageId, icon);
+  };
+  const publishing = (): DashboardPagePublishing | undefined => {
+    const publish = props.onPublishPage;
+    const unpublish = props.onUnpublishPage;
+    const copy = props.onCopyPageLink;
+    if (!publish || !unpublish || !copy) return undefined;
+    const pageId = props.page.id;
+    const publicUrl = props.page.publicUrl;
+    if (props.canPublishPages !== true && publicUrl === undefined) return undefined;
+    return {
+      canPublish: !readOnly() && props.canPublishPages === true,
+      busy: props.publishingPageId === pageId,
+      publicUrl,
+      protected: props.page.protected === true,
+      outdated: props.page.publicOutdated === true,
+      onPublish: (password) => publish(pageId, password),
+      onUnpublish: () => unpublish(pageId),
+      onCopy: copy,
+    };
+  };
+  return (
+    <Show when={readOnly() ? "read" : "write"} keyed>
+      {(mode) => (
+        <DashboardPageDocument
+          readOnly={mode === "read"}
+          draftState={mode === "read" ? createDashboardPageDraft() : props.draftFor(props.page.id)}
+          page={props.page}
+          agentName={props.agentName(props.page.agentId)}
+          onSend={(text) =>
+            readOnly() ? Promise.reject() : (props.onSendPageRequest?.(props.page, text) ?? Promise.resolve())
+          }
+          onRemove={() => {
+            if (!readOnly()) props.onRemovePage?.(props.page.id);
+          }}
+          main={props.page.id === props.mainPageId}
+          onMakeMain={makeMain()}
+          onSetIcon={setIcon()}
+          onOpenChat={openChat()}
+          onOpenLink={props.onOpenLink}
+          publishing={publishing()}
+          remoteContent={props.remoteContent}
+          htmlSource={props.pageSource}
+          actionsMount={props.actionsMount}
+          modelPicker={props.modelPicker?.(props.page.agentId)}
+        />
+      )}
+    </Show>
+  );
+}
+
 export function DashboardView(props: DashboardViewProps) {
   const { t } = useText();
   const grid = createDashboardGrid(props);
   const pageClass = () => (props.class ? `dashboard-page ${props.class}` : "dashboard-page");
-  const empty = () => props.loaded && props.cards.length === 0;
+  const pages = () => props.pages ?? [];
+  const drafts = new Map<string, ReturnType<typeof createDashboardPageDraft>>();
+  function draftFor(id: string) {
+    const existing = drafts.get(id);
+    if (existing) return existing;
+    const draft = createDashboardPageDraft();
+    drafts.set(id, draft);
+    return draft;
+  }
+  createEffect(
+    () =>
+      new Set(
+        pages()
+          .filter((page) => props.canChange?.(page.agentId) !== false)
+          .map((page) => page.id),
+      ),
+    (ids) => {
+      for (const [id, draft] of drafts) {
+        if (ids.has(id)) continue;
+        draft.dispose();
+        drafts.delete(id);
+      }
+    },
+  );
+  onCleanup(() => {
+    for (const draft of drafts.values()) draft.dispose();
+  });
+  const settled = () => props.loaded && props.pagesLoaded !== false;
+  const hasCards = () => !props.loaded || props.cards.length > 0;
+  const cardsTitle = createMemo(() => {
+    const count = props.cards.length;
+    return count > 0 ? t("dashboard.page.cards", { count }) : undefined;
+  });
+  const mainPageId = () => props.mainPageId ?? null;
+  const activePage = () => activeDashboardPageId(pages(), hasCards(), props.selectedPageId ?? null, mainPageId());
+  const [actionsMount, setActionsMount] = createSignal<HTMLElement>();
+  const shownPage = () => {
+    const page = props.page;
+    return page && page.id === activePage() ? page : null;
+  };
   return (
     <section class={pageClass()} aria-label={t("dashboard.page.title")}>
-      <PageHeader title={t("dashboard.page.title")} frame="window">
+      <PageHeader title={t("dashboard.page.title")} frame="window" class="dashboard-header">
+        <Show when={settled() && pages().length === 0 && cardsTitle()}>
+          {(count) => <span class="dashboard-title-count">{count()}</span>}
+        </Show>
+        <Show when={settled() && pages().length > 0}>
+          <DashboardTabs
+            pages={pages()}
+            mainPageId={mainPageId()}
+            activeView={activePage() ?? DASHBOARD_CARDS_VIEW}
+            cardsTitle={cardsTitle()}
+            control={props.tabs}
+            onSelect={(view) => props.onSelectPage?.(view)}
+          />
+        </Show>
+        <div class="dashboard-header-actions" ref={setActionsMount} />
         <OpenWindowButton onOpen={props.onOpenWindow} />
       </PageHeader>
-      <div class="dashboard-scroll">
-        <Show when={empty()}>
-          <div class="dashboard-empty">
-            <LayoutDashboard aria-hidden="true" />
-            <p>{t("dashboard.page.empty")}</p>
-          </div>
+      <div class="dashboard-tab-panel">
+        <Show when={props.onRetryPages}>
+          {(retry) => (
+            <div class="dashboard-empty" role="alert">
+              <p class="dashboard-empty-text">{t("dashboard.error.load")}</p>
+              <Button variant="outline" onClick={() => retry()()}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
         </Show>
-        <div class="dashboard-grid" ref={grid.attach}>
-          <For each={grid.cards()} keyed={(card) => card.id}>
-            {(card) => (
-              <DashboardGridCard
-                card={card()}
-                grid={grid}
-                agentName={props.agentName}
-                onAskUpdate={props.onAskUpdate}
-                onOpenLink={props.onOpenLink}
-              />
-            )}
-          </For>
-        </div>
+        <Show when={props.onRetryPages && props.loaded && props.pagesLoaded === false && props.cards.length > 0}>
+          <DashboardCards {...props} grid={grid} />
+        </Show>
+        <Show when={settled() && !props.onRetryPages}>
+          <Show
+            when={activePage() === null}
+            fallback={
+              <Show when={activePage()} keyed>
+                {(id) => (
+                  <Show when={shownPage()?.id === id && shownPage()}>
+                    {(page) => (
+                      <DashboardPageArea {...props} draftFor={draftFor} page={page()} actionsMount={actionsMount()} />
+                    )}
+                  </Show>
+                )}
+              </Show>
+            }
+          >
+            <DashboardCards {...props} grid={grid} />
+          </Show>
+        </Show>
       </div>
     </section>
   );

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { ProviderAccountStatus } from "@openbot/contracts/ipc";
+import type { AccountUsageLimit, ProviderAccountStatus } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Cause, Effect, Exit } from "effect";
 import { ConversationRuntime } from "../src/backend/agent/conversation-runtime";
@@ -43,11 +43,16 @@ if (process.argv[2] === "-p") {
   fs.appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify({
     pid: process.pid, home: null, key: process.env.GEMINI_API_KEY ?? null, event: "usage", target,
   }) + String.fromCharCode(10));
+  if (fs.existsSync(process.env.FAKE_AGY_VERIFY)) {
+    process.stderr.write("Error: Eligibility check failed: Verify your account to continue." + String.fromCharCode(10));
+    process.exit(1);
+  }
+  if (fs.existsSync(process.env.FAKE_AGY_OFFLINE)) process.exit(1);
   const resetIn = fs.existsSync(process.env.FAKE_AGY_RESET_IN) ? Number(fs.readFileSync(process.env.FAKE_AGY_RESET_IN, "utf8")) : 0;
   const resetTime = resetIn > 0 ? new Date(Date.now() + resetIn).toISOString() : "${FAR_RESET}";
   process.stdout.write(JSON.stringify({
     status: "SUCCESS", num_turns: 0, conversation_id: "",
-    command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets: [
+    command: { name: "usage", data: { groups: process.env.FAKE_AGY_NO_USAGE ? [] : [{ name: "Gemini Models", buckets: [
       { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.5, reset_time: resetTime },
     ] }] } },
   }) + String.fromCharCode(10));
@@ -191,10 +196,19 @@ interface Report {
   pool?: { error: string; savedPoolIgnored: boolean; turnedOff: boolean };
   idleUsage?: { processesStarted: number };
   idleReset?: { resetPassed: boolean; usageReads: number; processesStarted: number; freshReading: boolean };
+  idleVerify?: Record<
+    "unverified" | "waiting" | "verified",
+    { sent: number; reading: boolean; verifyAccount: boolean }
+  >;
+  idleOffline?: Record<
+    "afterReconnect" | "offline" | "recovered",
+    { sent: number; reading: boolean; verifyAccount: boolean; failed: boolean }
+  >;
   busyReconnect?: { error: string; loggedOut: boolean; agentProcessKept: boolean };
   reconnect?: { logoutFirst: boolean; agentProcessStopped: boolean; accountState: string | undefined };
   remove?: { folderLeft: boolean; rows: number };
   signInAgain?: { googleRequests: string[]; stored: number; accountState: string | undefined };
+  unreadAccount?: { accountState: string | undefined; limit: AccountUsageLimit | null; otherReading: boolean };
   firstAccountTokens?: { legacyUnchanged: boolean; importedUnchanged: boolean };
   noSecondImport?: { tokenAtStart: boolean | undefined; tokenFile: boolean; legacyUnchanged: boolean };
   otherSignIn?: { tokenFile: boolean; marker: boolean; legacyUnchanged: boolean; started: boolean };
@@ -217,6 +231,8 @@ const root = await mkdtemp(join(tmpdir(), "openbot-antigravity-accounts-e2e-"));
 const log = join(root, "agy.jsonl");
 const approve = join(root, "approve");
 const resetIn = join(root, "reset-in");
+const verifyFlag = join(root, "verify");
+const offlineFlag = join(root, "offline");
 const defaultHome = join(root, "default-gemini");
 const defaultData = join(defaultHome, "antigravity-acp");
 const report: Report = { passed: false };
@@ -224,6 +240,8 @@ const savedEnvironment = { GEMINI_HOME: process.env.GEMINI_HOME };
 process.env.FAKE_AGY_LOG = log;
 process.env.FAKE_AGY_APPROVE = approve;
 process.env.FAKE_AGY_RESET_IN = resetIn;
+process.env.FAKE_AGY_VERIFY = verifyFlag;
+process.env.FAKE_AGY_OFFLINE = offlineFlag;
 process.env.FAKE_AGY_FREE_HOME = defaultHome;
 process.env.GEMINI_HOME = defaultHome;
 delete process.env.OPENBOT_ANTIGRAVITY_PATH;
@@ -472,6 +490,20 @@ try {
   };
   assert.deepEqual(report.accountUsage.googleRequests, [], "the usage read sends nothing to Google");
   assert.equal(report.accountUsage.reading, true, "the account shows its Gemini plan usage");
+  assert.equal(runtime.remainingForBackground("antigravity", account.id, "gemini-fake"), 50);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 11 * 60_000;
+    const cached = await runCauseEffect(runtime.accountUsage());
+    assert.ok(cached.limits.some((limit) => limit.accountId === account.id && limit.secondary?.usedPercent === 50));
+    assert.equal(
+      runtime.remainingForBackground("antigravity", account.id, "gemini-fake"),
+      null,
+      "an idle usage poll cannot renew the quota for a background check",
+    );
+  } finally {
+    Date.now = realNow;
+  }
   const accountToken = await realpath(join(accountHome, "antigravity-acp", TOKEN_FILE));
   assert.ok(report.accountUsage.tokenLinks.length > 0, "the Antigravity CLI read the usage");
   assert.ok(
@@ -562,6 +594,69 @@ try {
   assert.equal(report.idleReset.processesStarted, 0, "the read starts no agent process");
   assert.ok(report.idleReset.freshReading, "the ring shows the new reading, not the expired one");
 
+  const idleRuntime = runtime;
+  const clockNow = Date.now;
+  let skewMs = 0;
+  const readAfter = async (minutes: number) => {
+    skewMs += minutes * 60_000;
+    const before = count(await entries(), "usage");
+    const usage = await runCauseEffect(idleRuntime.accountUsage());
+    const limit = usage.limits.find((entry) => entry.accountId === account.id);
+    return {
+      sent: count(await entries(), "usage") - before,
+      reading: Boolean(limit?.primary || limit?.secondary),
+      verifyAccount: limit?.readFailedReason === "accountVerification",
+      failed: limit?.readFailed === true,
+    };
+  };
+  Date.now = () => clockNow() + skewMs;
+  try {
+    await writeFile(verifyFlag, "");
+    const unverified = await readAfter((Date.parse(FAR_RESET) - clockNow()) / 60_000 + 1);
+    await rm(verifyFlag);
+    const waiting = await readAfter(0.5);
+    const verified = await readAfter(0.5 + 1 / 60);
+    report.idleVerify = { unverified, waiting, verified };
+  } finally {
+    Date.now = clockNow;
+  }
+  assert.ok(report.idleVerify.unverified.verifyAccount, "an idle account shows that Google must verify it");
+  assert.equal(report.idleVerify.waiting.sent, 0, "no read half a minute after the failed read");
+  assert.equal(
+    report.idleVerify.verified.sent,
+    1,
+    "an idle account reads again one minute after a verification failure",
+  );
+  assert.ok(report.idleVerify.verified.reading && !report.idleVerify.verified.verifyAccount);
+
+  await writeFile(verifyFlag, "");
+  await runCauseEffect(runtime.signInProviderAccountOnHost("antigravity", account.id, openPage));
+  skewMs = 0;
+  Date.now = () => clockNow() + skewMs;
+  try {
+    const afterReconnect = await readAfter(0);
+    await rm(verifyFlag);
+    await writeFile(offlineFlag, "");
+    const offline = await readAfter(1 + 1 / 60);
+    await rm(offlineFlag);
+    const recovered = await readAfter(10 + 1 / 60);
+    report.idleOffline = { afterReconnect, offline, recovered };
+  } finally {
+    Date.now = clockNow;
+  }
+  assert.ok(
+    report.idleOffline.afterReconnect.verifyAccount,
+    "the account with no reading shows that Google must verify it",
+  );
+  assert.ok(
+    report.idleOffline.offline.sent === 1 && report.idleOffline.offline.failed,
+    "an offline read replaces the verification failure",
+  );
+  assert.ok(
+    report.idleOffline.recovered.sent === 1 && report.idleOffline.recovered.reading,
+    "an idle account with no reading reads again after an offline failure",
+  );
+
   await runCauseEffect(runtime.removeProviderAccount("antigravity", account.id));
   report.remove = { folderLeft: await exists(accountHome), rows: accountRows(runtime)?.length ?? 0 };
   assert.equal(report.remove.folderLeft, false);
@@ -577,6 +672,28 @@ try {
   assert.deepEqual(report.signInAgain.googleRequests, [], "the sign-in check sends nothing to Google");
   assert.equal(report.signInAgain.stored, 1);
   assert.equal(report.signInAgain.accountState, "connected");
+
+  const [readAccount] = store.list("antigravity");
+  process.env.FAKE_AGY_NO_USAGE = "1";
+  await runCauseEffect(runtime.signInProviderAccountOnHost("antigravity", null, openPage));
+  delete process.env.FAKE_AGY_NO_USAGE;
+  const unread = store.list("antigravity").find((stored) => stored.id !== readAccount?.id);
+  assert.ok(readAccount && unread);
+  const unreadUsage = await runCauseEffect(runtime.accountUsage());
+  report.unreadAccount = {
+    accountState: accountRows(runtime)?.find((row) => row.id === unread.id)?.state,
+    limit: unreadUsage.limits.find((limit) => limit.accountId === unread.id) ?? null,
+    otherReading: unreadUsage.limits.some(
+      (limit) => limit.accountId === readAccount.id && (limit.primary || limit.secondary),
+    ),
+  };
+  assert.equal(report.unreadAccount.accountState, "connected");
+  assert.deepEqual(
+    report.unreadAccount.limit,
+    { id: "antigravity", accountId: unread.id, primary: null, secondary: null, readFailed: true },
+    "a connected account with no usage reading stays in Usage as not read",
+  );
+  assert.ok(report.unreadAccount.otherReading, "the other account keeps its reading");
 
   report.firstAccountTokens = {
     legacyUnchanged: (await readFile(join(defaultData, LEGACY_TOKEN_FILE), "utf8")) === defaultLegacy,

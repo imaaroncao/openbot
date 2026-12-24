@@ -58,7 +58,7 @@ export const messages = {
   "provider.action.signIn": "התחברות",
   "provider.action.apiKey": "מפתח API",
   "provider.action.signInWithCode": "התחברות עם קוד",
-  "provider.action.signInMainlandChina": "התחברות עם {site} (סין)",
+  "provider.action.signInWithCodeAt": "התחברות עם קוד ({site})",
   "provider.action.pasteAddress": "הדבקת הכתובת",
   "provider.aria.download": "הורדת {name}",
   "provider.aria.cancel": "ביטול {name}",
@@ -114,6 +114,10 @@ export const messages = {
   "provider.useApp.description":
     "ההתחברות ל-{name} חוזרת למחשב שהתחיל אותה, ולשונית דפדפן לא יכולה לקבל אותה. יש לחבר את {name} באפליקציית OpenBot. האפליקציה משלימה את ההתחברות בעצמה.",
   "provider.useApp.download": "הורדת האפליקציה",
+  "provider.region.title": "איפה חשבון {name} שלך?",
+  "provider.region.description": "יש לבחור את האתר שבו נוצר חשבון {name}.",
+  "provider.region.mainlandChina": "{site} (סין)",
+  "provider.region.global": "{site} (גלובלי)",
   "provider.picker.noEndpoints": "אין נקודות קצה עדיין",
   "provider.picker.customCounts": "{endpoints} · {agents}",
   "provider.picker.agentModel": "מודל הסוכן",
@@ -181,6 +185,7 @@ export const messages = {
   "provider.effort.xhigh": "גבוה מאוד",
   "provider.effort.max": "מרבי",
   "provider.effort.ultra": "אולטרה",
+  "provider.effort.persistent": "מתמשך",
   "provider.museKey.title": "מפתח Meta API עבור Muse",
   "provider.museKey.description": "אפשר לשמור מפתח Meta API במארח, או להתחבר באמצעות ה-CLI של Muse.",
   "provider.museKey.label": "מפתח Meta API",
@@ -192,7 +197,7 @@ export const messages = {
   "provider.geminiKey.label": "מפתח Gemini API",
   "provider.claudeKey.title": "מפתח Anthropic API",
   "provider.claudeKey.description":
-    "אפשר לשמור מפתח Anthropic API במארח. Anthropic מחייבת כל בקשה בקרדיט ה-API של המפתח, ולא במינוי Claude. כדי להשתמש בו עבור סוכן, יש לבחור את חשבון מפתח ה-API בתפריט המודל של הסוכן. כש-Claude לא מחובר, כל הסוכנים משתמשים במפתח.",
+    "אפשר לשמור מפתח Anthropic API במארח. Anthropic מחייבת כל בקשה בקרדיט ה-API של המפתח, ולא במינוי Claude. כדי להשתמש בו עבור סוכן, יש לבחור את חשבון מפתח ה-API בתפריט המודל של הסוכן. אם מעולם לא הייתה התחברות אל Claude, או לאחר ניתוק שלו, כל הסוכנים משתמשים במפתח. אם ההתחברות אל Claude פגה, הסוכנים בחשבון הזה נעצרים עד להתחברות מחדש.",
   "provider.claudeKey.label": "מפתח Anthropic API",
   "provider.codexKey.title": "התחברות עם מפתח OpenAI API",
   "provider.codexKey.description":
@@ -218,6 +223,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "כל חשבון Cursor אחרי הראשון משתמש במפתח API. יש ליצור מפתח בלוח הבקרה של Cursor, תחת Integrations, ולהדביק אותו כאן. המפתח נשמר במארח.",
   "provider.cursorKey.label": "מפתח Cursor API",
+  "provider.openCodeAccountKey.title": "הוספת חשבון OpenCode Go",
+  "provider.openCodeAccountKey.description":
+    "כל חשבון OpenCode אחרי הראשון משתמש במפתח OpenCode Go. צרו מפתח במסוף OpenCode והדביקו אותו כאן. המפתח נשמר במחשב הזה.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "כל חשבון OpenCode אחרי הראשון משתמש במפתח OpenCode Go. צרו מפתח במסוף OpenCode והדביקו אותו כאן. המפתח נשמר במארח.",
   "provider.inceptionKey.title": "מפתח Inception API",
   "provider.inceptionKey.description":
     "אפשר לשמור מפתח Inception API במחשב הזה כדי להשתמש במודלים של Mercury. OpenBot מריץ אותם ב-Pi CLI שהוא מוריד.",
@@ -331,6 +341,8 @@ export const messages = {
   "provider.settings.removeCredentials": "OpenBot מוחק את ההתחברות של החשבון הזה מהמחשב הזה.",
   "provider.settings.disconnectTitle": "לנתק את {name}?",
   "provider.settings.disconnectOthers": "שאר החשבונות של {provider} ימתינו עד שתחבר את {provider} שוב.",
+  "provider.settings.disconnectBackup":
+    "{agents} ישתמשו במודל גיבוי אם יש אחד מוכן. אחרת הם לא יוכלו לפעול עד שתתחבר שוב.",
   "provider.settings.disconnectLocal":
     "OpenBot מנתק את {provider} במחשב הזה. גם ה-CLI של {provider} בטרמינל שלך מתנתק.",
   "provider.settings.disconnectHost": "OpenBot מנתק את {provider} בשרת.",
@@ -346,10 +358,13 @@ export const messages = {
   "provider.settings.geminiKeyReplacesAccount":
     "מפתח Gemini API שמור משמש במקום התחברות עם Google. כדי להשתמש בתוכנית Google ובמודלים שלה, הסר את המפתח.",
   "provider.settings.claudeKeyInUse":
-    "Anthropic מחייבת את קרדיט ה-API של המפתח, ולא את מינוי Claude. יש לבחור את חשבון מפתח ה-API בתפריט המודל של סוכן. כש-Claude לא מחובר, כל הסוכנים משתמשים במפתח.",
+    "Anthropic מחייבת את קרדיט ה-API של המפתח, ולא את מינוי Claude. יש לבחור את חשבון מפתח ה-API בתפריט המודל של סוכן. אם מעולם לא הייתה התחברות אל Claude, או לאחר ניתוק שלו, כל הסוכנים משתמשים במפתח. אם ההתחברות אל Claude פגה, הסוכנים בחשבון הזה נעצרים עד להתחברות מחדש.",
   "provider.settings.codexKeyInUse":
     "ChatGPT משתמש במפתח הזה, ולא בתוכנית ChatGPT שלך. OpenAI מחייבת כל בקשה במפתח. השימוש בתוכנית לא מוצג.",
   "provider.settings.codexKeyAlternative": "או להתחבר עם מפתח OpenAI API. OpenAI מחייבת כל בקשה במפתח.",
+  "provider.settings.claudeKeyAlternative":
+    "או להשתמש במפתח Anthropic API. הוא עובד בלי תוכנית Claude, ו-Anthropic מחייבת כל בקשה למפתח.",
+  "provider.settings.claudePlanHint": "כניסה ל-Claude דורשת תוכנית Claude שכוללת את Claude Code.",
   "provider.settings.museKeyInUse": "Muse משתמש במפתח הזה, לא בהתחברות שלך. כדי להשתמש בהתחברות, יש להסיר את המפתח.",
   "provider.settings.addKey": "הוספת מפתח",
   "provider.settings.changeKey": "החלפת מפתח",
@@ -377,6 +392,16 @@ export const messages = {
   "provider.settings.cacheExpiryCompactionDescription":
     "כשצ׳אט עם הקשר של 100K טוקנים או יותר לא פעיל עם מטמון של שעה, הסוכן מכווץ את ההקשר לפני שהמטמון פג. כך ההודעה הבאה לא קוראת שוב את כל ההקשר בלי מטמון.",
   "provider.settings.cacheExpiryCompactionLoadFailed": "לא ניתן לטעון את הגדרת הכיווץ של השרת הזה.",
+  "provider.settings.suggestions": "הצעות",
+  "provider.settings.promptSuggestions": "הצעה להודעה הבאה",
+  "provider.settings.promptSuggestionsDescription":
+    "אחרי תשובה של סוכן, תיבת הכתיבה יכולה להציג הצעה להודעה הבאה. לחצו על Tab כדי להשתמש בה. כל הצעה משתמשת בבקשה קצרה נוספת למודל.",
+  "provider.settings.promptSuggestionsLoadFailed": "לא ניתן לטעון את הגדרת ההצעות של השרת הזה.",
+  "provider.settings.voice": "קול",
+  "provider.settings.voiceAudio": "שליחת קול כשמע",
+  "provider.settings.voiceAudioDescription":
+    "בשיחה קולית, המודל שומע את ההקלטה שלך, ולא רק את התמלול. ההקלטה נשלחת יחד עם התמלול, כך שהמודל יכול לתקן שגיאות בתמלול.",
+  "provider.settings.voiceAudioLoadFailed": "לא ניתן לטעון את הגדרת הקול של השרת הזה.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "שימוש בהגדרות Claude Code שלי",
   "provider.settings.claudeUserSetupDescription":

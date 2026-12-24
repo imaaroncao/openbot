@@ -1,4 +1,5 @@
 import { INGRESS_RESUME_TOKEN_LENGTH_LIMIT } from "@openbot/contracts/signal-protocol/ingress-resume";
+import { MCP_RELAY_CHUNK_BYTES_LIMIT, MCP_RELAY_HOST_STATUSES } from "@openbot/contracts/signal-protocol/mcp-relay";
 import {
   type SignalClientMessage,
   type SignalServerMessage,
@@ -56,6 +57,7 @@ const signalMessageTypeSchema = z.enum([
   "ice-candidate",
   "ice-restart",
   "turn-refresh",
+  "team-relay-request",
   "disconnect",
   "slack-delivery-result",
   "webhook-delivery-result",
@@ -63,6 +65,7 @@ const signalMessageTypeSchema = z.enum([
   "telegram-call",
   "queued-delivery-ack",
   "watch-delivery-result",
+  "mcp-delivery-result",
   "ingress-routes",
 ]);
 
@@ -159,6 +162,8 @@ const signalClientMessageSchema = z.discriminatedUnion("type", [
       peer: z.enum(["host", "client", "ingress"]),
       token: z.string().min(1).max(INGRESS_RESUME_TOKEN_LENGTH_LIMIT),
       multiplex: z.boolean().optional(),
+      teamRelay: z.boolean().optional(),
+      peerClients: z.boolean().optional(),
       waitForHost: z.boolean().optional(),
       slackRoute: z.string().min(1).max(8_192).optional(),
       discordRoute: z.string().min(1).max(8_192).optional(),
@@ -168,6 +173,7 @@ const signalClientMessageSchema = z.discriminatedUnion("type", [
       queueKey: z.string().max(128).optional(),
       webhookFormats: z.array(z.string().min(1).max(64)).max(8).optional().catch(undefined),
       watchRelay: z.boolean().optional(),
+      mcpRelay: z.boolean().optional(),
       goAway: z.boolean().optional(),
       resumeFrom: z.string().min(1).max(8_192).optional(),
       ingressResume: z.boolean().optional(),
@@ -199,6 +205,11 @@ const signalClientMessageSchema = z.discriminatedUnion("type", [
     version: z.literal(1),
     connectionId: identifierSchema,
     channel: channelSchema,
+  }),
+  z.object({
+    type: z.literal("team-relay-request"),
+    version: z.literal(1),
+    connectionId: identifierSchema,
   }),
   z.object({
     type: z.literal("turn-refresh"),
@@ -270,6 +281,17 @@ const signalClientMessageSchema = z.discriminatedUnion("type", [
       .string()
       .refine((value) => isWatchRelaySealed(value, WATCH_RELAY_REPLY_SEALED_LIMIT))
       .optional(),
+  }),
+  z.object({
+    type: z.literal("mcp-delivery-result"),
+    version: z.literal(1),
+    requestId: identifierSchema,
+    status: z.literal(MCP_RELAY_HOST_STATUSES),
+    bodyBase64: z
+      .base64()
+      .max(Math.ceil(MCP_RELAY_CHUNK_BYTES_LIMIT / 3) * 4)
+      .optional(),
+    more: z.boolean().optional(),
   }),
   telegramCallSchema,
 ]) satisfies z.ZodType<SignalClientMessage>;

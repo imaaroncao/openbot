@@ -4,14 +4,12 @@ import {
   CHANNEL_FOLDER_LIMIT,
   type ChannelFolderChange,
   type ChannelFolderList,
+  isWholeDrivePath,
 } from "@openbot/contracts/ipc";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Folder from "lucide-react-native/icons/folder";
-import Plus from "lucide-react-native/icons/plus";
-import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import { useState } from "react";
 import {
   alertFolderFailure,
@@ -30,6 +28,7 @@ import { LoadFailedView } from "@/shared/components/states/state-views";
 import { haptics } from "@/shared/lib/haptics";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
+import { Folder, Plus, TriangleAlert } from "@/shared/ui/icons";
 
 export interface ChannelFolderTarget {
   serverId: string;
@@ -196,7 +195,10 @@ function folderRefusal(change: ChannelFolderChange): string | null {
   if (change.outcome !== "refused") return null;
   const folder = agentFolderName(change.path);
   if (change.refusal === "limit") return text.t("mobile.agent.folders.limit", { count: CHANNEL_FOLDER_LIMIT });
-  if (change.refusal === "protected") return text.t("mobile.agent.folders.protected", { folder });
+  if (change.refusal === "protected")
+    return isWholeDrivePath(change.path)
+      ? text.t("mobile.agent.folders.wholeDrive", { folder })
+      : text.t("mobile.agent.folders.protected", { folder });
   return text.t("mobile.agent.folders.missing", { folder });
 }
 

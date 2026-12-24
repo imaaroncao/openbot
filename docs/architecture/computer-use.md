@@ -1,5 +1,164 @@
 # Computer Use and remote desktop
 
+## Read selected text aloud
+
+Turn on Read selected text aloud in Settings > Keyboard. Select text in an app and click
+the speaker. The pop-up expands to show a waveform and a Stop reading button.
+The waveform follows the speech volume. The pop-up contracts and closes when reading
+stops. If you use Reduce Motion, the size changes without an animation.
+You can scroll, move a window, select other text or switch apps or workspaces while OpenBot reads
+the original text. The player stays in place. Drag the waveform to move it. Close
+hides the player for the rest of the reading. The shortcut can still stop it.
+
+Click the gear to open Read selected text aloud in Keyboard settings. The pop-up closes
+and playback continues. You can change the shortcut, select one of ten local voices and
+set the speed from 0.75× to 2×. A speed change takes effect immediately. A voice change
+starts the current part again. A part can contain several short sentences.
+
+The reader starts with the speed and local voice in Voice settings. When you change
+either value, OpenBot saves both choices on this computer for selected text only.
+The controls do not change how OpenBot reads chat replies.
+
+You can also press Option+Shift+R on Mac or Alt+Shift+R on Windows
+and Linux to start or stop reading. OpenBot saves this setting on the computer. It works
+with a local or joined workspace. The active server has no role in the request.
+
+The main process checks selection ranges and bounds with macOS Accessibility or Windows
+UI Automation. On X11 it checks for changes to the primary selection and for text formats.
+The pop-up appears near the selection or the pointer. It does not take focus.
+On desktops that cannot place a window above other apps, use the shortcut. Some apps
+do not expose the selected text or its position.
+
+`DesktopShortcut` registers each global shortcut. Only the main window can configure
+`SelectionSpeech`, request audio for an active reading, send its volume or report its end.
+Only the current pop-up can send its width or an action for the visible state. It can
+start or stop reading, open settings or close. It receives a state ID, the reading and
+closing states, the position of the small pop-up inside the player and the volume
+from the speech meter. It never receives the selected text or audio.
+The main window stops sending levels when the pop-up closes.
+
+Only a click on Read aloud or the global shortcut starts a text request. For a click,
+the main process checks that the selection still matches the pop-up. OpenBot does not
+simulate Copy or read the regular clipboard. You can select up to 100,000 characters
+(measured in UTF-16 code units). For a longer selection, OpenBot asks you to select less text.
+OpenBot masks secrets and detects the language. If the language is unsupported, the
+reader stops and shows a message.
+If the model is missing, OpenBot downloads and verifies Supertonic 3 before it sends the
+text to the main window.
+
+OpenBot starts playback as soon as the first part is ready. It groups short sentences
+and divides long ones at punctuation or spaces where possible. It prepares one part at
+a time until it has about 12 seconds of playback in the queue at the selected speed.
+OpenBot shortens the silence at the start and end of each part. At 2× speed, the model
+uses the same five denoising steps as the start of a voice reply. OpenBot discards the
+audio for each part after playback.
+
+Each `selectionSpeech.speak` request must have the active reading ID. The main process uses
+the selected voice, the detected language and `VoiceSpeechService.speakLocal`. A voice
+change cancels pending requests and assigns a new reading ID. The window discards
+queued audio and uses the text that remains in memory.
+The chat voice provider and voice server settings have no effect on the reader.
+Stop reading or a second shortcut press cancels pending speech. Editing a shortcut leaves
+the current reading active. The app stops reading and checking the selection when the
+computer sleeps or the feature is off. On macOS and Windows it also stops on screen lock.
+
+Run `bun scripts/selection-speech-e2e.ts --allow-mutations` with the development app open.
+If both default shortcuts are free, add `--swap-shortcuts` to exchange the two global
+shortcuts and check Reset all.
+On a Mac with the local speech runtime, add `--mac-selection`.
+The app needs Accessibility access. The test process needs permission
+to send keyboard events. The test selects text in a separate test window. It checks the
+pop-up, the waveform, the settings link, the shortcut, all stop controls, focus and the
+clipboard change count. It scrolls the source, moves its window and changes the
+selection while the original text plays. It changes the speed and voice during playback
+and checks the saved choices after a reload. It starts and stops a 100,000-character selection, checks
+that a longer selection does not play and reads a list of short lines to the end.
+It mutes the test audio after the meter.
+With `--cloud-replies`, the test selects ElevenLabs for replies. Use a development profile
+without an ElevenLabs API key. The test restores the voice and shortcut settings and writes
+`.openbot-build/selection-speech/report.json`.
+Use `--service=test-client` for the joined desktop. The report then goes to
+`.openbot-build/selection-speech-joined/report.json`.
+
+Run `bun run test:voice-speech --fresh-model` to test the first download in a temporary
+directory. The test changes the chat voice provider during the download and checks
+that a second reading reuses the model.
+
+## Ask about the screen
+
+The desktop shortcut and menus start `ScreenAskWindowController` in the main process. It uses
+`ScreenCapturer` to get one frame of the display under the pointer. This action does not start
+the Computer Use driver or send input to the other app. Only the main frame of the current
+selection window can take the image from the controller, and it can take it only once.
+The selector uses native pixels for a frame of up to 8,847,360 pixels and a PNG up to 20 MiB.
+Larger frames use the size limit of the screen capture tool.
+
+The renderer finds flat areas and text lines in a smaller copy. A user can also draw, move, or
+resize a rectangle. The renderer maps the rectangle to image pixels and rounds the edges inward.
+The editor records marks in the coordinate system of the original picture. The preview and the
+PNG use the same drawing code. Solid covers replace the pixels after the other marks. The thumbnail
+comes from the finished PNG canvas. The first message includes the crop as a normal attachment.
+Later questions use the same main chat without another capture.
+
+The main renderer supplies the available agents and indicates which ones show their main chat.
+When the Agent Dock can show the main chat on that display, it opens the chat. The dock uses
+the attachment preview of the current server, including when you open the chat again.
+An agent can appear in the dock for this chat without a change to the saved agents. A different
+open chat, a side thread, a search result, or an unavailable dock keeps the reply in a floating
+window. **Open main chat** shows the main thread in OpenBot.
+
+The main renderer sends messages to the floating window from the first question onward. It uses
+the delivery ID that the chat stores. If the main chat shows older messages, the renderer reads
+the latest page separately. The main process checks the sender window and the chat target.
+Closing the window ends the subscription. A server change closes the window and clears the draft.
+A display change, screen lock, or sleep clears the draft and closes the window. If a send is in
+progress, the window stays hidden until the send finishes. It then closes without opening the reply.
+If the selector loses focus before the user presses Send, the window closes immediately. The main
+process can restore only the question text for the same server and agent for 60 seconds.
+If the selector loses focus during a send, the window stays hidden until delivery.
+The desktop client uses the existing message and attachment operations on a joined server.
+
+The default shortcut is Option+Space on Mac and Alt+Q on Windows and Linux.
+The development app adds Shift to each default so that it can run alongside the installed app.
+
+On a Mac, the first selection after Screen Recording access shows a centered card. It explains
+which part of the screen the agent receives and lets the user change the shortcut. The user
+can drag outside the card or choose **Select an area** to clear the center. The desktop profile records
+that the card appeared only after the selector opens. A failed capture does not count.
+The card stays hidden when the shortcut is off. Only the current selection window can
+preview a shortcut. When it closes, the controller restores the workspace shortcut.
+Settings > Keyboard uses the same recorder and device preferences as the other shortcuts.
+The recorder pauses the global shortcut while it listens for keys. The main process accepts
+only supported keys and modifiers. It builds the Electron accelerator itself. The renderer
+saves a new shortcut after successful registration. Turning it off keeps the selected keys.
+If the default screen shortcut is in use, **Reset all** keeps the current screen shortcut
+and resets the other shortcuts.
+The OpenBot icon in the Mac menu bar shows the active shortcut beside **Ask about the screen**.
+The action also works with the shortcut off. It leaves the foreground app in place for capture.
+When a remote user or an agent controls the computer, the stop actions stay at the top.
+
+On macOS, Electron can register the same shortcut in several processes. Each OpenBot instance
+therefore holds a nonblocking exclusive lock for its shortcut in the user’s temporary directory.
+The empty file name contains a hash of the accelerator. The system releases the lock when the
+file closes or the process exits. Other apps can still use the same shortcut on macOS.
+
+To test a change, open an agent chat in a development profile and run
+`bun scripts/screen-ask-shortcut-e2e.ts --allow-mutations`. The test restores the preferences.
+On Mac, add `--menu-bar` to open the selector from the native menu with the shortcut off.
+This check needs the menu bar icon, Accessibility access for the test process and Screen Recording
+access for the app. It cancels the selection without saving or sending the image.
+Use `--service=test-client` for the joined client. Add `--default-in-use` if a second instance
+holds the default and the test client uses a custom shortcut. The test then checks that
+Reset keeps the previous shortcut. Reports go to `.openbot-build/screen-ask-shortcut-<service>/`.
+
+To check the crop and delivery, start `bun run dev:test-client` and select a test agent on the
+local host. Run `bun scripts/screen-ask-e2e.ts --agent=<id> --allow-mutations` for the host.
+Add `--service=test-client` to run it from the joined desktop. Each run sends two questions about
+a generated calendar. It checks the dock preview, a drawn arrow, and all covered pixels in the saved image.
+It also checks the cleanup of unused attachments after a retry and a rejected send.
+It does not capture the desktop. The reports go to `.openbot-build/screen-ask-e2e/` and
+`.openbot-build/screen-ask-joined-e2e/`.
+
 ## Computer Use
 
 Computer Use is `cua-driver`, a third-party MIT binary, and OpenBot owns how it runs.
@@ -50,12 +209,11 @@ with no error. Codex staleness needs no separate signal, because
 `toolFingerprint` already folds the MCP entries and a changed fingerprint forces a replacement
 session. `onMcpServerChanged` is what refreshes the agent runtimes, which deactivates every
 stored provider session: the next turn starts a new one, which keeps the public thread and loses
-what the provider held privately. So it reports two moments only — the entry appearing on a start a
-user asked for, and the daemon dying under OpenBot. It is quiet for a grant given while the daemon
-serves, which changes the state and not the tool set; for the startup warm-up, which settles the
-entry the stored sessions already had; and for the stop at teardown, which happens at order 55,
-before the agent service at 110, and would otherwise deactivate on every quit the sessions the next
-run is meant to resume.
+what the provider held privately. OpenBot sends the event when the user starts or restarts the driver or
+when the daemon stops unexpectedly. If the driver is available, the refresh waits for background
+work to finish. If the driver is gone, the refresh takes effect at once. A permission change that
+keeps the driver running does not change the tool set. Startup and shutdown do not send the event,
+so OpenBot can resume stored sessions on the next start.
 
 `capabilities.computerUse` is pushed by main from the daemon's own permission answer. It is no
 longer probed from Codex `plugin/list`, which is why the capability now reports the same state for
@@ -123,6 +281,46 @@ session is live. When the agent has named no window yet, no rim shows. OpenBot n
 front window as a guess: on a shared desktop that is often the user's own window, also on another
 display (#17288).
 
+### Signed-in Chrome profiles
+
+Open the Chrome window for the account and tell the agent which window or account to use.
+The OpenBot browser stays the default for other sites. The Chrome extension keeps its own
+tab sharing and approval rules.
+
+**Use signed-in browser profiles** in Settings > Computer Use is on by default. Only the main
+window on the computer that runs Chrome can change it. The main process saves the choice in
+`cua-driver-home/openbot-browser-profile-access.json`. A missing file uses the default.
+An unreadable or invalid file gives no access. Each change restarts the driver. Only a new
+daemon can receive the `--grant existing-profile` option. The driver stays in standard mode.
+A restart closes active Computer Use connections. The provider receives the usual tool refresh
+to reconnect its MCP proxy.
+
+The grant applies to all agents with Computer Use on this computer, including an agent that
+the user lets operate this computer through `user_computer`. A joined server cannot change the
+switch. The agent uses `get_browser_state` and follows the driver's setup request for
+`browser_prepare` with the same process, window and session and the `existing_profile` strategy.
+On a shared computer, this call can use up to 60 seconds of unused approval time in addition
+to the usual 90 seconds. The host deadline stays the same.
+The driver can enable remote debugging in Chrome. It checks which process owns the connection.
+The agent must stop on refusal. Turning the switch off closes the connection and prevents a new
+attachment. It does not sign the user out.
+
+To turn remote debugging on, the driver opens a setup tab and must recognize the tab strip and the
+address field. It refuses with `browser_wrong_target_refused` when it cannot, for example with side
+tabs on Windows (trycua/cua#8860) or a large side panel on macOS (#36100). The driver's own hint then
+points to another window, which does not help. `withBrowserSetupHint`
+(`src/main/cua-driver-browser-setup.ts`) replaces that hint in the answer: the agent asks the person
+to turn on remote debugging at `chrome://inspect/#remote-debugging`, then tries one more time. The
+driver opens no setup tab when remote debugging is already on, so the tab layout has no effect. The
+driver also does not turn it off at the end, so the hint says how the person can. The tap runs on the
+computer that has the browser, so an agent on a joined server gets the same hint. Check it with
+`bun run test:computer-use-browser-setup`.
+
+On macOS, run `bun run prepare:cua-driver` and `bun scripts/computer-use-chrome-e2e.ts`.
+The check opens a temporary Chrome profile with a local test sign-in. It checks refusal, access,
+persistence and revocation. Add `--allow-mutations` to let the driver enable remote debugging
+in the test window. The report is `.openbot-build/computer-use-chrome/report.json`.
+
 ### One session for each agent
 
 Each agent gets its own MCP configuration (`mcpServerConfig(agentId)`) and its own tap socket
@@ -136,30 +334,104 @@ cost one read. The highlight event sends a list of placements, each with the age
 no agent session is known (a provider that uses the shared configuration), the old single rim of
 `chooseTarget` shows.
 
+Each placement of an agent session also has `agent`: the agent name and its avatar head color
+(`avatarHeadColor`, `#rrggbb`). The preload refuses a placement whose color is not `#rrggbb`, so the
+value is safe in a CSS variable. When 2 or more placements have an agent, the overlay draws each rim
+in the agent color (#18681). A `click`, `type_text` or other action on an `element_token` moves no pointer.
+For it, the tap keeps the pid, `window_id`, scope (`query`, `max_depth`, `max_elements`) and row
+roles of each `get_window_state` answer, keyed by driver session and snapshot id (at most 64). Then
+it reads the same window again in its own driver session `openbot-agent-cursor`, with
+`tree_format: "elements"`, so the agent's snapshot stays valid. When the row has the same role, the
+cursor goes to the center of the element frame. The tap reads only the newest element, and a click
+at a point that comes after it wins. While an agent has no cursor, its name shows in the top right corner of its rim instead. The rim clip
+also hides this name under a window that covers the target. One agent keeps the accent color on its
+rim and shows no name there. The cursor always looks like the agent cursor of the screen ask
+selection: the same arrow image in the agent color (`agentPointerImage`), and the agent name in a tag
+18 px below and to the right of the tip, which goes to the other side near a screen edge.
+
+The cursor moves on a minimum-jerk path with a small bow (`agent-cursor-motion.ts`). The time of a
+move grows with the log of its distance (Fitts' law), from 160 ms to 950 ms. When the target changes
+during a move, the next move starts with the current speed and direction, so the cursor turns and
+does not stop. The overlay draws the cursor relative to its window rim, so it moves with a window
+that the user drags and does not start a new move. When the cursor goes, it fades out at its last
+place. When it comes back, it moves from that place. A small ring in the agent color shows a press:
+a `click` or an element action, not `move_cursor` or `scroll`. The tap time of the press goes to the
+overlay as `pressedAt`, so a second click at the same point shows a second ring, and a ring after a
+move shows only when the cursor arrives. With reduced motion, the cursor jumps and shows no ring.
+
+The agent works in the background, so the target window is often under a window of the user. The
+cursor uses the same `covered` areas as the rim as holes in its clip path, so it does not draw over a
+window that covers the target. The agent instructions tell the agent to work in the background and
+to call `bring_to_front` or `set_window_frame` only when the task needs it. The `background_unavailable`
+rule already limits `delivery_mode foreground`. Element actions also reach covered and minimized
+windows. The rule is short because `check:agent-context` holds the instruction bytes at their
+baseline.
+
+The highlight controller sends the placements to an overlay when they change, and again each second
+(`RESEND_AFTER_MS`), so an overlay page that loads again gets them. It reads
+`list_windows` every 33 ms while the placements change, and every 100 ms after 1 s with no change. Each
+tool call of an agent wakes it at once, so a click does not wait for the slower poll.
+`scripts/computer-use-cursor-motion-e2e.ts` measures these rules on the `AgentCursorMotion` story,
+with a covering "Mail" window, and writes its report to
+`.openbot-build/computer-use-cursor-motion-e2e/`.
+
+The driver lets only one `type_text` at a time into one app process. It refuses a second one at once
+with `input_busy`, also when two agents type into two windows of the same app, and the model must
+then try again. A `type_text` that names only an `element_token` has no pid in the request, so the
+tap sends all `type_text` calls, also those in `run_steps`, one at a time across the agents. A
+`type_text` waits until the previous one has its answer, then the tap sends it. The calls after it on
+the same connection wait with it, so their order stays the same. Typing takes about 1 s, so the wait
+is short. A wait ends after 30 s (`TYPING_WAIT_MAX_MS`): then the tap sends the call, and the driver can
+refuse it with `input_busy` as before. When the agent that waits is stopped, its call gets the stopped
+answer at once. `bun run test:computer-use-shared-app-typing` (macOS, Accessibility, TextEdit) types from
+two agents into two TextEdit documents at the same time, through the tap and straight to the driver.
+
 The tray or menu bar menu shows a "Computer Use" heading and a "Stop <agent name>" item for each
 active session, up to `COMPUTER_USE_TRAY_LIMIT` (10). The other sessions go in a "More agents"
 submenu. "Stop all Computer Use" shows when 2 or more agents work. The tray stays while a session is
 active, also when the app does not keep running in the background.
 
 A stop (`stopAgentComputerUse`) does not stop the turn and does not reset the agent or its thread.
-The tap sends `session_end` for the agent's driver sessions on a separate connection, and keeps the
-proxy's sockets open: when the tap closes them, the proxy stops and the provider gets
-"Not connected". Each later tool call of that agent gets a local refusal
+The tap calls the driver's `end_session` tool for each driver session that the agent used, the unnamed
+one and each `session` name, on a separate connection. This runs the driver's cleanup: it releases a
+held mouse button and ends the agent's own recording, but not the recording of another agent. The tap
+does not send `session_end`: the driver reads it as "the proxy has closed" and then refuses each name
+from that proxy, also in `start_session` (#25276). The tap keeps the proxy's sockets open: when it
+closes them, the proxy stops and the provider gets "Not connected". Each later tool call of that agent gets a local refusal
 (`error.computerUse.stoppedByUser`) in answer order, and does not reach the driver. The agent
 reads the refusal and continues without Computer Use. The tap follows the agent's running threads
 from the `turn-started` and `turn-completed` events. A stop applies to the threads that run at the
-time of the stop, and ends when the last of them completes without a continuation. Another thread
-of the same agent that ends does not end the stop. When the agent runs no turn, a stop does nothing,
-so a late menu click cannot refuse the next turn. When the stop ends, at the
-agent's next tool call, the tap first sends `start_session` with the old session ID on the proxy's
-connection, which revives the session, and drops that answer. A `session_begin` from another
-connection does not revive it.
+time of the stop, and ends when the last of them completes without a continuation. A driver restart keeps the stop in effect.
+Another thread of the same agent that ends does not end the stop. When the agent runs no turn, a stop does nothing,
+so a late menu click cannot refuse the next turn. When the stop ends, the
+tap sends `start_session` on the proxy's connection before the agent's next call in each session that
+the stop ended, and drops that answer. It does this until one succeeds, because the driver refuses it
+while a call from before the stop still runs. The driver keeps a name that `end_session` ended after
+its proxy closes, so the tap keeps the names for each agent: a new provider process, or the next
+session on a shared computer, can use the old name. A session that the agent ended itself stays ended.
+The driver lets one connection end the session of another. So the tap ends only sessions that the
+agent's own live proxies use: it forgets a name when the driver refuses it, because another agent can
+hold it, and when the proxy that used it closes, because another agent can take it over.
+A `session_begin` from another connection does not revive a session.
+
+When the user turns off Computer Use in the agent's settings, `AgentService` sends the same stop
+(`stopComputerUse`), so a running turn loses Computer Use at once. The next turn starts without
+the Computer Use server. Turning Computer Use on again during that turn does not end the stop.
+`bun run test:computer-use-side-thread` checks that only a change from on to off sends the stop.
 
 A stop stays on the host. A joined server's agent uses the server's display, which the client user
 does not see. The chat Stop of the client already stops that turn through the Team API. A client
 tray item would need a new Team API capability for a display that the client does not show.
 
-On macOS, drivers 0.52.9 and 0.69.1 keep no screenshot frame after a read that ends in
+The pinned driver is 0.78.0. On Windows, drivers before 0.76.1 wait with no limit for the app to answer
+a click on an element. An app that does not answer holds the driver's one input lane, so each later
+click or key also times out after 150 s (#35846). Since trycua/cua#9434 the click waits at most 4 s.
+`invoke_menu` still has no limit (#19136). Do not pin 0.79.3 to 0.84.0 as they are: with them,
+`scripts/computer-use-stop-e2e.ts` finds no "Stop" item for a working agent in the tray, and from
+0.81.1 `scripts/cua-driver-foreground-input-e2e.ts` cannot type into an Electron window on Linux X11
+(`foreground_unavailable`). Run both scripts before you pin a newer driver.
+
+On macOS, drivers 0.52.9 to 0.78.0 keep no screenshot frame after a read that ends in
 `ax_window_unresolved`: the window exists, but no accessibility window claims it, as with Premiere
 Pro. Every pixel action on that window is then refused as `window_never_read`, also in the
 foreground, and a new full read does the same again (#14480, upstream trycua/cua#6755). A
@@ -167,7 +439,7 @@ screenshot-only read (`include_accessibility_tree: false`, `include_screenshot: 
 accessibility result to fail, so the driver keeps its frame. The agent instructions name that read
 on macOS. When a driver release with trycua/cua#8117 is pinned, the rule can go.
 
-Drivers 0.52.9 and 0.69.1 read an empty `screenshot_out_file` as a file path: `get_window_state` then takes a
+Drivers 0.52.9 to 0.78.0 read an empty `screenshot_out_file` as a file path: `get_window_state` then takes a
 screenshot also with `include_screenshot: false`, fails to write the PNG to `""`, and fails the
 whole read, accessibility tree included (#18369). Some models send `""` for each optional string. So
 the tap reads every request line on every platform and removes `screenshot_out_file` when it is
@@ -178,7 +450,7 @@ is. When a driver release reads an empty path as no path, the rewrite can go.
 On a Linux desktop where the driver uses its X11 routes (an X11 session, or XWayland without
 `CUA_DRIVER_RS_ENABLE_WAYLAND`) and no separate agent display is set, the tap sends every input
 call in the foreground. Background input on X11 adds an XInput2 master pointer and keyboard that
-drivers 0.52.9 and 0.69.1 keep until the X server exits, and while it exists Chromium and Electron windows,
+drivers 0.52.9 to 0.78.0 keep until the X server exits, and while it exists Chromium and Electron windows,
 OpenBot included, get no keys from the user's keyboard (#15359, upstream trycua/cua#7930). The tap
 reads which tools take `delivery_mode` from the tool list, sets `delivery_mode: "foreground"` on
 calls to those tools and on each `run_steps` step that names a mode, and leaves a request line that
@@ -189,7 +461,39 @@ runs the real driver behind the tap on Xvfb and checks that typed text reaches a
 and that no extra master device appears. When a driver release fixes trycua/cua#7930, the rewrite
 can go.
 
-iPhone Mirroring (`com.apple.ScreenContinuity`) drops the window routes of drivers 0.52.9 and 0.69.1 on macOS 26,
+On a Linux desktop where the driver uses its Wayland routes (`cuaDriverDrivesWayland`), drivers
+0.41.3 to 0.82.1 start one libei worker for each process and hold its Remote Desktop portal session
+for the life of the process. When the compositor closes that session, the worker drops the EIS
+connection and does not open a new one, so each later click, key or scroll times out with
+`foreground_timeout` until the process ends (#10082). When the portal refuses a new session, for
+example while GNOME locks the screen, the worker exits and each later input fails with
+`libei worker channel closed` or `libei worker reply channel closed`. The tap marks each input call,
+also a `run_steps` call with an input step, and reports its answer to the runtime as worked, failed,
+lost (`foreground_timeout`, or a libei or EIS error) or dead (a closed worker channel).
+
+The runtime restarts the driver 1 s after the answer goes to the agent, in two cases:
+
+- A lost input after an input worked in this process, when the driver's portal restore token
+  (`cua-driver/libei-persistent.token` in the config folder) was written after this process
+  started. The driver writes a new token after each start that the user or a saved grant allows,
+  so this process has a live session and no consent dialog can be open. A token from before the
+  process can be revoked, and then a click can time out while the dialog is open: a restart would
+  close it. After a restart, the runtime waits for a working input before it restarts again.
+- A dead worker, when a token exists. The portal request has ended, so no dialog is open. A
+  dead-worker restart can come 60 s after the last restart, and each one doubles that gap, up to
+  30 min. Only a token that the driver wrote again after the last dead-worker restart, which proves
+  that a new portal session started, sets the gap back to 60 s. A working input does not: an
+  element click works through accessibility also while the worker is dead. Thus a locked screen
+  does not restart the driver on each click, and input comes back after the unlock. When the user
+  cancels the dialog of a revoked grant, the dialog comes back less and less often.
+
+The new process reads the saved token, so no consent dialog shows while that grant is valid. The
+restart closes active Computer Use connections, as above, so the agent gets Computer Use back after
+the tool refresh, usually in its next turn. The driver does not resend the failed action.
+`scripts/computer-use-wayland-input-restart-e2e.ts` checks these rules with a fake driver. When a
+driver release opens a new portal session after a lost one, the restart can go.
+
+iPhone Mirroring (`com.apple.ScreenContinuity`) drops the window routes of drivers 0.52.9 to 0.78.0 on macOS 26,
 and the driver answers `unverifiable` (#14837). A background click stamps the screen point, which
 the mirror does not map to the phone (upstream trycua/cua#4920; #5492 changes this only on macOS 27).
 A foreground window click is posted to the pid, and the mirror takes no pid-posted tap. Only the
@@ -203,6 +507,17 @@ HID report state and misses a press shorter than one report, so the daemon gets
 mirroir-mcp 50 ms for the same reason. A longer hold also suits an `NSButton` tracking loop, which
 the driver's own note says can miss a shorter one. When a driver release fixes the window routes,
 the rule can go.
+
+### Agents of a joined server
+
+An agent of a joined server can use Computer Use on the member's desktop through `user_computer`
+(`client-computer-use-v1`, see [Agents on the member's computer](integrations.md#agents-on-the-members-computer)).
+`RemoteComputerUse` (`src/main/client-computer-use.ts`) opens one driver client for each server agent,
+on the tap socket of the session ID `remote:<serverId>:<agentId>`
+(`CuaDriverRuntime.computerUseAddress`). The tap thus lists it with the local sessions, and the rim,
+the cursor, the press rings and the name tag work the same. The name and the color come from the
+command; the highlight and the tray read them with `label`. A remote session also keeps the display
+awake while it is active. Stop in the tray ends the session and the next call asks again.
 
 ### Agent display on a server
 
@@ -256,8 +571,9 @@ need this: tini signals only OpenBot.
 
 Because the driver draws no cursor, its motion styles do not apply. The renderer plays the driver's
 `adaptive` style itself (`agent-cursor-motion.ts`, a port of the driver's `trajectory.rs`): a Fitts
-min-jerk glide, or a wide swoop for a move over 900 points. The tap does not delay a request, so the
-cursor shows where an action went, from 180 ms to about 1.1 s after the driver acts.
+min-jerk glide with a gentle bow, as "Cursor motion" above says. The tap delays only a `type_text` that waits for another
+one, so the cursor shows where an action went, from 160 ms to about 950 ms after the driver acts. The workflow builder
+cursor uses the same planner.
 
 On macOS the daemon gets `CUA_DRIVER_KEEP_DISPLAY_AWAKE=0`, and OpenBot keeps the display awake
 itself. The tap starts before the daemon, and the daemon gets the variable only when the tap listens:

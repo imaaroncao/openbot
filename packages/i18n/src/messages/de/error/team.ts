@@ -54,6 +54,8 @@ export const messages = {
   "error.team.routeNotFound": "Route nicht gefunden.",
   "error.team.requestFailed": "Anfrage fehlgeschlagen.",
   "error.team.tooManySignInAttempts": "Zu viele Anmeldeversuche. Versuche es später erneut.",
+  "error.team.newAddressSignInLimit":
+    "Diese E-Mail-Adresse hat noch kein OpenBot-Konto und bekommt daher nur wenige Anmeldecodes. Versuche es später erneut.",
   "error.team.clientUpdateRequired": "Aktualisiere diesen OpenBot-Client, bevor du dich mit diesem Host verbindest.",
   "error.team.hostUpdateRequired": "Aktualisiere OpenBot auf dem Host, bevor du dich verbindest.",
   "error.team.serverSafeMode": "Dieser Server ist im abgesicherten Modus, weil OpenBot darauf nicht startet.",
@@ -71,6 +73,7 @@ export const messages = {
   "error.team.channelDeleteUnsupported": "Diese Verbindung unterstützt das Löschen von Kanälen nicht.",
   "error.team.routineCheckScriptsUnsupported":
     "Prüfskripte für Routinen werden von dieser Verbindung nicht unterstützt.",
+  "error.team.routineEndTimesUnsupported": "Endzeiten für Routinen werden von dieser Verbindung nicht unterstützt.",
   "error.team.historyDeleteUnsupported": "Diese Verbindung unterstützt das Löschen des Verlaufs nicht.",
   "error.team.channelTaskCancelUnsupported": "Diese Verbindung unterstützt das Abbrechen von Kanalaufgaben nicht.",
   "error.team.membersCannotDeleteChannels": "Mitglieder können keine Kanäle löschen.",
@@ -82,12 +85,16 @@ export const messages = {
   "error.team.agentHideUnsupported": "Diese Verbindung unterstützt das Ausblenden von Agenten nicht.",
   "error.team.agentColorsUnsupported": "Diese Verbindung unterstützt keine Agentenfarben.",
   "error.team.agentVoicesUnsupported": "Diese Verbindung unterstützt keine Agentenstimmen.",
+  "error.team.voiceAudioUnsupported": "Diese Verbindung kann keine Sprachaufnahmen an Modelle senden.",
+  "error.team.spokenMessagesUnsupported": "Diese Verbindung kann keine Nachrichten aus einem Sprachanruf senden.",
   "error.team.chatColorsUnsupported": "Diese Verbindung unterstützt keine Chatfarben.",
   "error.team.routineRunPlaceUnsupported": "Diese Verbindung kann nicht ändern, wo eine Routine läuft.",
   "error.team.routinePauseReasonsUnsupported": "Diese Verbindung kann nicht zeigen, warum eine Routine pausiert ist.",
   "error.team.activeQueuesUnsupported": "Diese Verbindung kann die Warteschlangen aller Agenten nicht anzeigen.",
   "error.team.routinesOnceUnsupported": "Diese Verbindung kann keine Routinen speichern, die einmal laufen.",
   "error.team.routineRunCommandUnsupported": "Diese Verbindung kann den Ausführungsbefehl einer Routine nicht liefern.",
+  "error.team.routineCalendarUnsupported": "Diese Verbindung kann den Routinenplan nicht laden.",
+  "error.team.routineCalendarInvalid": "Die Anfrage für den Routinenplan ist ungültig.",
   "error.team.threadQueueUnsupported": "Diese Verbindung kann die Warteschlange eines Nebenthreads nicht anzeigen.",
   "error.team.threadRequestsUnsupported":
     "Diese Verbindung kann die Anfragen eines Nebenthreads an andere Agenten nicht anzeigen.",
@@ -106,6 +113,8 @@ export const messages = {
   "error.team.sidebarFoldersUnsupported": "Diese Verbindung unterstützt keine Ordner in Ordnern.",
   "error.team.libraryFoldersUnsupported": "Diese Verbindung unterstützt keine Bibliotheksordner.",
   "error.team.dashboardUnsupported": "Diese Verbindung unterstützt das Dashboard nicht.",
+  "error.team.customWidgetsUnsupported": "Diese Verbindung unterstützt keine Home-Bildschirm-Widgets.",
+  "error.team.dashboardPagesUnsupported": "Diese Verbindung unterstützt keine Dashboard-Seiten.",
   "error.team.workflowFoldersUnsupported": "Diese Verbindung unterstützt keine Workflow-Ordner.",
   "error.team.agentNotificationLevelsUnsupported":
     "Dieser Server kann keine eigene Benachrichtigungsstufe pro Agent speichern. Aktualisiere OpenBot auf dem Computer, auf dem er läuft.",
@@ -121,6 +130,7 @@ export const messages = {
   "error.team.contextCompactUnsupported": "Das Komprimieren des Kontexts wird von dieser Verbindung nicht unterstützt.",
   "error.team.messageDeleteUnsupported": "Diese Verbindung unterstützt das Löschen von Nachrichten nicht.",
   "error.team.workspaceDirectoryUnsupported": "Diese Verbindung unterstützt das Anzeigen von Ordnern nicht.",
+  "error.team.spreadsheetCellsUnsupported": "Diese Verbindung unterstützt das Bearbeiten von Tabellen nicht.",
   "error.team.conversationFileSearchUnsupported": "Diese Verbindung unterstützt das Suchen von Dateien nicht.",
   "error.team.threadMessageSearchUnsupported": "Diese Verbindung unterstützt das Suchen in Nebenthreads nicht.",
   "error.team.sideQuestionUnsupported": "Diese Verbindung unterstützt keine Nebenfragen.",
@@ -128,6 +138,9 @@ export const messages = {
     "Dieser Server unterstützt keine Codex-Live-Sprache. Aktualisiere OpenBot auf dem Computer, auf dem er läuft.",
   "error.team.geminiLiveVoiceUnsupported":
     "Dieser Server unterstützt keine Gemini-Live-Sprache. Aktualisiere OpenBot auf dem Computer, auf dem er läuft.",
+  "error.team.clientComputerUnsupported":
+    "Dieser Server unterstützt keine geteilten Computer. Aktualisiere OpenBot auf dem Computer, auf dem er läuft.",
+  "error.team.clientComputerCommandUnknown": "Der Agent wartet nicht mehr auf diese Aktion auf deinem Computer.",
   "error.team.routineFlowsUnsupported":
     "Dieser Server unterstützt keine Routinenabläufe. Aktualisiere OpenBot auf dem Computer, auf dem er läuft.",
   "error.team.routineCanvasTooLarge":
@@ -153,6 +166,8 @@ export const messages = {
   "error.team.localServersUnsupported": "Diese Verbindung unterstützt keine Server auf diesem Computer.",
   "error.team.routineResultsUnsupported": "Diese Verbindung unterstützt keine Ziele für Routinen.",
   "error.team.agentMemoryLimitUnsupported": "Diese Verbindung unterstützt das Erinnerungslimit der Agenten nicht.",
+  "error.team.agentMemoryArchiveUnsupported":
+    "Dieser Server kann keine Erinnerungen archivieren. Aktualisiere den Server.",
   "error.team.agentFoldersUnsupported": "Diese Verbindung unterstützt die Ordner der Agenten nicht.",
   "error.team.channelFoldersUnsupported": "Diese Verbindung unterstützt die Ordner von Kanälen nicht.",
   "error.team.folderUnavailable": "Dieser Ordner ist auf dem Host-Computer nicht verfügbar.",
@@ -167,6 +182,8 @@ export const messages = {
     "Diese Verbindung unterstützt die Komprimierungsgröße für diesen Anbieter nicht.",
   "error.team.cacheExpiryCompactionUnsupported":
     "Diese Verbindung unterstützt das Komprimieren vor Ablauf des Caches nicht.",
+  "error.team.backgroundCompactionUnsupported": "Diese Verbindung unterstützt die Komprimierung im Hintergrund nicht.",
+  "error.team.promptSuggestionsUnsupported": "Diese Verbindung unterstützt keine Vorschläge für die nächste Nachricht.",
   "error.team.mediaApprovalCreditsUnsupported": "Diese Verbindung unterstützt die Credit-Freigabegrenze nicht.",
   "error.team.mediaApprovalCreditsInvalid": "Gib eine ganze Zahl an Credits von 0 bis 100.000 ein.",
   "error.team.googleAppsUsageUnsupported": "Diese Verbindung unterstützt die Nutzung von Google-Apps nicht.",

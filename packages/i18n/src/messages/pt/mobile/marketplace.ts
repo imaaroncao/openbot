@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "Instalado",
   "mobile.marketplace.row.installed": "{name}, instalado",
   "mobile.marketplace.empty": "Nada encontrado. Limpe o filtro ou mude a busca.",
+  "mobile.marketplace.emptySearch": "Nada encontrado. Mude a busca.",
+  "mobile.marketplace.library.title": "Habilidades neste servidor",
+  "mobile.marketplace.library.loadFailed": "Não foi possível carregar as habilidades deste servidor.",
   "mobile.marketplace.loadFailed": "Não foi possível carregar a loja.",
   "mobile.marketplace.loadMore": "Carregar mais",
   "mobile.marketplace.installFailed": "A instalação não foi concluída.",
@@ -110,6 +113,7 @@ export const messages = {
   "mobile.marketplace.app.connected": "Conectado",
   "mobile.marketplace.app.connectedHint":
     "Seus agentes podem usar este app. Gerencie-o nas configurações de MCP do servidor.",
+  "mobile.marketplace.app.connectAgainHint": "O servidor mantém o login. Para adicionar o app, repita o mesmo passo.",
   "mobile.marketplace.app.connectFailed": "Não foi possível conectar o app.",
   "mobile.marketplace.app.linkInvalid": "Use um link https em {hostname}.",
   "mobile.marketplace.app.docs": "Obter chave",

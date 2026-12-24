@@ -1,9 +1,14 @@
+import { FEEDBACK_CHECK_CAPABILITY } from "@openbot/contracts/feedback";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import { isMessageReaction } from "@openbot/contracts/ipc";
-import { isString } from "@openbot/contracts/runtime-values";
+import { canAdministerServer, isMessageReaction, type SendMessageInput } from "@openbot/contracts/ipc";
+import { type DynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { AGENT_MEET_CAPABILITY, TEAM_HISTORY_EXTENT_CAPABILITY } from "@openbot/contracts/team-protocol/current";
 import { CONVERSATION_READS_SYNC_COLLECTION } from "@openbot/contracts/team-protocol/sync-collections";
+import { AGENT_MESSAGES_SYNC_LOG } from "@openbot/contracts/team-protocol/sync-logs";
+import { syncName } from "@openbot/contracts/team-protocol/sync-v1";
 import { TEAM_PROTOCOL_V3 } from "@openbot/contracts/team-protocol/v3";
 import { sourceText } from "@openbot/i18n/source";
+import { meetActionSupported, meetCommand } from "@openbot/team-client/meet-transcript";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import type { TeamApiAgents } from "./dependencies";
 import { HttpError } from "./http-error";
@@ -14,6 +19,7 @@ import {
   type TeamApiRequestContext,
 } from "./request-context";
 import {
+  type AgentListing,
   conversationForCapabilities,
   markerExclusionsForCapabilities,
   memberSender,
@@ -22,6 +28,7 @@ import {
   pageAnchor,
   pageLimit,
   readJson,
+  readListedAgentBody,
   requireListedAgent,
   stringArray,
   stringField,
@@ -29,16 +36,17 @@ import {
 } from "./request-helpers";
 
 export interface AgentConversationRouteDependencies {
-  agents: Pick<
-    TeamApiAgents,
-    | "listAgents"
-    | "readConversationFor"
-    | "readConversationPageFor"
-    | "markConversationRead"
-    | "markConversationUnread"
-    | "sendMessage"
-    | "setMessageReaction"
-  >;
+  agents: AgentListing &
+    Pick<
+      TeamApiAgents,
+      | "meetEnabled"
+      | "readConversationFor"
+      | "readConversationPageFor"
+      | "markConversationRead"
+      | "markConversationUnread"
+      | "sendMessage"
+      | "setMessageReaction"
+    >;
 }
 
 export async function routeAgentConversation(
@@ -48,17 +56,25 @@ export async function routeAgentConversation(
 ): Promise<RouteOutcome> {
   const { method, url, request, member, protocol, capabilities, json, empty } = context;
 
-  if (method === "GET" && action === "conversation") {
+  if (method === "GET" && (action === "conversation" || action === "conversation-page")) {
     requireListedAgent(agents, agentId);
-    const conversation = await runCauseEffect(agents.readConversationFor(agentId, member.id));
-    return json(200, conversationForCapabilities(conversation, capabilities));
-  }
-  if (method === "GET" && action === "conversation-page") {
-    requireListedAgent(agents, agentId);
+    if (action === "conversation") {
+      const conversation = await runCauseEffect(agents.readConversationFor(agentId, member.id));
+      return json(200, conversationForCapabilities(conversation, capabilities));
+    }
     const anchor = pageAnchor(url);
     const exclusions = markerExclusionsForCapabilities(capabilities);
     for (let limit = pageLimit(url); ; limit = Math.floor(limit / 2)) {
-      const page = await runCauseEffect(agents.readConversationPageFor(agentId, member.id, anchor, limit, exclusions));
+      const page = await runCauseEffect(
+        agents.readConversationPageFor(
+          agentId,
+          member.id,
+          anchor,
+          limit,
+          { ...exclusions, history: capabilities.has(TEAM_HISTORY_EXTENT_CAPABILITY) ? "exact" : "cursor" },
+          capabilities.has(FEEDBACK_CHECK_CAPABILITY) && url.searchParams.get("chat") === "1" ? "chat" : "background",
+        ),
+      );
       const bytes = Buffer.byteLength(JSON.stringify(page));
       if (bytes <= WEBRTC_FRAME_BODY_BUDGET) return json(200, page);
       if (limit === 1) {
@@ -81,15 +97,13 @@ export async function routeAgentConversation(
     if (protocol < TEAM_PROTOCOL_V3 || !capabilities.has("conversation-unread")) {
       throw new HttpError(400, sourceText("error.team.markUnreadUnsupported"));
     }
-    await readJson(request);
-    requireListedAgent(agents, agentId);
+    await readListedAgentBody(request, agents, agentId);
     const state = await runCauseEffect(agents.markConversationUnread(agentId, member.id));
-    context.syncChanged?.(CONVERSATION_READS_SYNC_COLLECTION.name, [agentId]);
+    conversationReadChanged(context, agentId);
     return json(200, state);
   }
   if (method === "POST" && action === "conversation/read") {
-    const body = await readJson(request);
-    requireListedAgent(agents, agentId);
+    const body = await readListedAgentBody(request, agents, agentId);
     const state = await runCauseEffect(
       agents.markConversationRead(
         agentId,
@@ -98,32 +112,17 @@ export async function routeAgentConversation(
         markerExclusionsForCapabilities(capabilities),
       ),
     );
-    context.syncChanged?.(CONVERSATION_READS_SYNC_COLLECTION.name, [agentId]);
+    conversationReadChanged(context, agentId);
     return json(200, state);
   }
   if (method === "POST" && action === "messages") {
     const body = await readJson(request);
-    return json(
-      202,
-      countSentMessage(
-        context,
-        body,
-        await runCauseEffect(
-          agents.sendMessage(
-            {
-              agentId,
-              text: stringField(body, "text", true, INPUT_LIMITS.messageText),
-              attachmentDraftIds: stringArray(body, "attachmentDraftIds"),
-              replyToMessageId: nullableString(body, "replyToMessageId"),
-              ...(isString(body.clientMessageId) ? { clientMessageId: body.clientMessageId } : {}),
-            },
-            memberSender(member),
-            isString(body.timezone) ? body.timezone : undefined,
-            context.fromChrome,
-          ),
-        ),
-      ),
-    );
+    return sendConversationMessage(context, agents, body, {
+      agentId,
+      text: stringField(body, "text", true, INPUT_LIMITS.messageText),
+      replyToMessageId: nullableString(body, "replyToMessageId"),
+      attachmentDraftIds: stringArray(body, "attachmentDraftIds"),
+    });
   }
 
   if (method === "POST" && action === "reactions") {
@@ -139,9 +138,41 @@ export async function routeAgentConversation(
           emoji,
         },
         memberSender(member),
+        canAdministerServer(member.role),
       ),
     );
     return empty(204);
   }
   return "unmatched";
+}
+
+export async function sendConversationMessage(
+  context: TeamApiRequestContext,
+  agents: Pick<TeamApiAgents, "meetEnabled" | "sendMessage">,
+  body: DynamicRecord,
+  input: SendMessageInput,
+): Promise<RouteOutcome> {
+  const { capabilities, member, fromChrome } = context;
+  const privileged = canAdministerServer(member.role);
+  if (agents.meetEnabled && meetCommand(input)) {
+    if (fromChrome || !privileged) throw new HttpError(403, sourceText("status.agent.meetUnavailable"));
+    if (!meetActionSupported(input.text, (capability) => capabilities.has(capability)))
+      throw new HttpError(403, sourceText("status.agent.meetDisabled"));
+  }
+  const receipt = await runCauseEffect(
+    agents.sendMessage(
+      isString(body.clientMessageId) ? { ...input, clientMessageId: body.clientMessageId } : input,
+      memberSender(member),
+      isString(body.timezone) ? body.timezone : undefined,
+      fromChrome,
+      privileged,
+      capabilities.has(AGENT_MEET_CAPABILITY),
+    ),
+  );
+  return context.json(202, countSentMessage(context, body, receipt));
+}
+
+function conversationReadChanged(context: TeamApiRequestContext, agentId: string): void {
+  context.syncChanged?.(CONVERSATION_READS_SYNC_COLLECTION.name, [agentId]);
+  context.syncLogChanged?.(syncName(AGENT_MESSAGES_SYNC_LOG.name, agentId));
 }

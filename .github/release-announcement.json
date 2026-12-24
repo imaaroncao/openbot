@@ -1,10 +1,10 @@
 {
-  "version": "0.88.0",
+  "version": "0.95.0",
   "highlights": [
-    "Update your joined server to 0.88.0 to use the new server features.",
-    "Chat with the workflow builder next to the workflow canvas, and see each step that it changes.",
-    "Talk to any agent with Gemini Live voice: turn it on in Settings > Voice and add your Gemini API key.",
-    "The Usage page shows how much your ChatGPT, Claude, Gemini and Grok plans save compared with API prices.",
-    "A long chat no longer gets slow after you scroll far up and back down."
+    "Update your joined server to 0.95.0 to use the new server features and fixes.",
+    "Set the model and effort of all your agents on one page in Server settings > Agent defaults.",
+    "Set up OpenBot on a new computer in a short chat, with your AI plan or a free model.",
+    "OpenBot no longer closes soon after each start when a Codex or Claude chat has a very large turn.",
+    "Hosted servers no longer restart again and again when agents leave large temporary files."
   ]
 }

@@ -1,7 +1,9 @@
+import { isProgressBubbleItemId } from "@openbot/contracts/conversation-narration";
 import type { AgentStepActivity, TurnRetryWait } from "@openbot/contracts/ipc";
+import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 import type { AppTextKey } from "@openbot/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, Show, untrack } from "solid-js";
 import { Button } from "../../button";
 import type { AgentProfile } from "../../data";
 import { ChevronDown } from "../../icons";
@@ -54,24 +56,27 @@ export function nextAgentActivityLabel(
 
 const ELAPSED_VISIBLE_AFTER_MS = 5_000;
 const PLAIN_ELAPSED_VISIBLE_AFTER_MS = 60_000;
+const THINKING_PREVIEW_LIMIT = 400;
 
 export function AgentActivityIndicator(props: {
   agent: AgentProfile | undefined;
   detail?: string | null;
   label: AgentActivityLabel;
   phase?: "active" | "exiting";
+  arrived?: boolean | undefined;
   since?: number;
   steps?: readonly AgentStep[] | undefined;
   stepsOpenByDefault?: boolean | undefined;
   waitingFor?: string | null | undefined;
   plain?: boolean | undefined;
-  outputShown?: boolean | undefined;
   activity?: AgentStepActivity | null | undefined;
   thinkingAfterStep?: boolean | undefined;
   retry?: TurnRetryWait | undefined;
   providerName?: string | undefined;
+  onStopBackgroundWork?: (() => void) | undefined;
 }) {
   const { t, format } = useText();
+  const arrived = untrack(() => props.arrived);
   const retryClock = createElapsed(() => (props.phase === "exiting" ? undefined : props.retry?.startedAt));
   const duration = (ms: number) => {
     const total = Math.max(1, Math.ceil(ms / 1_000));
@@ -98,16 +103,21 @@ export function AgentActivityIndicator(props: {
     if (props.activity === "reviewing") reviewDetail = props.detail;
     return previous && props.detail && props.detail === reviewDetail ? previous : props.detail;
   });
+  const thinking = createMemo(() => {
+    if (!props.plain || props.retry || props.waitingFor || (props.detail && props.activity !== "reviewing"))
+      return null;
+    const step = props.steps?.at(-1);
+    if (step?.kind !== "thinking" || isProgressBubbleItemId(step.id, props.agent?.provider)) return null;
+    return markdownPreviewText(markdownPreviewSource(step.text, THINKING_PREVIEW_LIMIT)) || null;
+  });
   const label = () => {
     const retry = retryLabel();
     if (retry) return retry;
     const provider = props.waitingFor;
     if (provider) return t("chat.activity.waitingFor", { provider });
-    return detail() ?? t(agentActivityLabelKey(props.label));
+    return thinking() || detail() || t(agentActivityLabelKey(props.label));
   };
-  const plainGeneralLabel = () => props.plain && !props.retry && !props.waitingFor && !detail();
-  const hiddenPlainGeneralLabel = () => plainGeneralLabel() && !props.thinkingAfterStep;
-  const shownLabel = () => (hiddenPlainGeneralLabel() && props.outputShown ? null : label());
+  const transitionLabel = () => (props.plain && !thinking() ? label() : null);
   const statusLabel = () => {
     const name = props.agent?.name ?? t("chat.activity.agentFallback");
     const provider = props.waitingFor ?? (props.retry ? props.providerName : undefined);
@@ -128,7 +138,7 @@ export function AgentActivityIndicator(props: {
     const ms = elapsedMs();
     const plainDelay = props.plain && !props.thinkingAfterStep;
     if (ms < (plainDelay ? PLAIN_ELAPSED_VISIBLE_AFTER_MS : ELAPSED_VISIBLE_AFTER_MS)) return null;
-    if (props.plain && (hiddenPlainGeneralLabel() || (!props.waitingFor && detail() !== props.detail))) return null;
+    if (props.plain && !props.waitingFor && !thinking() && detail() !== props.detail) return null;
     const total = Math.floor(ms / 1_000);
     const seconds = format.number(total % 60, { style: "unit", unit: "second", unitDisplay: "narrow" });
     if (total < 60) return seconds;
@@ -141,6 +151,7 @@ export function AgentActivityIndicator(props: {
       data-state={props.phase ?? "active"}
       data-waiting={waiting()}
       data-plain={plain()}
+      data-arrived={arrived ? "" : undefined}
     >
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true" aria-label={statusLabel()} />
       <AgentActivityBody
@@ -150,29 +161,43 @@ export function AgentActivityIndicator(props: {
       >
         <AgentAvatar agent={props.agent} mood={mood()} activity={avatarActivity()} class="agent-activity-avatar" />
         <Show
-          when={plain()}
+          when={transitionLabel()}
+          keyed
           fallback={
-            <Show when={shownLabel()}>
-              {(text) => (
-                <span class="agent-activity-label">
-                  {text()}
-                  <ActivityShine text={text()} />
-                </span>
-              )}
-            </Show>
+            <span class="agent-activity-label">
+              {label()}
+              <ActivityShine text={label()} />
+            </span>
           }
         >
-          <Show when={shownLabel()} keyed>
-            {(text) => (
-              <span class="agent-activity-label">
-                {text}
-                <ActivityShine text={text} />
-              </span>
-            )}
-          </Show>
+          {(text) => (
+            <span class="agent-activity-label">
+              {text}
+              <ActivityShine text={text} />
+            </span>
+          )}
         </Show>
         <Show when={elapsed()}>{(time) => <span class="agent-activity-elapsed">{time()}</span>}</Show>
+        <Show when={props.onStopBackgroundWork}>
+          {(stop) => (
+            <Button type="button" variant="ghost" size="xs" class="agent-activity-stop" onClick={() => stop()()}>
+              <span class="agent-activity-stop-label">{t("chat.activity.stopBackgroundWork")}</span>
+            </Button>
+          )}
+        </Show>
       </AgentActivityBody>
+    </div>
+  );
+}
+
+export function AgentActivityArrival(props: { agent: AgentProfile | undefined; phase: "active" | "exiting" }) {
+  return (
+    <div class="agent-activity-entry" data-state={props.phase} data-arrived="" aria-hidden="true">
+      <div class="agent-activity-body">
+        <div class="agent-activity-content">
+          <AgentAvatar agent={props.agent} mood="idle" class="agent-activity-avatar" />
+        </div>
+      </div>
     </div>
   );
 }

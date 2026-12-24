@@ -89,12 +89,14 @@ It reads `app.getAppMetrics()` for the Electron processes and groups them by typ
 `name` separates the database and voice hosts, and `BrowserHost.tabProcessIds()` separates browser
 tabs from windows. On macOS and Linux one `ps` call lists all processes. The descendants of the main
 process that are not Electron processes form the provider trees: a PID that a spawn site registered
-in `src/backend/provider-processes.ts` names its provider, its children inherit it, an unregistered
-`claude`, `codex`, `opencode` or `grok` executable names itself, and every other process is `other`.
+in `src/backend/provider-processes.ts` names its provider, its children inherit it, the tree of
+another OpenBot server on this computer is `local_server`, an unregistered `claude`, `codex`,
+`opencode` or `grok` executable names itself, and every other process is `other`.
 Windows reports `provider_tree_supported: false`. A sample with a failed `ps` records no total. CPU
 comes from the change in each process's CPU time between two listings, so a command that starts
 and ends between two samples, such as a short tool run, is not counted. The main event loop uses
-`monitorEventLoopDelay`, less its 20 ms timer interval.
+a 20 ms timer (`src/main/event-loop-delay.ts`): each value is the time between two runs, less the
+20 ms interval. When the system clock moves back, that run gives no value.
 Database time comes from `AgentDatabaseSupervisor`, from the send of a statement to its answer or to
 the end of the host. The supervisor sends a statement only after the host reports ready, so the
 start of the host process is not counted. Renderer and child process exits other than a
@@ -166,12 +168,16 @@ decode; the phase is any string in the file and the event drops a value outside 
 child exits by process type. A minute with a delay of 1 s or more writes a `stall` span to the
 trace.
 
+At each sample, `ResourceMonitor` reads the used JavaScript heap of the main process with
+`getHeapStatistics()`. The daily report gives the 95th percentile and the largest sample, rounded
+to 50 MB. The report excludes heap contents. These readings are independent of the window readings.
+
 At each sample, `ResourceMonitor` reads the heaps of the app window renderers from main through
 `webContents.debugger`: it attaches, sends `Runtime.getHeapUsage` and `Memory.getDOMCounters`, and
 detaches, with a 2 s deadline for each renderer process. The page runs no script for this, and
 `performance.memory` is not used because Blink rounds it and caches it for minutes. A renderer can
 answer with any number, so a schema with bounds decodes the answer. A window that is loading, has
-another debugger session or does not answer gives the sample no heap figures, because a part of the
+another debugger session or does not answer gives the sample no window heap figures, because a part of the
 sum would be too low. The renderer needs no channel or preload change.
 
 App windows (`src/renderer/src/renderer-timing.ts`) count long tasks and input delays with

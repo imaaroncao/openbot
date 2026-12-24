@@ -1,3 +1,4 @@
+import type { FollowUpPreferences } from "@openbot/contracts/follow-up-preferences";
 import type { AvatarColor } from "@openbot/contracts/ipc";
 import type { AccountSession } from "@openbot/contracts/mobile-connect";
 import { isDynamicRecord, isFunction } from "@openbot/contracts/runtime-values";
@@ -7,8 +8,10 @@ import type { ApnsProviderToken } from "./apns-provider-token-object";
 import type { AuthStoreError } from "./d1-auth-repository";
 import type { EmailDeliveryError } from "./email-delivery";
 import type { HostCopySink } from "./host-copy-sink-object";
+import { hostD1Main } from "./host-d1";
 import type { HostState } from "./host-state-object";
 import { observedD1 } from "./observed-d1";
+import { observedObjectBindings } from "./observed-objects";
 import type { SmtpContactMessage, SmtpFailure, SmtpLicenseMessage, SmtpWelcomeMessage } from "./smtp-email-delivery";
 import type { TruthCounterSink } from "./truth-counter-sink-object";
 
@@ -26,6 +29,10 @@ export interface WorkerBindings {
   APPS_D1_COMPARE_SAMPLE?: string;
   APPS_D1_BACKFILL_ROWS?: string;
   APPS_D1_REPLICA_READS?: string;
+  HOST_DB?: D1Database;
+  HOST_D1_MODE?: string;
+  HOST_D1_COMPARE_SAMPLE?: string;
+  HOST_D1_BACKFILL_ROWS?: string;
   SIGNIN_DB?: D1Database;
   SIGNIN_D1_MODE?: string;
   SIGNIN_D1_MAIN_READS?: string;
@@ -42,6 +49,7 @@ export interface WorkerBindings {
   LIVE_ACTIVITY_RATE_LIMITER?: RateLimit;
   FEEDBACK_RATE_LIMITER?: RateLimit;
   WATCH_TICKET_RATE_LIMITER?: RateLimit;
+  EXTENSION_TICKET_RATE_LIMITER?: RateLimit;
   AUTH_IP_RATE_LIMITER?: RateLimit;
   AUTH_TICKET_IP_RATE_LIMITER?: RateLimit;
   CONTACT_IP_RATE_LIMITER?: RateLimit;
@@ -78,6 +86,8 @@ export interface WorkerBindings {
   STORE_REVIEW_EMAIL?: string;
   STORE_REVIEW_CODE?: string;
   SITE_REPORT_HASH_SECRET?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   ACCESS_TOKEN_LIFETIME_MINUTES?: string;
   COMPANY_SIGN_IN_SECRET?: string;
   HOSTED_ARCHIVE_KEY_SECRET?: string;
@@ -161,6 +171,7 @@ export interface WorkerBindings {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   RESEND_WEBHOOK_SECRET?: string;
+  SES_EVENTS_TOPIC_ARN?: string;
   VIES_REQUESTER_VAT_ID?: string;
   LICENSE_TRIAL_END?: string;
   BILLING_COUNTRY_REQUIRED?: string;
@@ -239,7 +250,7 @@ export function requireWorkerBindings(value: unknown): WorkerBindings {
   }
   const known = observedBindings.get(value);
   if (known) return known;
-  const observed = { ...value, DB: observedD1(value.DB) };
+  const observed = observedObjectBindings({ ...value, DB: hostD1Main({ ...value, DB: observedD1(value.DB) }) });
   observedBindings.set(value, observed);
   return observed;
 }
@@ -257,6 +268,12 @@ export interface AuthUser {
   avatarUrl: string | null;
   analyticsEnabled: boolean | null;
   chatColor: AvatarColor | null;
+  followUpPreferences?: FollowUpPreferences | null;
+}
+
+export interface AnalyticsSetting {
+  enabled: boolean | null;
+  regionDefault: boolean | null;
 }
 
 export interface MobileAuthDevice {
@@ -266,6 +283,7 @@ export interface MobileAuthDevice {
   connectedAt: number;
   lastActiveAt: number;
   via: "code" | "link";
+  connectLinkHostId?: string;
 }
 
 export interface MobileAuthDeviceIdentity {
@@ -275,14 +293,11 @@ export interface MobileAuthDeviceIdentity {
 }
 
 export interface EmailCodeDelivery {
-  send(
-    message: {
-      email: string;
-      code: string;
-      expiresAt: number;
-    },
-    options?: { resend: boolean },
-  ): Effect.Effect<void, EmailDeliveryError | SmtpFailure>;
+  send(message: {
+    email: string;
+    code: string;
+    expiresAt: number;
+  }): Effect.Effect<void, EmailDeliveryError | SmtpFailure>;
 }
 
 export interface OwnerTransferEmailDelivery {
@@ -330,7 +345,7 @@ export interface EmailChallengeRecord {
   deliveryState: EmailChallengeDeliveryState;
 }
 
-export type SessionReads = "replica" | "primary" | "strict";
+export type SessionReads = "replica" | "primary" | "fresh" | "strict";
 
 export interface AuthRepository {
   listAccountSessions(
@@ -338,6 +353,7 @@ export interface AuthRepository {
     currentToken: string,
     now: number,
   ): Effect.Effect<AccountSession[], AuthStoreError>;
+  isPoolServerSession(userId: string, sessionId: string): Effect.Effect<boolean, AuthStoreError>;
   revokeAccountSession(userId: string, sessionId: string, now: number): Effect.Effect<boolean, AuthStoreError>;
   latestEmailChallengeAt(email: string): Effect.Effect<number | null, AuthStoreError>;
   findEmailChallenge(idHash: string): Effect.Effect<EmailChallengeRecord | null, AuthStoreError>;
@@ -379,6 +395,12 @@ export interface AuthRepository {
     now: number,
     reads?: SessionReads,
   ): Effect.Effect<AuthUser | null, AuthStoreError>;
+  sessionForId(
+    sessionId: string,
+    userId: string,
+    now: number,
+    reads?: SessionReads,
+  ): Effect.Effect<{ user: AuthUser; authSessionHash: string } | null, AuthStoreError>;
   sessionForToken(
     sessionToken: string,
     now: number,
@@ -393,11 +415,21 @@ export interface AuthRepository {
     answeredAt: number,
     now: number,
   ): Effect.Effect<AuthUser, AuthStoreError>;
+  readUserAnalytics(
+    userId: string,
+    reads?: "primary" | "replica",
+  ): Effect.Effect<AnalyticsSetting | null, AuthStoreError>;
+  recordUserAnalyticsRegion(userId: string, onByDefault: boolean): Effect.Effect<void, AuthStoreError>;
   updateUserChatColor(
     userId: string,
     chatColor: AvatarColor | null,
     now: number,
   ): Effect.Effect<AuthUser, AuthStoreError>;
+  updateUserFollowUpPreferences(
+    userId: string,
+    preferences: FollowUpPreferences,
+    now: number,
+  ): Effect.Effect<AuthUser | null, AuthStoreError>;
   updateUserAvatar(
     userId: string,
     avatarUrl: string | null,

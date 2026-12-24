@@ -2,12 +2,17 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/error/agent";
 
 export const messages = {
+  "error.agent.followUpsChange": "Nie można zmienić proaktywności. Sprawdź dostęp i spróbuj ponownie.",
+  "error.agent.followUpsStale": "Lista zmieniła się na innym urządzeniu. Wczytaj ją ponownie.",
+  "error.agent.followUpsRead": "Nie można wczytać proaktywności.",
   "error.agent.historyUnavailable":
     "Historia jest niedostępna dla tego żądania. Odczytaj ponownie najnowszą historię lub użyj channel_history do pracy z kanałem.",
   "error.agent.historyArgumentsInvalid":
     "Nieprawidłowe argumenty historii: {detail} Popraw argumenty i spróbuj ponownie. openbot.tool_describe podaje schemat.",
   "error.agent.toolRequestInvalid":
     "Nieprawidłowe argumenty wyszukiwania narzędzi. Użyj zadeklarowanego schematu i oryginalnej kwalifikowanej nazwy narzędzia.",
+  "error.agent.mcpTaskToolsOff":
+    "Narzędzie nie zostało uruchomione. Narzędzia OpenBot są wyłączone w zadaniu wysłanym przez inny serwer lub aplikację. Działa tylko delegowanie, gdy dostęp nadawcy na nie pozwala. Nie próbuj innych narzędzi OpenBot w tym zadaniu. Podaj odpowiedź jako tekst. Jeśli narzędzie serwera, który wysłał zadanie, przyjmuje pliki, możesz nim wysłać pliki.",
   "error.agent.toolCallArgumentsNotObject":
     "Narzędzie nie zostało uruchomione. W tool_call pole arguments musi być obiektem JSON, a nie tekstem. Wyślij wywołanie ponownie z arguments jako obiektem.",
   "error.agent.toolCallDiscoveryTool":
@@ -86,6 +91,8 @@ export const messages = {
     "Model „{model}” nie obsługuje poziomu rozumowania „{effort}”. Obsługiwane poziomy: {efforts}.",
   "error.agent.reasoningEffortNotConfigurable":
     "Model „{model}” nie ma ustawienia poziomu rozumowania, więc nie można go zmienić.",
+  "error.agent.providerNotConnected":
+    "{provider} nie jest połączony. Połącz go w sekcji Ustawienia serwera → Dostawcy.",
   "error.agent.noStartingModelInSettings":
     "{provider} nie ma dostępnego modelu i nie ma go też żaden inny zalogowany dostawca. Zaloguj się do dostawcy lub zmień domyślnego dostawcę w sekcji Ustawienia serwera → Dostawcy.",
   "error.agent.noStartingModel":
@@ -146,6 +153,7 @@ export const messages = {
   "error.agent.profileNotStarted": "Dostawca nie mógł rozpocząć generowania profilu.",
   "error.agent.deletionBusy": "Usuwanie agenta już trwa.",
   "error.agent.stopBeforeDelete": "Zatrzymaj agenta i anuluj wiadomości w kolejce, zanim go usuniesz.",
+  "error.agent.setupGuideProtected": "Możesz ukryć lub przenieść agenta OpenBot. Nie możesz go usunąć.",
   "error.agent.deleteIncomplete": "Nie udało się całkowicie usunąć danych agenta. Spróbuj ponownie usunąć agenta.",
   "error.agent.deleteFolderInUse":
     "Praca innego agenta nadal używa folderu tego agenta. Usuń agenta ponownie, gdy ta praca się zakończy, lub po ponownym uruchomieniu OpenBot.",
@@ -207,6 +215,7 @@ export const messages = {
     "Claude nie może używać piaskownicy na tym komputerze, więc tryb „Tylko obszar roboczy” z nim nie działa. Wybierz pełny dostęp lub innego dostawcę w ustawieniach agenta.",
   "error.agent.claudeSandboxBlocked":
     "Tryb „Tylko obszar roboczy” wymaga piaskownicy Claude, której Claude nie może uruchomić na tym komputerze, więc polecenia agenta kończą się błędem. Wybierz pełny dostęp lub innego dostawcę w ustawieniach agenta.",
+  "error.agent.claudeModelRestricted": "Twoja organizacja nie zezwala na {requested}, więc Claude używa {effective}.",
   "error.agent.screenCaptureOff":
     "Przechwytywanie ekranu jest wyłączone dla tego agenta. Użytkownik może włączyć Sterowanie komputerem w ustawieniach agenta.",
   "error.agent.screenCaptureUnavailable": "Przechwytywanie ekranu nie jest dostępne na tym komputerze.",
@@ -231,6 +240,10 @@ export const messages = {
   "error.agent.screenCaptureEmptyWindows":
     "Windows zwrócił pusty obraz. Poproś użytkownika, aby odblokował komputer i zamknął chronione treści. Przechwytywanie ekranu może też blokować zasada organizacji.",
   "error.agent.screenCaptureFailed": "Przechwycenie ekranu nie powiodło się. Spróbuj ponownie.",
+  "error.agent.screenCaptureDenied":
+    "Twój pulpit nie pozwolił OpenBot zrobić zrzutu ekranu. Zezwól OpenBot na zrzuty ekranu w ustawieniach prywatności pulpitu, a potem spróbuj ponownie.",
+  "error.agent.screenCaptureMonitorUnknown":
+    "OpenBot nie może ustalić, który monitor przechwycił system. Zamiast tego dołącz zrzut ekranu do czatu.",
   "error.agent.terminalNoAgent": "Folderu tego agenta nie ma na tym komputerze.",
   "error.agent.terminalFailed": "Nie udało się uruchomić terminala.",
   "error.agent.retryUnavailable": "Tej tury nie można teraz ponowić.",

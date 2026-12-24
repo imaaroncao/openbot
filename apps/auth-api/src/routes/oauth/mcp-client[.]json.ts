@@ -1,3 +1,4 @@
+import { MCP_SIGN_IN_RETURN_PATHS } from "@openbot/contracts/mcp-sign-in-return";
 import { createFileRoute } from "@tanstack/solid-router";
 
 // Self-hosted fork: the document names the server that serves it, so a self-hosted account service
@@ -10,7 +11,11 @@ function mcpClientMetadataResponse({ request }: { request: Request }): Response 
       client_name: "OpenBot",
       client_uri: origin,
       logo_uri: `${origin}/icon-512x512.png`,
-      redirect_uris: ["http://127.0.0.1:28417/mcp-auth"],
+      redirect_uris: [
+        "http://127.0.0.1:28417/mcp-auth",
+        `${origin}${MCP_SIGN_IN_RETURN_PATHS.app}`,
+        `${origin}${MCP_SIGN_IN_RETURN_PATHS.web}`,
+      ],
       application_type: "native",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

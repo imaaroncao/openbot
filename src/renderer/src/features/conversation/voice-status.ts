@@ -1,5 +1,7 @@
-import type { AppTextKey } from "@openbot/i18n";
+import { type AppTextKey, matchingSourceKeys } from "@openbot/i18n";
 import { currentText } from "@openbot/ui/text";
+import { isDigitallySilent } from "@openbot/ui/voice-recording";
+import { normalizeMessage } from "@openbot/user-errors/reference";
 import { currentDevicePlatform } from "../../send-shortcut-preference";
 
 export type VoiceStopNotice = "limit" | "microphone";
@@ -36,6 +38,10 @@ export function voiceTranscriptionError(error: unknown): string {
   return errorMessage(error, t("composer.voice.transcribeFailed"));
 }
 
+export function notUnderstoodError(error: unknown): boolean {
+  return matchingSourceKeys(normalizeMessage(error)).includes("error.voice.notUnderstood");
+}
+
 export function microphoneName(stream: MediaStream | undefined): string {
   return stream?.getAudioTracks()[0]?.label.trim() ?? "";
 }
@@ -46,4 +52,10 @@ export function silentMicrophoneText(microphone: string): string {
     ? t("composer.voice.silentMicrophone", { microphone })
     : t("composer.voice.silentMicrophoneUnnamed");
   return `${silent} ${t(SILENT_MICROPHONE_HELP_TEXT[currentDevicePlatform()])}`;
+}
+
+export async function noSpeechText(recording: Blob, microphone: string): Promise<string> {
+  return (await isDigitallySilent(recording))
+    ? silentMicrophoneText(microphone)
+    : currentText().t("composer.voice.noSpeechDetected");
 }

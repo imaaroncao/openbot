@@ -2,6 +2,7 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/server";
 
 export const messages = {
+  "server.mcp.relayHint": "リクエストと返信は OpenBot を経由します。OpenBot はそれらを保存しません。",
   "server.connection.planEnded": "{name} のプランが終了しました",
   "server.connection.wakeFailed": "{name} を起動できませんでした",
   "server.connection.startTimeout": "{name} が時間内に起動しませんでした",
@@ -126,6 +127,19 @@ export const messages = {
   "server.local.deleteConfirmTitle": "{name} を削除しますか？",
   "server.local.deleteConfirmDescription":
     "OpenBot はサーバーを停止し、エージェント、チャット、ファイルをゴミ箱に移動します。",
+  "server.local.deleteDefaultDescription":
+    "OpenBot は再起動します。データベース、チャット、エージェントのフォルダは 30 日間保管した後、システムのゴミ箱に移動します。共有ファイル、ダウンロード、他のサーバーはそのまま残ります。",
+  "server.local.pairingHost": "Mobile Connect は {name} を使用します。",
+  "server.local.pairingUnavailable":
+    "自分が所有するサーバーを選択してスマートフォンをペアリングするか、スマートフォンでサインインしてください。",
+  "server.local.deletedDefault": "削除したローカルサーバー",
+  "server.local.retention": "削除後 30 日間はこのサーバーを復元できます。",
+  "server.local.restore": "サーバーを復元",
+  "server.local.restoreDescription":
+    "OpenBot はローカルファイルを復元して再起動します。メンバーの再招待が必要な場合があります。",
+  "server.local.discard": "ゴミ箱に移動",
+  "server.local.discardDescription":
+    "ファイルを今すぐシステムのゴミ箱に移動します。以後、OpenBot でこのサーバーを復元できなくなります。",
   "server.local.deleting": "サーバーを削除中…",
   "server.local.deletedTitle": "{name} を削除しました",
   "server.install.title": "別のコンピューター上の新しいサーバー",
@@ -353,13 +367,17 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "オーナーと管理者に CRM ページを表示し、エージェントが CRM を読めるようにして、Stripe と同期します。オフにしてもデータは残ります。",
-  "server.settings.experimentalEmail": "メール",
-  "server.settings.experimentalEmailDescription":
+  "server.settings.backgroundCompaction": "バックグラウンド圧縮",
+  "server.settings.backgroundCompactionDescription":
+    "Claude と Pi のエージェントは作業中に圧縮を準備するため、長いチャットが圧縮を待ちません。準備した圧縮ごとにモデル呼び出しが 1 回増えます。",
+  "server.settings.backgroundCompactionLoadFailed": "このサーバーのバックグラウンド圧縮の設定を読み込めませんでした。",
+  "server.settings.email": "メール",
+  "server.settings.emailDescription":
     "すべてのメンバーにメールページを表示し、メールボックスの新着メールを確認します。オフにしてもアカウントは残ります。",
-  "server.settings.experimentalEmailDefault": "既定のメールボックス",
-  "server.settings.experimentalEmailDefaultDescription":
+  "server.settings.emailDefault": "既定のメールボックス",
+  "server.settings.emailDefaultDescription":
     "メールページはこのメールボックスで開きます。以前のリリースのアプリにはこのメールボックスだけが表示されます。",
-  "server.settings.experimentalMailboxEmpty": "先にメールボックスを接続してください。",
+  "server.settings.emailMailboxEmpty": "先にメールボックスを接続してください。",
   "server.settings.agentDefaultsTitle": "エージェントのデフォルト",
   "server.settings.threadsCard": "スレッドとタイムゾーン",
   "server.settings.creditsCard": "クレジット",
@@ -497,9 +515,11 @@ export const messages = {
     "すべてのメンバーについて、このサーバーをアカウントサービスから削除します。サーバーのコンピューターが使えなくなったときに使います。",
   "server.settings.removeConfirmTitle": "{name} を削除しますか？",
   "server.settings.removeConfirmDescription":
-    "すべてのメンバーについてサーバーをアカウントサービスから削除し、リモートアクセスを終了します。そのコンピューター上のファイルとチャットはそのまま残ります。再び使うには、そのコンピューターから登録してください。",
+    "サーバーがあなたのアカウントから削除され、すべてのデバイスとすべてのメンバーで使えなくなり、リモートアクセスも終了します。そのコンピューター上のファイルとチャットはそのまま残ります。再び使うには、そのコンピューターの OpenBot アプリの「サーバーの設定」>「メンバー」で「このサーバーを公開」をオンにしてください。そのコンピューターに OpenBot のウィンドウがない場合は、そこで openbot mobile-connect を実行してください。ほかのメンバーには新しい招待が必要です。",
   "server.settings.removing": "削除中…",
   "server.settings.removedTitle": "{name} を削除しました",
+  "server.settings.removedDescription":
+    "再び使うには、そのコンピューターの OpenBot アプリの「サーバーの設定」>「メンバー」で「このサーバーを公開」をオンにしてください。そのコンピューターに OpenBot のウィンドウがない場合は、そこで openbot mobile-connect を実行してください。",
   "server.settings.leaveTitle": "サーバーから退出",
   "server.settings.leaveDescription":
     "サーバーリストからこのサーバーを削除します。サーバーと他のメンバーはそのまま残ります。",
@@ -545,7 +565,6 @@ export const messages = {
   "server.members.roleChangeDescription": "{name} はこのサーバーから切断されることがあり、その場合は再接続が必要です。",
   "server.roles.everyone": "全員",
   "server.roles.allMembers": "すべてのメンバー",
-  "server.roles.title": { other: "ロール – {count}" },
   "server.roles.create": "ロールを作成",
   "server.roles.newRole": "新しいロール",
   "server.roles.delete": "削除",
@@ -553,15 +572,27 @@ export const messages = {
   "server.roles.deleteDescription": "このロールのメンバーは、このロールで使えたエージェントを使えなくなります。",
   "server.roles.name": "ロール名",
   "server.roles.agents": "エージェント",
-  "server.roles.noAgents": "このサーバーにはエージェントがいません。",
-  "server.roles.open": "{name} を開く",
   "server.roles.memberCount": { other: "メンバー {count} 人" },
-  "server.roles.agentList": "エージェント: {names}",
   "server.roles.agentLevel": "{role} の {agent} へのアクセス",
-  "server.roles.changeInEveryone": "全員で変更",
-  "server.roles.setAll": "すべて設定",
-  "server.roles.setAllLabel": "すべて設定: {role} のすべてのエージェントへのアクセス",
   "server.roles.loadFailed": "このサーバーのロールを読み込めませんでした。",
+  "server.roles.listLabel": "ロール",
+  "server.roles.search": "ロールを検索",
+  "server.roles.noMatch": "「{query}」に一致するロールはありません。",
+  "server.roles.agentCount": { other: "エージェント {count} 件" },
+  "server.roles.agentsTitle": { other: "エージェント – {count}" },
+  "server.roles.otherAgents": { other: "その他のエージェント – {count}" },
+  "server.roles.everyoneLevel": "全員: {level}",
+  "server.roles.addAgents": "エージェントを追加",
+  "server.roles.addAgentsTo": "{role} にエージェントを追加",
+  "server.roles.addCount": { other: "{count} 件を追加" },
+  "server.roles.chooseAgents": "エージェントを選択",
+  "server.roles.levelToGive": "アクセス",
+  "server.roles.removeAgent": "{role} から {agent} を外す",
+  "server.roles.actions": "{role} の操作",
+  "server.roles.rename": "名前を変更",
+  "server.roles.deleteRole": "ロールを削除",
+  "server.roles.noRoleAgents": "このロールはどのエージェントへのアクセスも与えていません。",
+  "server.roles.noEveryoneAgents": "すべてのエージェントが既定のアクセスです。",
   "server.agentAccess.level.none": "アクセスなし",
   "server.agentAccess.level.view": "閲覧のみ",
   "server.agentAccess.level.chat": "チャット可",
@@ -682,7 +713,7 @@ export const messages = {
   "server.update.path.container":
     "Docker ホストで新しい OpenBot イメージを pull し、同じデータボリュームでコンテナーを再作成してください。先に実行中の作業が終わるのを待ってください。データを保持するため、既存のボリュームはそのまま残してください。",
   "server.update.path.manual":
-    "このインストールは自分自身を置き換えられません。github.com/nightly-labs/openbot/releases から互換性のあるリリースをインストールするよう、ホストの管理者に依頼してください。既存の OpenBot のデータは残してください。",
+    "このインストールは自分自身を置き換えられません。github.com/openbot-hub/openbot/releases から互換性のあるリリースをインストールするよう、ホストの管理者に依頼してください。既存の OpenBot のデータは残してください。",
   "server.update.path.unavailable":
     "これは開発ビルドです。アップデートを確認するには、インストール済みの OpenBot リリースを使用してください。",
   "server.update.check": "アップデートを確認",
@@ -834,4 +865,35 @@ export const messages = {
   "server.settings.remoteChatContent": "チャットでリモートコンテンツを読み込む",
   "server.settings.remoteChatContentDescription":
     "チャットで、別のサイトからコンテンツを読み込む画像、サイトアイコン、図、ページを表示します。オフのときは、クリックした後にだけ読み込むため、ほかのサイトはチャットが開かれたことを知りません。このサーバーの全員に適用されます。",
+  "server.settings.computerAccessTitle": "このコンピューター",
+  "server.settings.computerAccess": "このコンピューターをエージェントと共有",
+  "server.settings.computerAccessDescription":
+    "このサーバーのエージェントが、依頼に応じてこのコンピューターでコマンドの実行、ファイルの読み書き、ページを開く操作、スクリーンショットの撮影を行えるようになります。使えるのはあなた自身のメッセージだけで、このコンピューターで OpenBot が開いている間だけです。",
+  "server.settings.computerAccessComputerUseDescription":
+    "このサーバーのエージェントは、あなたが頼んだときに、このコンピューターでコマンドの実行、ファイルの読み書き、ページを開く、スクリーンショットの撮影、そして Computer Use でマウスとキーボードによるアプリ操作ができます。使えるのはあなた自身のメッセージだけで、OpenBot がここで開いている間だけです。",
+  "server.settings.computerAccessMode": "承認",
+  "server.settings.computerAccessAsk": "毎回確認",
+  "server.settings.computerAccessFull": "フルアクセス",
+  "server.settings.computerAccessAskDescription":
+    "OpenBot は操作のたびに確認します。共有をオフにするか OpenBot を終了するまで、エージェントを常に許可することもできます。",
+  "server.settings.computerAccessFullDescription":
+    "エージェントは確認なしで操作を行います。信頼できるサーバーでのみ使ってください。そのサーバーを管理する人が、このコンピューターも操作できるようになります。",
+  "server.settings.computerAccessLoadFailed": "コンピューター共有の設定を読み込めませんでした。",
+  "server.computer.approve.title": "エージェントがこのコンピューターを使おうとしています",
+  "server.computer.approve.message": "{server} の {agent} が、このコンピューターで次の操作を求めています:",
+  "server.computer.approve.run": "{folder} でコマンドを実行する:\n\n{command}",
+  "server.computer.approve.readFile": "ファイル {path} を読み取る",
+  "server.computer.approve.writeFile": "ファイル {path} に書き込む:\n\n{text}",
+  "server.computer.approve.appendFile": "ファイル {path} にテキストを追加する:\n\n{text}",
+  "server.computer.approve.listDirectory": "フォルダー {path} の内容を表示する",
+  "server.computer.approve.open": "{target} を開く",
+  "server.computer.approve.screenshot": "メインディスプレイのスクリーンショットを撮る",
+  "server.computer.approve.rename": "このコンピューターの名前を {name} に変更する",
+  "server.computer.approve.computerUse": "このコンピューターのマウス、キーボード、画面を使う: {tool}\n\n{arguments}",
+  "server.computer.approve.deny": "拒否",
+  "server.computer.approve.allow": "許可",
+  "server.computer.approve.always": "このエージェントを常に許可",
+  "server.settings.computerName": "コンピュータ名",
+  "server.settings.computerNameDescription":
+    "エージェントはこのコンピュータをこの名前で呼びます。共有しているすべてのサーバーで同じ名前が表示されます。空にするとシステム名を使います。",
 } as const satisfies PartialTranslation<typeof source>;

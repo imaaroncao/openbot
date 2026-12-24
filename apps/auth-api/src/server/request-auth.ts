@@ -29,6 +29,7 @@ import { cloudflareAccessAllows } from "./cloudflare-access";
 import { CompanySignInError, CompanySignInService } from "./company-sign-in";
 import type { ContactMessageServices } from "./contact-message";
 import { type CreditMediaPayer, CreditMediaService } from "./credit-media-service";
+import { sha256 } from "./crypto";
 import { CustomServerOffers } from "./custom-server-offers";
 import { D1AuthRepository } from "./d1-auth-repository";
 import { DiscordAppError, DiscordAppService } from "./discord-app";
@@ -50,6 +51,7 @@ import { feedbackOwner } from "./feedback-owner";
 import { GitHubInstallationTokens, GitHubInstallationTokensError } from "./github-installation-tokens";
 import { edgeGitHubResponseCache } from "./github-response-cache";
 import { type GoogleAppsCreditsRoute, GoogleAppsCreditsService } from "./google-apps-credits";
+import { hostD1, hostD1Rows, hostD1WriteTruth } from "./host-d1";
 import { createHostedBilling } from "./hosted-billing";
 import { type HostedServerService, HostedServerServiceError } from "./hosted-server-service";
 import { HostedSiteInputError } from "./hosted-site-contract";
@@ -57,10 +59,11 @@ import { HostedSiteStorageError } from "./hosted-site-effects";
 import { enforceHostedSiteReportRateLimit as enforceReportRateLimit } from "./hosted-site-request-policy";
 import { adoptUnlinkedHostedSites, resolveHostedSiteScope } from "./hosted-site-server";
 import { HostedSiteService } from "./hosted-site-service";
+import { type HumanCheckDependencies, HumanCheckError } from "./human-check";
 import { JsonBodyError } from "./json-body";
 import type { ApnsRelaySender } from "./live-activity-relay";
 import { createMailDomainCheck } from "./mail-domain";
-import { mailGuardFor } from "./mail-guard";
+import { humanChecksConfigured, mailGuardFor } from "./mail-guard";
 import { MarketplaceQueryError } from "./marketplace-pagination";
 import {
   enforceMarketplaceMutation,
@@ -92,7 +95,7 @@ import { sessionTruth } from "./session-truth";
 import { signinStore } from "./signin-d1";
 import { SkillMarketplace, SkillMarketplaceError } from "./skill-marketplace";
 import { SlackAppError, SlackAppService } from "./slack-app";
-import { SOURCE_IP_RETRY_AFTER_SECONDS, sourceIpAllowances } from "./source-ip-rate-limit";
+import { extensionTicketAllowance, SOURCE_IP_RETRY_AFTER_SECONDS, sourceIpAllowances } from "./source-ip-rate-limit";
 import { tokenOwnerReadsOn } from "./token-owner-reads";
 import { truthAddBackCuts } from "./truth-add-back-cuts";
 import {
@@ -124,15 +127,26 @@ export function requestAccountAttribution(): AccountAttribution {
   return new AccountAttribution({ database: bindings.DB, analytics: accountAnalytics(bindings) });
 }
 
-const authServices = new WeakMap<WorkerBindings, AuthService>();
+const authServices = new WeakMap<
+  WorkerBindings,
+  { readonly hostTruth: D1Database | null; readonly service: AuthService }
+>();
 
 export function requestAuthService(): AuthService {
   const bindings = requireWorkerBindings(env);
+  const hostTruth = hostD1WriteTruth(bindings);
   const known = authServices.get(bindings);
-  if (known) return known;
+  if (known && known.hostTruth === hostTruth) return known.service;
   const service = buildAuthService(bindings);
-  authServices.set(bindings, service);
+  authServices.set(bindings, { hostTruth, service });
   return service;
+}
+
+function flushRemoteAuthEvents(bindings: WorkerBindings) {
+  return () =>
+    Effect.sync(() =>
+      schedule(deliverPendingRemoteAuthEvents(bindings, Date.now(), undefined, hostD1WriteTruth(bindings))),
+    );
 }
 
 function authRepository(bindings: WorkerBindings): D1AuthRepository {
@@ -142,6 +156,8 @@ function authRepository(bindings: WorkerBindings): D1AuthRepository {
     sessionTruth: sessionTruth(bindings, schedule),
     remoteSessionEnds: remoteSessionEndPush(bindings, schedule),
     ownerSharing: truthAddBackCuts(bindings).has("owner") ? "colo" : "isolate",
+    hosts: hostD1(bindings),
+    hostTruth: hostD1WriteTruth(bindings),
   });
 }
 
@@ -149,6 +165,7 @@ export function requestAccountDeletion(): AccountDeletion {
   const bindings = requireWorkerBindings(env);
   return createAccountDeletion({
     database: bindings.DB,
+    hosts: hostD1Rows(bindings),
     repository: authRepository(bindings),
     remote: lazyRemoteControlPlane(bindings),
     avatars: bindings.AVATARS,
@@ -162,17 +179,17 @@ function buildAuthService(bindings: WorkerBindings): AuthService {
   return new AuthService({
     repository: authRepository(bindings),
     accessTokenSecret: bindings.SITE_REPORT_HASH_SECRET,
-    accessTokenLifetimeMs: accessTokenLifetimeMs(bindings.ACCESS_TOKEN_LIFETIME_MINUTES),
+    accessTokenLifetimeMs: accessTokenLifetimeMs(bindings),
     delivery: exposeDevelopmentCode ? null : createEmailCodeDelivery(bindings, analytics),
     exposeDevelopmentCode,
     storeReviewSignIn: readStoreReviewSignIn(bindings.STORE_REVIEW_EMAIL, bindings.STORE_REVIEW_CODE),
-    flushSessionRevocations: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
+    flushSessionRevocations: flushRemoteAuthEvents(bindings),
     profileChanged: (userId) => notifyAccountProfileChanged(bindings, userId, schedule),
     analytics,
     attribution: new AccountAttribution({ database: bindings.DB, analytics }),
     referrals: new Referrals({ database: bindings.DB }),
     usesCompanySignIn: (email) =>
-      new CompanySignInService(bindings)
+      new CompanySignInService(bindings, { hostTruth: hostD1WriteTruth(bindings) })
         .usesCompanySignIn(email)
         .pipe(Effect.mapError(() => new AuthOperationError({ message: "Account operation failed." }))),
     receivesMail: exposeDevelopmentCode ? undefined : createMailDomainCheck(),
@@ -181,12 +198,35 @@ function buildAuthService(bindings: WorkerBindings): AuthService {
   });
 }
 
+export function requestHumanCheck(): { siteKey: string; dependencies: HumanCheckDependencies } | null {
+  const bindings = requireWorkerBindings(env);
+  const siteKey = bindings.TURNSTILE_SITE_KEY?.trim();
+  const turnstileSecret = bindings.TURNSTILE_SECRET_KEY?.trim();
+  if (!siteKey || !turnstileSecret || !humanChecksConfigured(bindings)) return null;
+  return {
+    siteKey,
+    dependencies: {
+      mailGuard: mailGuardFor(bindings),
+      turnstileSecret,
+      fetch: (input, init) => fetch(input, init),
+      allowSourceIp: sourceIpAllowances(bindings).signIn,
+      now: () => Date.now(),
+    },
+  };
+}
+
+export function humanCheckErrorResponse(error: unknown): Response {
+  if (error instanceof HumanCheckError) return apiError(error.status, error.code, error.message);
+  return authErrorResponse(error);
+}
+
 export function requestCompanySignIn(): CompanySignInService {
   const bindings = requireWorkerBindings(env);
   const remote = lazyRemoteControlPlane(bindings);
   return new CompanySignInService(bindings, {
+    hostTruth: hostD1WriteTruth(bindings),
     allowSourceIp: sourceIpAllowances(bindings).signIn,
-    flushSessionRevocations: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
+    flushSessionRevocations: flushRemoteAuthEvents(bindings),
     revokeMembership: (actorUserId, hostId, membershipId) =>
       remote().changeMembership(actorUserId, { hostId, membershipId, revoke: true }).pipe(Effect.asVoid),
     joinServer: (hostId, userId, options) => remote().joinByCompanySignIn(hostId, userId, options),
@@ -245,12 +285,19 @@ export function requestCopyCreatorProfile(userId: string) {
 }
 
 export function requestHostedSiteScope(request: Request, userId: string) {
-  return resolveHostedSiteScope(requireWorkerBindings(env).DB, userId, request);
+  return resolveHostedSiteScope(hostD1Rows(requireWorkerBindings(env)), userId, request);
 }
 
 export function requestAdoptUnlinkedHostedSites(userId: string, serverId: string) {
   const bindings = requireWorkerBindings(env);
-  return adoptUnlinkedHostedSites(appsD1(bindings), userId, serverId, Date.now(), appsD1Main(bindings));
+  return adoptUnlinkedHostedSites(
+    appsD1(bindings),
+    userId,
+    serverId,
+    Date.now(),
+    appsD1Main(bindings),
+    hostD1Rows(bindings),
+  );
 }
 
 export function requestHostedSiteService(): HostedSiteService {
@@ -263,6 +310,7 @@ export function requestHostedSiteService(): HostedSiteService {
     bindings.SITE_LOCAL_ORIGIN,
     bindings.SITE_UPLOAD_BATCH_READS?.trim() === "on",
     appsD1Main(bindings),
+    hostD1Rows(bindings),
   );
 }
 
@@ -274,6 +322,7 @@ export function requestCreditMedia(): CreditMediaService {
   const bindings = requireWorkerBindings(env);
   return new CreditMediaService({
     database: bindings.DB,
+    hosts: hostD1Rows(bindings),
     billing: billingD1(bindings),
     gateway: mediaGatewayFromBinding(bindings.MEDIA_GATEWAY),
     now: () => Date.now(),
@@ -289,6 +338,7 @@ export function requestGoogleAppsCredits(): GoogleAppsCreditsRoute {
     authenticateHost: (hostId, machineToken) => plane.authenticateHost(hostId, machineToken),
     credits: new GoogleAppsCreditsService({
       database: bindings.DB,
+      hosts: hostD1Rows(bindings),
       billing: billingD1(bindings),
       now: () => Date.now(),
       receipt: (input) => plane.issueGoogleAppsReceipt(input),
@@ -456,13 +506,14 @@ export const enforceGitHubTokenRateLimit = Effect.fn("GitHub.enforceTokenRateLim
 
 export const enforceFeedbackSearchRateLimit = Effect.fn("GitHub.enforceFeedbackSearchRateLimit")(function* (
   userId: string,
+  operation: "search" | "follow-up" = "search",
 ) {
   const limiter = requireWorkerBindings(env).FEEDBACK_RATE_LIMITER;
   const unavailable = () =>
     new GitHubInstallationTokensError(503, "feedback_unavailable", "Feedback is not available.");
   if (!limiter) return yield* unavailable();
   const result = yield* Effect.tryPromise({
-    try: () => limiter.limit({ key: `search:${userId}` }),
+    try: () => limiter.limit({ key: `${operation}:${userId}` }),
     catch: unavailable,
   });
   if (!result.success) {
@@ -618,6 +669,20 @@ export function requestUser(request: Request, reads: SessionReads = "replica") {
     : service.authenticate(credential, checked);
 }
 
+export const requestAuthenticatedSession = Effect.fn("Auth.requestAuthenticatedSession")(function* (
+  request: Request,
+  reads: SessionReads = "replica",
+) {
+  const credential = bearerCredential(request);
+  if (!credential) return null;
+  const checked = isStrictAccountWrite(request.method, new URL(request.url).pathname) ? "strict" : reads;
+  const service = requestAuthService();
+  if (isAccessToken(credential)) return yield* service.authenticateAccessTokenSession(credential, checked);
+  const user = yield* service.authenticate(credential, checked);
+  if (!user) return null;
+  return { user, authSessionHash: yield* sha256(credential) };
+});
+
 export function skillErrorResponse(error: unknown): Response {
   if (error instanceof MarketplaceQueryError) return apiError(400, error.code, error.message);
   if (error instanceof MarketplaceRateLimitError) {
@@ -662,10 +727,27 @@ export const enforceInvitePreviewRateLimit = Effect.fn("RemoteInvites.enforcePre
   );
 });
 
+export const enforceExtensionTicketRateLimit = Effect.fn("RemoteSessionTicket.enforceExtensionRateLimit")(function* (
+  request: Request,
+  sessionId: string,
+) {
+  if (!request.headers.get("Origin")?.startsWith("chrome-extension://")) return;
+  if (yield* extensionTicketAllowance(requireWorkerBindings(env))(`extension-ticket:${sessionId}`)) return;
+  return yield* new AuthServiceError(
+    429,
+    "rate_limited",
+    "Too many requests. Try again later.",
+    SOURCE_IP_RETRY_AFTER_SECONDS,
+  );
+});
+
 export function requestContactMessageServices(): ContactMessageServices {
   const bindings = requireWorkerBindings(env);
   return {
-    repository: new D1AuthRepository(bindings.DB, { signin: signinStore(bindings) }),
+    repository: new D1AuthRepository(bindings.DB, {
+      signin: signinStore(bindings),
+      hostTruth: hostD1WriteTruth(bindings),
+    }),
     now: () => Date.now(),
     allowSourceIp: sourceIpAllowances(bindings).contact,
     delivery: () => createContactMessageDelivery(bindings, accountAnalytics(bindings)),
@@ -682,14 +764,18 @@ export function requestOwnerTransferEmailDelivery(): OwnerTransferEmailDelivery 
   return createOwnerTransferEmailDelivery(bindings, accountAnalytics(bindings));
 }
 
-const remoteControlPlanes = new WeakMap<WorkerBindings, RemoteControlPlane>();
+const remoteControlPlanes = new WeakMap<
+  WorkerBindings,
+  { readonly hostTruth: D1Database | null; readonly remote: RemoteControlPlane }
+>();
 
 function sharedRemoteControlPlane(bindings: WorkerBindings): RemoteControlPlane {
   if (!inRequestAuthEventLeases()) return new RemoteControlPlane(bindings, { schedule });
+  const hostTruth = hostD1WriteTruth(bindings);
   const known = remoteControlPlanes.get(bindings);
-  if (known) return known;
+  if (known && known.hostTruth === hostTruth) return known.remote;
   const remote = new RemoteControlPlane(bindings, { schedule });
-  remoteControlPlanes.set(bindings, remote);
+  remoteControlPlanes.set(bindings, { hostTruth, remote });
   return remote;
 }
 
@@ -739,7 +825,7 @@ function requestHostedBilling(developerKey: string | null = null) {
     developerKey,
     planChanged: (hostId) => remote().planChanged(hostId),
     licenseChanged: (userId) => remote().licenseChanged(userId),
-    flushSessionRevocations: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
+    flushSessionRevocations: flushRemoteAuthEvents(bindings),
     schedule,
   });
 }
@@ -779,7 +865,8 @@ export function githubRouteErrorResponse(error: unknown): Response {
 export function requestSlackApp(): SlackAppService {
   const bindings = requireWorkerBindings(env);
   return new SlackAppService(bindings, {
-    flushAuthEvents: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
+    hostTruth: hostD1WriteTruth(bindings),
+    flushAuthEvents: flushRemoteAuthEvents(bindings),
   });
 }
 
@@ -791,7 +878,8 @@ export function slackAppErrorResponse(error: unknown): Response {
 export function requestDiscordApp(): DiscordAppService {
   const bindings = requireWorkerBindings(env);
   return new DiscordAppService(bindings, {
-    flushAuthEvents: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
+    hostTruth: hostD1WriteTruth(bindings),
+    flushAuthEvents: flushRemoteAuthEvents(bindings),
   });
 }
 
@@ -835,12 +923,31 @@ export function apiError(status: number, code: string, message: string, suggesti
   return json({ error: suggestion === undefined ? { code, message } : { code, message, suggestion } }, status);
 }
 
+export function liveConnectionUnavailable(): Response {
+  const response = apiError(503, "service_unavailable", "The live connection is temporarily unavailable.");
+  response.headers.set("Retry-After", "5");
+  return response;
+}
+
 export function authErrorResponse(error: unknown): Response {
   if (error instanceof JsonBodyError) {
     return apiError(error.status, error.code, error.message);
   }
   if (error instanceof AuthServiceError) {
-    const response = apiError(error.status, error.code, error.message, error.suggestion);
+    const response =
+      error.humanCheckToken === undefined
+        ? apiError(error.status, error.code, error.message, error.suggestion)
+        : json(
+            {
+              error: {
+                code: error.code,
+                message: error.message,
+                ...(error.suggestion === undefined ? {} : { suggestion: error.suggestion }),
+                humanCheckToken: error.humanCheckToken,
+              },
+            },
+            error.status,
+          );
     if (error.retryAfterSeconds !== undefined) {
       response.headers.set("Retry-After", String(error.retryAfterSeconds));
     }

@@ -15,7 +15,8 @@ import { BROWSER_VIEW_MAX_CLIPBOARD_TEXT } from "@openbot/contracts/team-protoco
 import { sourceText } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
 import { Deferred, Effect, Exit, Fiber, Option, Scope } from "effect";
-import type { NativeImage, WebContents } from "electron";
+import { type NativeImage, nativeImage, type WebContents } from "electron";
+import { type CaptchaArea, findCaptchaArea, sameCaptchaArea } from "./browser-captcha-area";
 import {
   BROWSER_CARD_FIELDS,
   type BrowserCardField,
@@ -43,8 +44,10 @@ import {
   modifierMask,
   namedKey,
   type PointerPoint,
+  pressesMouse,
   printableKeyCode,
   SHIFT_MODIFIER,
+  startsInput,
 } from "./browser-cdp-input";
 import {
   boundSerializedSnapshot,
@@ -86,6 +89,7 @@ import {
 } from "./browser-cdp-values";
 import { type DetectedChallenge, detectChallenge } from "./browser-challenge";
 import {
+  BrowserInputHold,
   type BrowserOperationError,
   browserCall,
   browserFailure,
@@ -93,11 +97,14 @@ import {
   secureInputFailure,
 } from "./browser-effects";
 import {
+  type BrowserFieldInput,
   type BrowserFillFieldsProgress,
   type BrowserPreparedField,
-  FILL_FIELD_STATE_FUNCTION,
+  fillDocumentId,
   fillFieldsFailure,
   fillPreparedFields,
+  inspectFillField,
+  requireFillTime,
 } from "./browser-fill-fields";
 import {
   describeBrowserTarget,
@@ -131,6 +138,7 @@ const REQUEST_BUSY_MS = 800;
 const REQUEST_POLL_MS = 25;
 const CHOOSER_WAIT_MS = 5_000;
 const DROP_FRAME_WAIT_MS = 1_500;
+const SCALE_PROBE_SIZE = 100;
 const DROP_FRAME_SCRIPT = "new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))";
 const NEW_PAGE_MS = 1_500;
 const NEW_PAGE_FRAME_SCRIPT = `performance.now() - (performance.getEntriesByType("navigation")[0]?.responseStart ?? 0) < ${NEW_PAGE_MS} && ${DROP_FRAME_SCRIPT}`;
@@ -308,12 +316,15 @@ const PASTE_TEXT_FUNCTION = `function(text) {
 
 const HOLDS_FOCUS_FUNCTION = `function() {
   if (!this.isConnected) return false;
-  for (let node = this;;) {
-    const root = node.getRootNode();
-    if (root.activeElement !== node) return false;
-    if (root.nodeType === Node.DOCUMENT_NODE) return true;
-    node = root.host;
+  let scope = this.getRootNode();
+  if (scope.activeElement !== this) return false;
+  while (scope.nodeType !== Node.DOCUMENT_NODE) {
+    const host = scope.host;
+    if (!host) return false;
+    scope = host.getRootNode();
+    if (scope.activeElement !== host) return false;
   }
+  return true;
 }`;
 
 const SELECTION_TEXT_SCRIPT = `(max) => {${FOCUSED_SELECTION}
@@ -376,6 +387,27 @@ const PAGE_COPY_SCRIPT = `(() => {
   }
   return new Promise((resolve) => { state.waits.push(resolve); });
 })()`;
+
+function sameShape(size: { width: number; height: number }, cssSize: { width: number; height: number }): boolean {
+  return (
+    Math.abs(size.width * cssSize.height - size.height * cssSize.width) <=
+    Math.max(size.width, size.height, cssSize.width, cssSize.height)
+  );
+}
+
+function fitsInside(
+  size: { width: number; height: number },
+  cssSize: { width: number; height: number },
+  roundingSlack = 0,
+): boolean {
+  return size.width <= cssSize.width + roundingSlack && size.height <= cssSize.height + roundingSlack;
+}
+
+function fitWithin(size: { width: number; height: number }, cssSize: { width: number; height: number }) {
+  if (sameShape(size, cssSize)) return cssSize;
+  const scale = Math.min(cssSize.width / size.width, cssSize.height / size.height);
+  return { width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) };
+}
 
 function pageCopies(send: SendCommand, onPageCopy: (text: string) => void): Effect.Effect<never> {
   return Effect.forever(
@@ -444,6 +476,11 @@ export class BrowserCdpEngine {
   #emptyWaitedDocument = -1;
   readonly #cardScrub: CardValueScrub;
   readonly #pageRequests: BrowserPageRequests;
+  #tabRecording = false;
+
+  setTabRecording(recording: boolean): void {
+    this.#tabRecording = recording;
+  }
 
   readonly prepareSecret = Effect.fn("BrowserCdp.prepareSecret")(function* (
     this: BrowserCdpEngine,
@@ -1010,6 +1047,7 @@ export class BrowserCdpEngine {
   #disposed = false;
   readonly #scope = Scope.makeUnsafe();
   #activeLeases = 0;
+  readonly #sentMousePresses = new Set<symbol>();
   readonly #dialogWatches = new Set<DialogWatch>();
   #dialog: (BrowserDialog & { owner: BrowserDialogOwner | undefined }) | undefined;
   #dialogChanged = Deferred.makeUnsafe<void>();
@@ -1382,130 +1420,100 @@ export class BrowserCdpEngine {
   readonly fillFields = Effect.fn("BrowserCdp.fillFields")(function* (
     this: BrowserCdpEngine,
     revision: number,
-    fields: readonly { ref: string; text: string }[],
+    fields: readonly BrowserFieldInput[],
     deadline: number,
     progress: BrowserFillFieldsProgress,
-    checkPolicy: () => void,
+    policy: Effect.Effect<void, BrowserOperationError>,
   ): Effect.fn.Return<void, BrowserOperationError> {
     if (!this.#inReferenceChain(revision)) return yield* fillFieldsFailure("stale_snapshot");
-    const generation = this.#navigationGeneration;
-    const origin = yield* browserSync(() => new URL(this.#contents.getURL()).origin);
-    yield* this.#leaseEffect(
-      (send) =>
-        Effect.gen({ self: this }, function* () {
-          const document = yield* send("DOM.getDocument", { depth: 0 });
-          const documentNodeId = numberValue(recordValue(document.root)?.backendNodeId);
-          if (!documentNodeId) return yield* fillFieldsFailure("document_changed");
-          const contextId = yield* automationContextId(send);
-          const objects: string[] = [];
-          const prepared: BrowserPreparedField[] = [];
-          const checkDocument = () =>
-            Effect.gen({ self: this }, function* () {
-              if (progress.stopped || Date.now() >= deadline) return yield* fillFieldsFailure("deadline");
-              if (generation !== this.#navigationGeneration) return yield* fillFieldsFailure("document_changed");
-              yield* browserSync(checkPolicy);
-              const current = yield* send("DOM.getDocument", { depth: 0 });
-              if (numberValue(recordValue(current.root)?.backendNodeId) !== documentNodeId)
-                return yield* fillFieldsFailure("document_changed");
-            });
-          const state = (
-            objectId: string,
-            expected: string | null,
-            select = false,
-            text: string | null = null,
-            requireActive = false,
-          ) =>
-            Effect.gen(function* () {
-              const result = yield* send("Runtime.callFunctionOn", {
-                objectId,
-                functionDeclaration: FILL_FIELD_STATE_FUNCTION,
-                arguments: [expected, origin, select, text, requireActive].map((value) => ({ value })),
-                returnByValue: true,
-              });
-              const value = recordValue(result.result)?.value;
-              if (result.exceptionDetails || !isString(value)) return yield* fillFieldsFailure("target_changed");
-              return value;
-            });
-          yield* Effect.gen({ self: this }, function* () {
-            for (const [index, field] of fields.entries()) {
-              progress.failedIndex = index;
-              yield* checkDocument();
-              const record = this.#referenceTarget(field.ref);
-              if (!record || record.targetId) return yield* fillFieldsFailure("invalid_target");
-              const target: BrowserTarget = { kind: "ref", ref: field.ref, revision };
-              const resolved = yield* this.#resolveElementEffect(send, target, deadline).pipe(
-                Effect.catch(() =>
-                  Effect.fail(fillFieldsFailure(Date.now() >= deadline ? "deadline" : "invalid_target")),
-                ),
-              );
-              const object = yield* send("DOM.resolveNode", {
-                backendNodeId: resolved.backendNodeId,
-                executionContextId: contextId,
-              });
-              const objectId = stringValue(recordValue(object.object)?.objectId);
-              if (!objectId) return yield* fillFieldsFailure("invalid_target");
-              objects.push(objectId);
-              const fingerprint = yield* state(objectId, null).pipe(
-                Effect.catch(() => Effect.fail(fillFieldsFailure("invalid_target"))),
-              );
-              const preflightEmpty = JSON.parse(fingerprint)[1] === "";
-              const verify = () =>
-                Effect.gen({ self: this }, function* () {
-                  yield* checkDocument();
-                  const current = yield* this.#targetFingerprint(send, resolved.backendNodeId).pipe(
-                    Effect.catch(() =>
-                      Effect.fail(fillFieldsFailure(Date.now() >= deadline ? "deadline" : "target_changed")),
-                    ),
-                  );
-                  if (
-                    !current.visible ||
-                    current.role !== record.element.role ||
-                    current.name !== record.element.name ||
-                    current.tag !== record.element.tag ||
-                    current.visibleText !== record.visibleText
-                  )
-                    return yield* fillFieldsFailure("target_changed");
-                  yield* state(objectId, fingerprint);
-                });
-              prepared.push({
-                verify,
-                replace: (onDispatch) =>
-                  Effect.gen({ self: this }, function* () {
-                    yield* send("DOM.focus", { backendNodeId: resolved.backendNodeId });
-                    yield* state(objectId, fingerprint, true);
-                    yield* verify();
-                    yield* state(objectId, fingerprint, false, null, true);
-                    if (generation !== this.#navigationGeneration) return yield* fillFieldsFailure("document_changed");
-                    if (progress.stopped || Date.now() >= deadline) return yield* fillFieldsFailure("deadline");
-                    yield* browserSync(checkPolicy);
-                    yield* Effect.gen({ self: this }, function* () {
-                      onDispatch();
-                      if (field.text.length > 0) yield* send("Input.insertText", { text: field.text });
-                      else if (!preflightEmpty) yield* dispatchShortcut(send, "Backspace");
-                      yield* browserSync(checkPolicy);
-                      if (generation !== this.#navigationGeneration)
-                        return yield* fillFieldsFailure("document_changed");
-                      yield* state(objectId, fingerprint, false, field.text);
-                      if (generation !== this.#navigationGeneration)
-                        return yield* fillFieldsFailure("document_changed");
-                    }).pipe(Effect.uninterruptible);
-                  }),
-              });
-            }
-            progress.failedIndex = null;
-            yield* fillPreparedFields(prepared, progress, deadline, checkPolicy);
-          }).pipe(
-            Effect.ensuring(
-              Effect.suspend(() =>
-                Effect.forEach(objects, (objectId) => send("Runtime.releaseObject", { objectId }).pipe(Effect.ignore), {
-                  discard: true,
-                }),
-              ),
-            ),
-          );
-        }),
-      false,
+    const page = yield* browserSync(() => ({
+      generation: this.#navigationGeneration,
+      origin: new URL(this.#contents.getURL()).origin,
+    }));
+    const samePage = Effect.suspend(() =>
+      this.#navigationGeneration === page.generation ? Effect.void : Effect.fail(fillFieldsFailure("document_changed")),
     );
+    const withinTime = requireFillTime(progress, deadline);
+    const batch = (send: SendCommand) =>
+      Effect.gen({ self: this }, function* () {
+        const root = yield* fillDocumentId(send);
+        const contextId = yield* automationContextId(send);
+        const checkPage = Effect.gen(function* () {
+          yield* withinTime;
+          yield* samePage;
+          yield* policy;
+          if ((yield* fillDocumentId(send)) !== root) return yield* fillFieldsFailure("document_changed");
+        });
+        const prepare = (field: BrowserFieldInput, index: number) =>
+          Effect.gen({ self: this }, function* () {
+            progress.failedIndex = index;
+            yield* checkPage;
+            const record = this.#referenceTarget(field.ref, "main");
+            if (!record) return yield* fillFieldsFailure("invalid_target");
+            const resolved = yield* this.#resolveElementEffect(
+              send,
+              { kind: "ref", ref: field.ref, revision },
+              deadline,
+            ).pipe(
+              Effect.catch(() =>
+                Effect.fail(fillFieldsFailure(Date.now() >= deadline ? "deadline" : "invalid_target")),
+              ),
+            );
+            const { backendNodeId } = resolved;
+            const object = yield* Effect.acquireRelease(
+              this.#resolveObject(send, backendNodeId, undefined, contextId),
+              (objectId) => (objectId ? send("Runtime.releaseObject", { objectId }).pipe(Effect.ignore) : Effect.void),
+              { interruptible: true },
+            );
+            if (!object) return yield* fillFieldsFailure("invalid_target");
+            const fingerprint = yield* inspectFillField(send, object, page.origin, null).pipe(
+              Effect.mapError(() => fillFieldsFailure("invalid_target")),
+            );
+            const preflightEmpty = JSON.parse(fingerprint)[1] === "";
+            const examine = (options?: { select?: boolean; active?: boolean; written?: string }) =>
+              inspectFillField(send, object, page.origin, fingerprint, options);
+            const verify = () =>
+              Effect.gen({ self: this }, function* () {
+                yield* checkPage;
+                const current = yield* this.#targetFingerprint(send, resolved.backendNodeId).pipe(
+                  Effect.catch(() =>
+                    Effect.fail(fillFieldsFailure(Date.now() >= deadline ? "deadline" : "target_changed")),
+                  ),
+                );
+                const { role, name, tag } = record.element;
+                const matches = current.role === role && current.name === name && current.tag === tag;
+                if (!matches || current.visibleText !== record.visibleText || !current.visible)
+                  return yield* fillFieldsFailure("target_changed");
+                yield* examine();
+              });
+            const replace: BrowserPreparedField["replace"] = () =>
+              Effect.gen(function* () {
+                yield* send("DOM.focus", { backendNodeId });
+                yield* examine({ select: true });
+                yield* verify();
+                yield* examine({ active: true });
+                yield* samePage;
+                yield* withinTime;
+                yield* policy;
+                yield* Effect.uninterruptible(
+                  Effect.gen(function* () {
+                    progress.uncertainIndex = index;
+                    if (field.text.length > 0) yield* send("Input.insertText", { text: field.text });
+                    else if (!preflightEmpty) yield* dispatchShortcut(send, "Backspace");
+                    yield* policy;
+                    yield* samePage;
+                    yield* examine({ written: field.text });
+                    yield* samePage;
+                  }),
+                );
+              });
+            return { verify, replace };
+          });
+        const prepared = yield* Effect.forEach(fields, prepare, { concurrency: 1 });
+        progress.failedIndex = null;
+        yield* fillPreparedFields(prepared, progress, deadline, policy);
+      }).pipe(Effect.scoped);
+    yield* this.#leaseEffect(batch, false);
   });
 
   readonly #typeFocusedEffect = Effect.fn("BrowserCdp.typeFocused")(function* (
@@ -2241,13 +2249,14 @@ export class BrowserCdpEngine {
     return last !== null && revision >= this.#referenceFloor && revision <= last.revision;
   }
 
-  #referenceTarget(ref: string): TargetRecord | undefined {
+  #referenceTarget(ref: string, scope: "any" | "main" = "any"): TargetRecord | undefined {
     const separator = ref.indexOf(":");
     const last = this.#lastSnapshot;
     const revision = Number(ref.slice(0, separator));
     if (separator < 0 || !last || !this.#inReferenceChain(revision)) return undefined;
     const record = this.#targets.get(`${last.revision}${ref.slice(separator)}`);
     if (!record || revision < (record.unchangedSince ?? last.revision)) return undefined;
+    if (scope === "main" && record.targetId) return undefined;
     return record;
   }
 
@@ -2376,6 +2385,11 @@ export class BrowserCdpEngine {
 
   #notePersonInput(): void {
     if (this.#activeLeases === 0) this.#personInputAt = Date.now();
+  }
+
+  takeSentMousePress(): boolean {
+    const [press] = this.#sentMousePresses;
+    return press !== undefined && this.#sentMousePresses.delete(press);
   }
 
   notePersonViewInput(): void {
@@ -2596,45 +2610,125 @@ export class BrowserCdpEngine {
     return yield* this.#leaseEffect((send) =>
       Effect.gen({ self: this }, function* () {
         const clip = target ? yield* this.#elementClipEffect(send, target, deadline) : undefined;
-        const environment = this.#appliedEnvironment(this.#environment);
-        const fill = !environment || environment.viewport.mode === "fill";
-        let cssSize: { width: number; height: number } | undefined;
-        if (fill || (cssPixels && !clip)) {
-          const contextId = yield* automationContextId(send);
-          const result = yield* send("Runtime.evaluate", {
-            expression: "({ width: innerWidth, height: innerHeight, scale: devicePixelRatio })",
-            contextId,
-            returnByValue: true,
-          });
-          const viewport = recordValue(recordValue(result.result)?.value);
-          cssSize = { width: numberValue(viewport?.width), height: numberValue(viewport?.height) };
-          if (fill) {
-            yield* send("Emulation.setDeviceMetricsOverride", {
-              ...cssSize,
-              deviceScaleFactor: numberValue(viewport?.scale),
-              mobile: false,
-            });
-          }
-        }
-        if (clip) {
-          const zoom = this.#contents.getZoomFactor();
-          cssSize = { width: Math.round(clip.width / zoom), height: Math.round(clip.height / zoom) };
-        }
-        return yield* Effect.gen({ self: this }, function* () {
-          const image = yield* browserCall(() => this.#contents.capturePage(clip));
-          if (!cssPixels || !cssSize || cssSize.width < 1 || cssSize.height < 1) return image;
-          const size = image.getSize();
-          if (size.width <= cssSize.width && size.height <= cssSize.height) return image;
-          return image.resize({ ...cssSize, quality: "good" });
-        }).pipe(
-          Effect.ensuring(
-            Effect.gen({ self: this }, function* () {
-              if (fill) yield* send("Emulation.clearDeviceMetricsOverride");
-            }).pipe(Effect.orDie),
-          ),
-        );
+        return yield* this.#captureEffect(send, clip, cssPixels);
       }),
     );
+  });
+
+  readonly captchaScreenshot = Effect.fn("BrowserCdp.captchaScreenshot")(function* (
+    this: BrowserCdpEngine,
+    secrets: readonly string[],
+  ): Effect.fn.Return<{ image: NativeImage; area: CaptchaArea } | null, BrowserOperationError> {
+    return yield* this.#leaseEffect((send) =>
+      Effect.gen({ self: this }, function* () {
+        const area = yield* findCaptchaArea(send, secrets);
+        if (!area) return null;
+        const zoom = this.#contents.getZoomFactor();
+        const clip = {
+          x: Math.ceil(area.x * zoom),
+          y: Math.ceil(area.y * zoom),
+          width: Math.floor(area.width * zoom),
+          height: Math.floor(area.height * zoom),
+        };
+        const image = yield* this.#captureEffect(send, clip, true);
+        return sameCaptchaArea(area, yield* findCaptchaArea(send, secrets)) ? { image, area } : null;
+      }),
+    );
+  });
+
+  readonly #captureEffect = Effect.fn("BrowserCdp.capture")(function* (
+    this: BrowserCdpEngine,
+    send: SendCommand,
+    clip: Electron.Rectangle | undefined,
+    cssPixels: boolean,
+  ): Effect.fn.Return<NativeImage, BrowserOperationError> {
+    const environment = this.#appliedEnvironment(this.#environment);
+    const fill = !environment || environment.viewport.mode === "fill";
+    let cssSize: { width: number; height: number } | undefined;
+    if (fill || (cssPixels && !clip)) {
+      const contextId = yield* automationContextId(send);
+      const result = yield* send("Runtime.evaluate", {
+        expression: "({ width: innerWidth, height: innerHeight, scale: devicePixelRatio })",
+        contextId,
+        returnByValue: true,
+      });
+      const viewport = recordValue(recordValue(result.result)?.value);
+      cssSize = { width: numberValue(viewport?.width), height: numberValue(viewport?.height) };
+      if (fill) {
+        yield* send("Emulation.setDeviceMetricsOverride", {
+          ...cssSize,
+          deviceScaleFactor: numberValue(viewport?.scale),
+          mobile: false,
+        });
+      }
+    }
+    if (clip) {
+      const zoom = this.#contents.getZoomFactor();
+      cssSize = { width: Math.round(clip.width / zoom), height: Math.round(clip.height / zoom) };
+    }
+    return yield* Effect.gen({ self: this }, function* () {
+      let image = this.#tabRecording
+        ? yield* this.#recordingCaptureEffect(send, clip)
+        : yield* browserCall(() => this.#contents.capturePage(clip));
+      if (!cssPixels || !cssSize || cssSize.width < 1 || cssSize.height < 1) return image;
+      const viewport = cssSize;
+      if (environment && !fill && !clip && !this.#tabRecording && !sameShape(image.getSize(), viewport)) {
+        const probe = yield* browserCall(() =>
+          this.#contents.capturePage({ x: 0, y: 0, width: SCALE_PROBE_SIZE, height: SCALE_PROBE_SIZE }),
+        );
+        const pixelsPerCss =
+          (Math.max(SCALE_PROBE_SIZE, probe.getSize().width) / SCALE_PROBE_SIZE) * this.#contents.getZoomFactor();
+        const inCss = (capture: NativeImage) => ({
+          width: Math.round(capture.getSize().width / pixelsPerCss),
+          height: Math.round(capture.getSize().height / pixelsPerCss),
+        });
+        if (!fitsInside(inCss(image), viewport, 1)) {
+          const current = this.#appliedEnvironment(this.#environment);
+          yield* current ? this.#applyEnvironmentEffect(send, current) : this.#clearEnvironmentEffect(send);
+          image = yield* browserCall(() => this.#contents.capturePage());
+        }
+        if (!sameShape(image.getSize(), viewport)) {
+          const cut = inCss(image);
+          if (!fitsInside(cut, viewport, 1)) {
+            return yield* browserFailure(new Error(sourceText("error.backend.browserScreenshotViewportCut")));
+          }
+          return cut.width === image.getSize().width ? image : image.resize({ ...cut, quality: "good" });
+        }
+      }
+      const size = image.getSize();
+      if (size.width < 1 || size.height < 1 || fitsInside(size, viewport)) return image;
+      return image.resize({ ...fitWithin(size, viewport), quality: "good" });
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen({ self: this }, function* () {
+          if (fill) yield* send("Emulation.clearDeviceMetricsOverride");
+        }).pipe(Effect.orDie),
+      ),
+    );
+  });
+
+  readonly #recordingCaptureEffect = Effect.fn("BrowserCdp.recordingCapture")(function* (
+    this: BrowserCdpEngine,
+    send: SendCommand,
+    clip: Electron.Rectangle | undefined,
+  ): Effect.fn.Return<NativeImage, BrowserOperationError> {
+    const shot = yield* send("Page.captureScreenshot", { format: "png" });
+    const image = yield* browserSync(() => nativeImage.createFromBuffer(Buffer.from(stringValue(shot.data), "base64")));
+    if (!clip) return image;
+    const contextId = yield* automationContextId(send);
+    const result = yield* send("Runtime.evaluate", { expression: "innerWidth", contextId, returnByValue: true });
+    const cssWidth = numberValue(recordValue(result.result)?.value);
+    const size = image.getSize();
+    if (cssWidth < 1 || size.width < 1 || size.height < 1) return image;
+    const scale = size.width / cssWidth / this.#contents.getZoomFactor();
+    const x = Math.min(size.width - 1, Math.max(0, Math.floor(clip.x * scale)));
+    const y = Math.min(size.height - 1, Math.max(0, Math.floor(clip.y * scale)));
+    return image.crop({
+      x,
+      y,
+      width: Math.max(1, Math.min(size.width - x, Math.ceil(clip.width * scale))),
+      height: Math.max(1, Math.min(size.height - y, Math.ceil(clip.height * scale))),
+    });
   });
 
   readonly startScreencast = Effect.fn("BrowserCdp.startScreencast")(function* (
@@ -2669,9 +2763,9 @@ export class BrowserCdpEngine {
       this.#viewDialogWatches -= 1;
     };
     let sequence = 0;
-    const pacer = createFramePacer<Omit<BrowserScreencastFrame, "sequence">>((frame) => {
+    const pacer = createFramePacer<{ data: string; width: number; height: number }>(({ data, width, height }) => {
       sequence += 1;
-      onFrame({ ...frame, sequence });
+      onFrame({ image: Buffer.from(data, "base64"), width, height, sequence });
     });
     const listener = (_event: unknown, method: string, params?: DynamicRecord | unknown, sessionId?: string): void => {
       if (method !== "Page.screencastFrame" || !isDynamicRecord(params)) return;
@@ -2683,7 +2777,7 @@ export class BrowserCdpEngine {
         .catch(() => undefined);
       if (!data) return;
       pacer.offer({
-        image: Buffer.from(data, "base64"),
+        data,
         width: Math.max(1, Math.round(numberValue(metadata?.deviceWidth))),
         height: Math.max(1, Math.round(numberValue(metadata?.deviceHeight))),
       });
@@ -3042,17 +3136,14 @@ export class BrowserCdpEngine {
               (candidate) => candidate !== node.sessionId,
             )
           : [node.sessionId];
-      let owner: typeof node | undefined;
-      for (const ownerSession of owners) {
-        const found = yield* send("DOM.getFrameOwner", { frameId }, ownerSession).pipe(
-          Effect.catch(() => Effect.succeed(undefined)),
-        );
-        const ownerId = numberValue(found?.backendNodeId);
-        if (ownerId) {
-          owner = { backendNodeId: ownerId, sessionId: ownerSession };
-          break;
+      const owner = yield* Effect.gen(function* () {
+        for (const sessionId of owners) {
+          const result = yield* send("DOM.getFrameOwner", { frameId }, sessionId).pipe(Effect.option);
+          if (Option.isNone(result)) continue;
+          const backendNodeId = numberValue(result.value.backendNodeId);
+          if (backendNodeId) return { backendNodeId, sessionId };
         }
-      }
+      });
       if (!owner) break;
       node = owner;
     }
@@ -3919,6 +4010,17 @@ export class BrowserCdpEngine {
     };
   });
 
+  readonly #resolveObject = Effect.fn("BrowserCdp.resolveObject")(function* (
+    send: SendCommand,
+    backendNodeId: number,
+    sessionId: string | undefined,
+    world: number | undefined,
+  ) {
+    const executionContextId = world === undefined ? yield* automationContextId(send, sessionId) : world;
+    const node = yield* send("DOM.resolveNode", { backendNodeId, executionContextId }, sessionId);
+    return stringValue(recordValue(node.object)?.objectId);
+  });
+
   readonly #callOnNode = Effect.fn("BrowserCdp.callOnNode")(function* (
     this: BrowserCdpEngine,
     send: SendCommand,
@@ -3926,11 +4028,9 @@ export class BrowserCdpEngine {
     declaration: string,
     args: unknown[],
     sessionId?: string,
-    contextId?: number,
+    world?: number,
   ): Effect.fn.Return<unknown, BrowserOperationError> {
-    const executionContextId = contextId ?? (yield* automationContextId(send, sessionId));
-    const resolved = yield* send("DOM.resolveNode", { backendNodeId, executionContextId }, sessionId);
-    const objectId = stringValue(recordValue(resolved.object)?.objectId);
+    const objectId = yield* this.#resolveObject(send, backendNodeId, sessionId, world);
     if (!objectId) return yield* browserFailure(new Error("Element is no longer attached to the document."));
     return yield* Effect.gen({ self: this }, function* () {
       const result = yield* send(
@@ -4065,12 +4165,22 @@ export class BrowserCdpEngine {
       this.#ownsDebugger = true;
     }
     this.#activeLeases += 1;
+    const inputHold = yield* BrowserInputHold;
     const send: SendCommand = (method, params = {}, sessionId) =>
       Effect.gen({ self: this }, function* () {
+        const held = startsInput(method, params) ? inputHold() : null;
+        if (held) return yield* browserFailure(held);
+        const press = pressesMouse(method, params) ? Symbol("press") : null;
+        if (press) this.#sentMousePresses.add(press);
         const result = yield* browserCall(() => this.#contents.debugger.sendCommand(method, params, sessionId)).pipe(
           Effect.tapError((failure) =>
             Effect.sync(() => {
               if (sessionId !== undefined && isSessionGone(failure)) this.#forgetTargetSession(sessionId);
+            }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (press) this.#sentMousePresses.delete(press);
             }),
           ),
         );

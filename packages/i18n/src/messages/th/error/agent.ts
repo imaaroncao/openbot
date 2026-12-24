@@ -2,10 +2,15 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/error/agent";
 
 export const messages = {
+  "error.agent.followUpsChange": "เปลี่ยนโหมดเชิงรุกไม่ได้ โปรดตรวจสอบสิทธิ์แล้วลองอีกครั้ง",
+  "error.agent.followUpsStale": "มีการเปลี่ยนแปลงเรื่องที่ติดตามบนอุปกรณ์อื่น โปรดโหลดอีกครั้ง",
+  "error.agent.followUpsRead": "โหลดโหมดเชิงรุกไม่ได้",
   "error.agent.historyUnavailable": "ประวัติใช้ไม่ได้สำหรับคำขอนี้ อ่านประวัติล่าสุดอีกครั้ง หรือใช้ channel_history สำหรับงานในช่อง",
   "error.agent.historyArgumentsInvalid":
     "อาร์กิวเมนต์ของประวัติไม่ถูกต้อง: {detail} แก้ไขอาร์กิวเมนต์แล้วลองอีกครั้ง openbot.tool_describe จะให้สคีมา",
   "error.agent.toolRequestInvalid": "อาร์กิวเมนต์สำหรับค้นหาเครื่องมือไม่ถูกต้อง ใช้สคีมาที่ประกาศไว้และชื่อเครื่องมือแบบเต็มดั้งเดิม",
+  "error.agent.mcpTaskToolsOff":
+    "เครื่องมือไม่ได้ทำงาน เครื่องมือ OpenBot ปิดอยู่ในงานที่เซิร์ฟเวอร์อื่นหรือแอปส่งมา ทำงานได้เฉพาะการมอบหมายต่อเมื่อสิทธิ์เข้าถึงของผู้ส่งอนุญาต อย่าลองใช้เครื่องมือ OpenBot อื่นในงานนี้ ให้คำตอบเป็นข้อความ ถ้าเครื่องมือของเซิร์ฟเวอร์ที่ส่งงานมารับไฟล์ได้ คุณส่งไฟล์ด้วยเครื่องมือนั้นได้",
   "error.agent.toolCallArgumentsNotObject":
     "เครื่องมือไม่ได้ทำงาน ใน tool_call ค่า arguments ต้องเป็นออบเจ็กต์ JSON ไม่ใช่ข้อความ ส่งการเรียกอีกครั้งโดยให้ arguments เป็นออบเจ็กต์",
   "error.agent.toolCallDiscoveryTool":
@@ -73,6 +78,7 @@ export const messages = {
     "โมเดล “{model}” ของคุณไม่อยู่ในรายการโมเดลตอนนี้ เอเจนต์ใหม่จึงเริ่มด้วยโมเดลนี้ไม่ได้ ลองอีกครั้งในอีกไม่กี่วินาที หรือตั้ง provider และ model เป็นโมเดลที่ list_models แสดง",
   "error.agent.reasoningEffortUnsupported": "โมเดล “{model}” ไม่รองรับระดับการใช้เหตุผล “{effort}” ระดับที่รองรับ: {efforts}",
   "error.agent.reasoningEffortNotConfigurable": "โมเดล “{model}” ไม่มีการตั้งค่าระดับการใช้เหตุผล คุณจึงเปลี่ยนระดับไม่ได้",
+  "error.agent.providerNotConnected": "{provider} ไม่ได้เชื่อมต่อ เชื่อมต่อใน การตั้งค่าเซิร์ฟเวอร์ → ผู้ให้บริการ",
   "error.agent.noStartingModelInSettings":
     "{provider} ไม่มีโมเดลที่ใช้ได้ และไม่มีผู้ให้บริการอื่นที่ลงชื่อเข้าใช้แล้วที่มีโมเดล ลงชื่อเข้าใช้ผู้ให้บริการ หรือเปลี่ยนผู้ให้บริการเริ่มต้นใน การตั้งค่าเซิร์ฟเวอร์ → ผู้ให้บริการ",
   "error.agent.noStartingModel":
@@ -124,6 +130,7 @@ export const messages = {
   "error.agent.profileNotStarted": "ผู้ให้บริการเริ่มสร้างโปรไฟล์ไม่สำเร็จ",
   "error.agent.deletionBusy": "กำลังลบเอเจนต์อยู่แล้ว",
   "error.agent.stopBeforeDelete": "หยุดเอเจนต์และยกเลิกข้อความในคิวก่อนลบเอเจนต์",
+  "error.agent.setupGuideProtected": "คุณสามารถซ่อนหรือย้ายเอเจนต์ OpenBot ได้ แต่ไม่สามารถลบได้",
   "error.agent.deleteIncomplete": "นำข้อมูลเอเจนต์ออกได้ไม่ครบ ลองลบเอเจนต์อีกครั้ง",
   "error.agent.deleteFolderInUse":
     "งานของเอเจนต์อื่นยังใช้โฟลเดอร์ของเอเจนต์นี้อยู่ ลบเอเจนต์นี้อีกครั้งเมื่องานนั้นเสร็จ หรือหลังจากเริ่ม OpenBot ใหม่",
@@ -178,6 +185,7 @@ export const messages = {
     "Claude ใช้แซนด์บ็อกซ์บนคอมพิวเตอร์เครื่องนี้ไม่ได้ “เฉพาะเวิร์กสเปซ” จึงใช้กับ Claude ไม่ได้ เลือก “เข้าถึงเต็มรูปแบบ” หรือผู้ให้บริการอื่นในการตั้งค่าเอเจนต์",
   "error.agent.claudeSandboxBlocked":
     "“เฉพาะเวิร์กสเปซ” ต้องใช้แซนด์บ็อกซ์ของ Claude ซึ่ง Claude เริ่มบนคอมพิวเตอร์เครื่องนี้ไม่ได้ คำสั่งของเอเจนต์จึงล้มเหลว เลือก “เข้าถึงเต็มรูปแบบ” หรือผู้ให้บริการอื่นในการตั้งค่าเอเจนต์",
+  "error.agent.claudeModelRestricted": "องค์กรของคุณไม่อนุญาต {requested} Claude จึงใช้ {effective}",
   "error.agent.screenCaptureOff": "การจับภาพหน้าจอปิดอยู่สำหรับเอเจนต์นี้ ผู้ใช้เปิด “ควบคุมคอมพิวเตอร์” ได้ในการตั้งค่าเอเจนต์",
   "error.agent.screenCaptureUnavailable": "การจับภาพหน้าจอใช้ไม่ได้บนคอมพิวเตอร์เครื่องนี้",
   "error.agent.screenCaptureShared": "การจับภาพหน้าจอใช้ไม่ได้ในบทสนทนา Slack, Discord หรือ Telegram เพราะคนอื่นจะได้รับไฟล์ภาพ",
@@ -208,6 +216,9 @@ export const messages = {
   "error.agent.screenCaptureEmptyWindows":
     "Windows ให้ภาพว่างเปล่า ขอให้ผู้ใช้ปลดล็อกคอมพิวเตอร์และปิดเนื้อหาที่มีการป้องกัน นโยบายขององค์กรก็อาจหยุดการจับภาพหน้าจอได้เช่นกัน",
   "error.agent.screenCaptureFailed": "จับภาพหน้าจอไม่สำเร็จ ลองอีกครั้ง",
+  "error.agent.screenCaptureDenied":
+    "เดสก์ท็อปไม่อนุญาตให้ OpenBot จับภาพหน้าจอ อนุญาตการจับภาพหน้าจอสำหรับ OpenBot ในการตั้งค่าความเป็นส่วนตัวของเดสก์ท็อป แล้วลองอีกครั้ง",
+  "error.agent.screenCaptureMonitorUnknown": "OpenBot ไม่รู้ว่าระบบจับภาพจอภาพใด แนบภาพหน้าจอในแชทแทน",
   "error.agent.terminalNoAgent": "โฟลเดอร์ของเอเจนต์นี้ไม่ได้อยู่บนคอมพิวเตอร์เครื่องนี้",
   "error.agent.terminalFailed": "เริ่มเทอร์มินัลไม่สำเร็จ",
   "error.agent.retryUnavailable": "ลองเทิร์นนี้ใหม่ตอนนี้ไม่ได้",

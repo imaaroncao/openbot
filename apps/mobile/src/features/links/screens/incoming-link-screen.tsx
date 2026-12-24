@@ -1,12 +1,10 @@
 import { OPENBOT_CONTROL_PLANE_ORIGIN } from "@openbot/contracts/invite-links";
+import type { McpInstallRefusal } from "@openbot/contracts/mcp-install-links";
 import { parseMobileConnectUrl } from "@openbot/contracts/mobile-connect";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { openBrowserAsync } from "expo-web-browser";
 import { Button, Typography } from "heroui-native";
-import Bot from "lucide-react-native/icons/bot";
-import Link2Off from "lucide-react-native/icons/link-2-off";
-import UserPlus from "lucide-react-native/icons/user-plus";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,7 +16,17 @@ import { SignInScreen } from "@/features/auth/screens/sign-in-screen";
 import { BlockingSheet } from "@/shared/components/states/blocking-sheet";
 import { haptics } from "@/shared/lib/haptics";
 import { useText } from "@/shared/lib/text";
+import { Bot, Link2Off, Mail, PlugZap, UserPlus } from "@/shared/ui/icons";
 import { forgetIncomingLink, pendingSignInLinkId, readIncomingLink } from "../model/incoming-links";
+
+const MCP_INSTALL_REFUSAL_KEYS = {
+  config: "mobile.link.mcpInstall.refused.config",
+  name: "mobile.link.mcpInstall.refused.name",
+  stdio: "mobile.link.mcpInstall.refused.stdio",
+  transport: "mobile.link.mcpInstall.refused.transport",
+  credentials: "mobile.link.mcpInstall.refused.credentials",
+  url: "mobile.link.mcpInstall.refused.url",
+} as const satisfies Record<McpInstallRefusal, string>;
 
 export function IncomingLinkScreen() {
   const { request } = useLocalSearchParams<{ request?: string }>();
@@ -40,12 +48,20 @@ function IncomingLinkContent({ request }: { request?: string }) {
   }, [paired, busy]);
   const opened = useRef(false);
   const signedIn = Boolean(session);
+  const opensInApp =
+    link.kind === "template" ||
+    link.kind === "invite" ||
+    (link.kind === "mcpInstall" && link.request.status === "ready");
   useEffect(() => {
-    if ((link.kind !== "template" && link.kind !== "invite") || !signedIn || opened.current) return;
+    if (!opensInApp || !signedIn || opened.current) return;
     opened.current = true;
     router.dismissTo("/connected");
-    router.push({ pathname: link.kind === "invite" ? "/add-server" : "/install-agent", params: { request } });
-  }, [link.kind, signedIn, request]);
+    router.push({
+      pathname:
+        link.kind === "invite" ? "/add-server" : link.kind === "template" ? "/install-agent" : "/install-mcp-server",
+      params: { request },
+    });
+  }, [opensInApp, link.kind, signedIn, request]);
   const locked = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -117,6 +133,76 @@ function IncomingLinkContent({ request }: { request?: string }) {
           onCancel: close,
         }}
       />
+    );
+  }
+
+  if (link.kind === "mcpInstall" && link.request.status === "ready") {
+    if (session) return null;
+    return (
+      <SignInScreen
+        notice={{
+          icon: PlugZap,
+          title: t("mobile.link.mcpInstall.signInTitle"),
+          description: t("mobile.link.mcpInstall.signInDescription"),
+          cancelLabel: t("common.cancel"),
+          onCancel: close,
+        }}
+      />
+    );
+  }
+
+  if (link.kind === "mcpInstall") {
+    const refusal = link.request.status === "refused" ? link.request.reason : "config";
+    return (
+      <View className="flex-1 bg-background">
+        <Stack.Screen options={{ headerShown: false }} />
+        <BlockingSheet
+          icon={PlugZap}
+          title={t("mobile.link.mcpInstall.refused.title")}
+          message={t(MCP_INSTALL_REFUSAL_KEYS[refusal])}
+          actionLabel={t("common.close")}
+          onAction={() => {
+            void haptics.impact("soft");
+            close();
+          }}
+          backdrop="canvas"
+        />
+      </View>
+    );
+  }
+
+  if (link.kind === "email") {
+    const url = link.url;
+    return (
+      <View className="flex-1 bg-background">
+        <Stack.Screen options={{ headerShown: false }} />
+        <BlockingSheet
+          icon={Mail}
+          title={t("mobile.link.email.title")}
+          message={t("mobile.link.email.description")}
+          actionLabel={t("mobile.link.email.browser")}
+          onAction={() => {
+            void haptics.impact("soft");
+            void openBrowserAsync(url).catch((cause: unknown) => {
+              showFailureAlert(cause, "other", t("mobile.link.email.openFailed"));
+            });
+          }}
+          secondary={
+            <Button
+              size="lg"
+              variant="ghost"
+              className="mt-1.5 rounded-full"
+              onPress={() => {
+                void haptics.impact("soft");
+                close();
+              }}
+            >
+              <Button.Label className="font-sans font-semibold">{t("mobile.link.unavailable.home")}</Button.Label>
+            </Button>
+          }
+          backdrop="canvas"
+        />
+      </View>
     );
   }
 

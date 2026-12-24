@@ -1,11 +1,14 @@
 import { type BillingServerPlan, serverStorageGb } from "@openbot/contracts/billing";
+import type { CancelFeedback } from "@openbot/contracts/cancel-feedback";
 import type { HostedServerSummary } from "@openbot/contracts/hosted-servers";
 import { createEffect, createSignal, createStore, Show } from "solid-js";
 import { useText } from "../../text";
+import { toast } from "../../toast";
 import type { SettingsHostedServersStore } from "../settings/stores/hosted-servers-store";
 import { BillingServerLifecycle, type BillingServerLifecycleAction } from "./BillingServerLifecycle";
 import { BillingStorageDialog } from "./BillingStorageDialog";
 import type { BillingStore } from "./billing-store";
+import { configuredServerDescription } from "./custom-server";
 import { canChangePlan, PlanChangeDialog, type PlanMoveProgress } from "./PlanChangeDialog";
 
 const MOVE_REFRESH_INTERVAL_MS = 5_000;
@@ -77,7 +80,7 @@ export function BillingManagedServer(props: {
       });
     },
   );
-  async function confirm() {
+  async function confirm(feedback: CancelFeedback | null) {
     const action = dialog.action;
     if (!action || dialog.pending) return;
     if (action === "delete" && dialog.name !== props.server.name) {
@@ -97,11 +100,14 @@ export function BillingManagedServer(props: {
         action,
         timing: "period-end",
         confirmName: dialog.name,
+        ...(action === "cancel" && feedback ? { feedback } : {}),
       });
       await props.billing.load();
       setDialog((draft) => {
         draft.action = null;
       });
+      if (action === "cancel")
+        toast.success(t(feedback ? "billing.cancelReason.thanks" : "billing.cancelReason.cancelled"));
     } catch (error) {
       await props.hosting.load();
       await props.billing.load();
@@ -141,28 +147,31 @@ export function BillingManagedServer(props: {
       }),
     });
   };
+  const planDescription = () => {
+    const configured = configuredServerDescription(props.server.configuration, t);
+    if (configured) return configured;
+    return props.plan.scheduledPlan && props.plan.currentPeriodEnd !== null
+      ? t("billing.server.summaryScheduled", {
+          plan: t(planNames[props.plan.plan]),
+          size: format.number(serverStorageGb(props.plan)),
+          next: t(planNames[props.plan.scheduledPlan]),
+          date: format.date(new Date(props.plan.currentPeriodEnd), {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          }),
+        })
+      : t("billing.server.summary", {
+          plan: t(planNames[props.plan.plan]),
+          size: format.number(serverStorageGb(props.plan)),
+        });
+  };
   return (
     <>
       <BillingServerLifecycle
         name={props.server.name}
-        planDescription={
-          props.plan.scheduledPlan && props.plan.currentPeriodEnd !== null
-            ? t("billing.server.summaryScheduled", {
-                plan: t(planNames[props.plan.plan]),
-                size: format.number(serverStorageGb(props.plan)),
-                next: t(planNames[props.plan.scheduledPlan]),
-                date: format.date(new Date(props.plan.currentPeriodEnd), {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  timeZone: "UTC",
-                }),
-              })
-            : t("billing.server.summary", {
-                plan: t(planNames[props.plan.plan]),
-                size: format.number(serverStorageGb(props.plan)),
-              })
-        }
+        planDescription={planDescription()}
         price={price()}
         paidThrough={props.server.deletionScheduledAt ?? props.paidThrough}
         running={props.server.state === "running"}
@@ -196,7 +205,7 @@ export function BillingManagedServer(props: {
               draft.action = null;
             });
         }}
-        onConfirm={() => void confirm()}
+        onConfirm={(feedback) => void confirm(feedback)}
         onChangePlan={
           props.server.deletionScheduledAt == null && canChangePlan(props.plan)
             ? () => setChangingPlan("plans")

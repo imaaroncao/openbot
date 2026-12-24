@@ -4,12 +4,15 @@ import {
   type AgentTaskInput,
   type ConversationSnapshot,
   type DraftAttachment,
+  type EmailOverview,
+  type EmailSettings,
   MESSAGING_LIMITS,
   type OpenBotDesktopApi,
   type ServerSummary,
   STORAGE_CAPABILITY,
   type StorageUsage,
   type StoredFileRow,
+  telegramChatIsDirect,
   WORKFLOW_ASSET_TYPES,
   WORKFLOW_PICTURE_TYPES,
   type WorkflowFileMediaKind,
@@ -30,6 +33,8 @@ import {
 } from "@openbot/contracts/team-protocol/workflow-presence-v1";
 import { WORKFLOWS_AGENT_FILES_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-agent-files-v1";
 import { WORKFLOWS_ANSWERS_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-answers-v1";
+import { WORKFLOWS_CONCURRENCY_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-concurrency-v1";
+import { WORKFLOWS_EMAIL_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-email-v1";
 import { WORKFLOWS_MEDIA_ACCOUNT_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-media-account-v1";
 import { WORKFLOWS_MEDIA_CLIPS_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-media-clips-v1";
 import { WORKFLOWS_MEDIA_SIZE_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-media-size-v1";
@@ -37,9 +42,11 @@ import { WORKFLOWS_MEDIA_TRANSPARENT_CAPABILITY } from "@openbot/contracts/team-
 import { WORKFLOWS_PAUSE_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-pause-v1";
 import { WORKFLOWS_PORTABLE_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-portable-v1";
 import { WORKFLOWS_STEP_SETTINGS_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-step-settings-v1";
+import { WORKFLOWS_TELEGRAM_DIRECT_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-telegram-direct-v1";
 import type {
   WorkflowChannel,
   WorkflowDiscordServer,
+  WorkflowEmailMailbox,
   WorkflowPlace,
   WorkflowSlackWorkspace,
   WorkflowTelegramChat,
@@ -79,8 +86,10 @@ export interface WorkflowHost {
   discordServers(): Promise<WorkflowDiscordServer[]>;
   telegramChats(): Promise<WorkflowTelegramChat[]>;
   slackWorkspaces(): Promise<WorkflowSlackWorkspace[]>;
+  emailMailboxes(): Promise<WorkflowEmailMailbox[]>;
   agentLevels(): Promise<AgentAccessLevels | null>;
   githubSupported(): boolean;
+  githubManageSupported(): boolean;
   mediaSupported(): boolean;
   clipsSupported(): boolean;
   mediaAccountSupported(): boolean;
@@ -88,8 +97,10 @@ export interface WorkflowHost {
   mediaSizeSupported(): boolean;
   agentFilesSupported(): boolean;
   answersSupported(): boolean;
+  telegramDirectSupported(): boolean;
   stepSettingsSupported(): boolean;
   pauseSupported(): boolean;
+  concurrencySupported(): boolean;
   portableSupported(): boolean;
   foldersSupported(): boolean;
   folders(): Promise<WorkflowFoldersSnapshot>;
@@ -122,6 +133,31 @@ export function checkPicture(file: File, maxBytes: number, clips: boolean): stri
   if (!mimeType) throw new Error(t(clips ? "error.workflow.assetType" : "error.workflow.pictureType"));
   if (file.size > maxBytes) throw new Error(t("error.attachment.fileTooLarge"));
   return mimeType;
+}
+
+export async function workflowEmailMailboxes(
+  settings: () => Promise<EmailSettings>,
+  overview: () => Promise<EmailOverview>,
+): Promise<WorkflowEmailMailbox[]> {
+  if (!(await settings()).enabled) return [];
+  const { accounts, folders, rules, domainRules = [] } = await overview();
+  return accounts.map((account) => {
+    const watched = new Set(
+      [...rules, ...domainRules].filter((rule) => rule.accountId === account.id).map((rule) => rule.folderPath),
+    );
+    return {
+      accountId: account.id,
+      address: account.address,
+      folders: folders
+        .filter(
+          (folder) =>
+            folder.accountId === account.id &&
+            folder.selectable &&
+            (folder.role === "inbox" || folder.path.toUpperCase() === "INBOX" || watched.has(folder.path)),
+        )
+        .map((folder) => ({ path: folder.path, name: folder.name })),
+    };
+  });
 }
 
 export function keptPicture(fileId: string, file: File, mimeType: string, previewUrl: string | null): StoredFileRow {
@@ -203,6 +239,7 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
       create: (input) => api().create(input, serverId),
       rename: (input) => api().rename(input, serverId),
       setPaused: (input) => api().setPaused(input, serverId),
+      setConcurrency: (input) => api().setConcurrency(input, serverId),
       exportFile: (workflowId) => api().exportFile(workflowId, serverId),
       delete: (workflowId) => api().delete(workflowId, serverId),
       saveGraph: (input) => api().saveGraph(input, serverId),
@@ -213,10 +250,15 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
       runStep: (input) => api().runStep(input, serverId),
       stopStep: (stepId) => api().stopStep(stepId, serverId),
       stopRun: (runId) => api().stopRun(runId, serverId),
+      stopAllRuns: (workflowId) => api().stopAllRuns(workflowId, serverId),
       retryStep: (input) => api().retryStep(input, serverId),
       decide: (input) => api().decide(input, serverId),
       runs: (input) => api().runs(input, serverId),
       run: (runId) => api().run(runId, serverId),
+      queue: (input) => api().queue(input, serverId),
+      runQueued: (input) => api().runQueued(input, serverId),
+      removeQueued: (input) => api().removeQueued(input, serverId),
+      clearQueue: (workflowId) => api().clearQueue(workflowId, serverId),
       stepSettings: (stepId) => api().stepSettings(stepId, serverId),
       rotateWebhookSecret: (input) => api().rotateWebhookSecret(input, serverId),
       githubCatalog: () => api().githubCatalog(serverId),
@@ -353,7 +395,11 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
       if (!chatsSupported()) return [];
       return (await options())
         .filter((option) => option.platform === "telegram")
-        .map((option) => ({ connectionId: option.connectionId, name: option.connectionName }));
+        .map((option) => ({
+          connectionId: option.connectionId,
+          name: option.connectionName,
+          direct: telegramChatIsDirect(option.places),
+        }));
     },
     async slackWorkspaces() {
       if (!chatsSupported()) return [];
@@ -365,13 +411,23 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
           channels: option.places.map((place) => ({ id: place.id, name: place.name.replace(/^#/u, "") })),
         }));
     },
+    async emailMailboxes() {
+      if (!serverCanAdminister(server(), WORKFLOWS_EMAIL_CAPABILITY)) return [];
+      return workflowEmailMailboxes(
+        () => window.openbot.email.settings(serverId),
+        () => window.openbot.email.overview(serverId),
+      ).catch(() => []);
+    },
     async agentLevels() {
       if (local() || serverRoleCanAdminister(server())) return null;
       return (await window.openbot.hostAdmin.getAgentAccess(serverId)).mine;
     },
     async pictures() {
       if (!mediaSupported() || !(local() || serverSupportsCapability(server(), STORAGE_CAPABILITY))) return [];
-      return libraryPictures(await window.openbot.storage.getUsage({ scope: "host" }, serverId), clipsSupported());
+      return libraryPictures(
+        await window.openbot.storage.getUsage({ scope: "host", filesOnly: true }, serverId),
+        clipsSupported(),
+      );
     },
     async uploadPicture(file) {
       const mimeType = checkPicture(file, ATTACHMENT_LIMITS.fileBytes, clipsSupported());
@@ -389,6 +445,7 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
     downloadMedia: (attachmentId) =>
       window.openbot.agent.openAttachment({ attachmentId, action: "download" }, serverId),
     githubSupported,
+    githubManageSupported: () => githubSupported() && serverCanAdminister(server()),
     mediaSupported,
     clipsSupported,
     mediaAccountSupported,
@@ -396,8 +453,10 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
     mediaSizeSupported,
     agentFilesSupported,
     answersSupported: () => local() || serverSupportsCapability(server(), WORKFLOWS_ANSWERS_CAPABILITY),
+    telegramDirectSupported: () => local() || serverSupportsCapability(server(), WORKFLOWS_TELEGRAM_DIRECT_CAPABILITY),
     stepSettingsSupported: () => local() || serverSupportsCapability(server(), WORKFLOWS_STEP_SETTINGS_CAPABILITY),
     pauseSupported: () => local() || serverSupportsCapability(server(), WORKFLOWS_PAUSE_CAPABILITY),
+    concurrencySupported: () => local() || serverSupportsCapability(server(), WORKFLOWS_CONCURRENCY_CAPABILITY),
     portableSupported: () => local() || serverSupportsCapability(server(), WORKFLOWS_PORTABLE_CAPABILITY),
     mediaUrl,
     mediaPreviewUrl,

@@ -10,7 +10,7 @@ import type {
 import type { AgentActivityLabel } from "@openbot/ui/features/conversation/AgentActivity";
 import { currentText } from "@openbot/ui/text";
 import type { UserErrorDetails } from "@openbot/user-errors";
-import { createEffect, createSignal, createStore, onCleanup, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, onCleanup, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { readSidePanelWidth } from "../../components/side-panel-width";
 import {
@@ -30,11 +30,11 @@ import {
   readStoredThreadQueueEdit,
   type StoredQueueEdit,
   type StoredThreadQueueEdit,
-  THREAD_QUEUE_EDIT_STORAGE_KEY,
+  storeThreadQueueEdit,
 } from "./composer-draft";
 import { type StoredComposerDrafts, writeComposerDraftsOnChange } from "./composer-draft-storage";
 import { composerDraftKey } from "./conversation-keys";
-import { conversationPort, releaseFilePreviewPage } from "./conversation-port";
+import { conversationPort, previewPageOwner } from "./conversation-port";
 import type {
   ComposerDraft,
   ConversationProps,
@@ -43,6 +43,8 @@ import type {
   SidebarFilePreview,
   VoiceLiveTranscript,
 } from "./conversation-types";
+import type { PromptSuggestion } from "./prompt-suggestions";
+import { restoredAttachmentKeys } from "./restored-draft-attachments";
 import { readStoredSidePanels, writeSidePanelsOnChange } from "./side-panel-storage";
 import type { TurnRuntime } from "./stores/activity-store";
 import { createAttachmentUploadStore } from "./stores/attachment-upload-store";
@@ -51,7 +53,7 @@ import type { SidePanelsState } from "./stores/panels-store";
 import { createPendingSendStore } from "./stores/pending-send-store";
 import type { SideQuestionState } from "./stores/side-question-store";
 import { createVoiceSessions } from "./stores/voice-session-store";
-import type { VoiceCloudStream } from "./stores/voice-store";
+import type { KeptVoiceRecordings, VoiceCloudStream } from "./stores/voice-store";
 import type { VoiceStopNotice } from "./voice-status";
 
 export interface FeedbackFix {
@@ -89,6 +91,7 @@ interface ConversationResources {
   voiceElapsedTimer: ReturnType<typeof setInterval> | undefined;
   voiceChunks: Blob[];
   voiceLiveRequest: Promise<void> | undefined;
+  keptVoiceRecordings: KeptVoiceRecordings;
   voiceCloudStream: VoiceCloudStream | undefined;
   voiceMeterStop: (() => void) | undefined;
   voiceAgentId: string | undefined;
@@ -166,6 +169,8 @@ export function createStableConversationState(
   );
   const pendingSends = createPendingSendStore();
   const attachmentUploads = createAttachmentUploadStore();
+  const [promptSuggestions, setPromptSuggestions] = createStore<Record<string, PromptSuggestion>>({});
+  const restoredAttachmentDraftKeys = restoredAttachmentKeys(storedDrafts?.agents);
   const [conversationErrors, setConversationErrors] = createSignal<Record<string, string>>({});
   const [conversationErrorRuns, setConversationErrorRuns] = createSignal<
     Record<
@@ -233,32 +238,27 @@ export function createStableConversationState(
       };
     },
   );
-  createEffect(
-    () => {
-      const edit = threadQueueEdit();
-      return edit ? { ...edit, draft: threadDrafts()[edit.draftKey] ?? EMPTY_DRAFT } : null;
-    },
-    (edit) => {
-      if (!edit || !persistDrafts) return;
-      const persist = () => {
-        const current = threadQueueEdit();
-        if (current?.editId !== edit.editId) return;
-        try {
-          window.localStorage.setItem(
-            THREAD_QUEUE_EDIT_STORAGE_KEY,
-            JSON.stringify({ ...current, draft: threadDrafts()[current.draftKey] ?? EMPTY_DRAFT }),
-          );
-        } catch {
-          actionToast.error(currentText().t("composer.error.saveEditLocally"));
-        }
-      };
-      const timer = setTimeout(persist, 300);
-      return () => {
-        clearTimeout(timer);
-        persist();
-      };
-    },
-  );
+  const threadEditDraft = createMemo(() => {
+    const edit = threadQueueEdit();
+    return edit ? { ...edit, draft: threadDrafts()[edit.draftKey] ?? EMPTY_DRAFT } : null;
+  });
+  createEffect(threadEditDraft, (edit) => {
+    if (!edit || !persistDrafts) return;
+    const persist = () => {
+      const current = untrack(threadEditDraft);
+      if (current?.editId !== edit.editId) return;
+      try {
+        storeThreadQueueEdit(current);
+      } catch {
+        actionToast.error(currentText().t("composer.error.saveEditLocally"));
+      }
+    };
+    const timer = setTimeout(persist, 300);
+    return () => {
+      clearTimeout(timer);
+      persist();
+    };
+  });
   if (storedDrafts && persistDrafts)
     writeComposerDraftsOnChange({
       drafts,
@@ -268,7 +268,7 @@ export function createStableConversationState(
       editingServerId,
       editingDraftBackup,
       threadQueueEdit,
-      unsentTexts: pendingSends.unsentTexts,
+      unsentDrafts: pendingSends.unsentDrafts,
     });
   const [composerErrors, setComposerErrors] = createSignal<Record<string, string>>({});
   const [composerErrorReferences, setComposerErrorReferences] = createSignal<Record<string, UserErrorDetails>>({});
@@ -292,6 +292,24 @@ export function createStableConversationState(
     readStoredBounds(BROWSER_WINDOW_STORAGE_KEY),
   );
   const [sidePanelWidth, setSidePanelWidth] = createSignal(readSidePanelWidth());
+  const [keptVoiceRecordingsVersion, setKeptVoiceRecordingsVersion] = createSignal(0);
+  const keptVoiceRecordings: KeptVoiceRecordings = {
+    entries: new Map(),
+    version: keptVoiceRecordingsVersion,
+    changed: () => setKeptVoiceRecordingsVersion((version) => version + 1),
+  };
+  createEffect(conversationErrors, (errors) => {
+    const restored: Record<string, string> = {};
+    for (const [key, kept] of keptVoiceRecordings.entries) {
+      if (errors[key] === undefined) restored[key] = kept.message;
+    }
+    if (Object.keys(restored).length > 0) setConversationErrors((current) => ({ ...current, ...restored }));
+  });
+  function forgetKeptVoiceRecordings(): void {
+    if (keptVoiceRecordings.entries.size === 0) return;
+    keptVoiceRecordings.entries.clear();
+    keptVoiceRecordings.changed();
+  }
   const resources: ConversationResources = {
     agentActivityLabels: new Map(),
     turnRuntimes: new Map(),
@@ -306,6 +324,7 @@ export function createStableConversationState(
     voiceElapsedTimer: undefined,
     voiceChunks: [],
     voiceLiveRequest: undefined,
+    keptVoiceRecordings,
     voiceCloudStream: undefined,
     voiceMeterStop: undefined,
     voiceAgentId: undefined,
@@ -379,6 +398,18 @@ export function createStableConversationState(
       setComposerFocusRequest((value) => value + 1);
     },
     feedbackFixes,
+    promptSuggestions,
+    showPromptSuggestion(key: string, suggestion: PromptSuggestion) {
+      setPromptSuggestions((current) => {
+        current[key] = suggestion;
+      });
+    },
+    clearPromptSuggestion(key: string) {
+      if (!untrack(() => promptSuggestions[key])) return;
+      setPromptSuggestions((current) => {
+        delete current[key];
+      });
+    },
     appendChannelText(target: { serverId: string; channelId: string }, text: string) {
       const key = composerDraftKey({ serverId: target.serverId, agentId: target.channelId });
       setChannelDrafts((current) => ({ ...current, [key]: appendDraftText(current[key] ?? EMPTY_DRAFT, text) }));
@@ -412,8 +443,10 @@ export function createStableConversationState(
     setComposerFocusRequest,
     pendingSends,
     attachmentUploads,
+    restoredAttachmentDraftKeys,
     conversationErrors,
     setConversationErrors,
+    forgetKeptVoiceRecordings,
     conversationErrorRuns,
     setConversationErrorRuns,
     composerErrors,
@@ -470,18 +503,16 @@ export function createServerConversationState(keepSidePanelFiles = false) {
   const [sidePanelShown, setSidePanelShown] = createSignal(storedSidePanels.shown);
   if (keepSidePanelFiles) writeSidePanelsOnChange(sidePanels, rightPanels);
   const [settingsProvider, setSettingsProvider] = createSignal<AgentProviderId>("codex");
-  const [settingsModel, setSettingsModel] = createSignal<AgentModelId>("gpt-6-luna");
+  const [settingsModel, setSettingsModel] = createSignal<AgentModelId>("gpt-6.3-astra");
   const [settingsReasoning, setSettingsReasoning] = createSignal<AgentReasoningEffort>("medium");
   const [browserAddress, setBrowserAddress] = createSignal("https://www.google.com");
-  const [sidebarFilePreview, writeSidebarFilePreview] = createSignal<SidebarFilePreview | null>(null);
-  let previewPageUrl: string | undefined;
-  const setSidebarFilePreview = (preview: SidebarFilePreview | null) => {
-    const nextPageUrl = preview?.preview?.pageUrl;
-    if (previewPageUrl !== nextPageUrl) releaseFilePreviewPage(previewPageUrl);
-    previewPageUrl = nextPageUrl;
-    writeSidebarFilePreview(preview);
-  };
-  onCleanup(() => releaseFilePreviewPage(previewPageUrl));
+  const ownPreviewPage = previewPageOwner();
+  onCleanup(() => ownPreviewPage());
+  const [sidebarFilePreview, showPreview] = createSignal<SidebarFilePreview | null>(null);
+  function setSidebarFilePreview(file: SidebarFilePreview | null): void {
+    ownPreviewPage(file?.preview?.pageUrl);
+    showPreview(file);
+  }
   const [openReactionMessageId, setOpenReactionMessageId] = createSignal<string | null>(null);
   const [expandedEmojiMessageId, setExpandedEmojiMessageId] = createSignal<string | null>(null);
   const [copiedMessageId, setCopiedMessageId] = createSignal<string | null>(null);

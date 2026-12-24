@@ -1,16 +1,19 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import { type ChannelDraft, type ChannelSummary, canAdministerServer, isChannelDraft } from "@openbot/contracts/ipc";
+import {
+  CHANNEL_PARALLEL_LIMIT,
+  CHANNEL_PARALLEL_LIMIT_MAX,
+  type ChannelDraft,
+  type ChannelRetryRule,
+  type ChannelSummary,
+  canAdministerServer,
+  channelParallelLimit,
+  isChannelDraft,
+} from "@openbot/contracts/ipc";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import BookBookmark from "lucide-react-native/icons/book-bookmark";
-import CalendarClock from "lucide-react-native/icons/calendar-clock";
-import Crown from "lucide-react-native/icons/crown";
-import Pencil from "lucide-react-native/icons/pencil";
-import Trash2 from "lucide-react-native/icons/trash";
-import Users from "lucide-react-native/icons/users";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useUniwind } from "uniwind";
@@ -36,6 +39,7 @@ import { haptics } from "@/shared/lib/haptics";
 import { useSaveFailure } from "@/shared/lib/save-failure";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
+import { BookBookmark, CalendarClock, Crown, Pencil, Trash2, Users } from "@/shared/ui/icons";
 import { useChannelAgentPicker } from "../model/channel-agent-picker";
 import { toggleChannelMember } from "../model/channel-draft";
 import type { MobileChannelStore } from "../model/channel-store";
@@ -76,6 +80,8 @@ export function ChannelFormScreen({ create = false }: { create?: boolean }) {
       channel={create ? undefined : (current ?? last.current)}
       available={available}
       unavailableCause={unavailableCause}
+      retrySupported={state.canRetryTasks}
+      parallelLimitSupported={state.canSetParallelLimit}
       pictureSupported={state.canSetPicture}
       contextActionsSupported={state.canUseContextActions}
       store={state.store}
@@ -90,6 +96,8 @@ function ChannelForm({
   channel,
   available,
   unavailableCause,
+  retrySupported,
+  parallelLimitSupported,
   pictureSupported,
   contextActionsSupported,
   store,
@@ -100,11 +108,13 @@ function ChannelForm({
   channel?: ChannelSummary;
   available: boolean;
   unavailableCause: UnavailableCause | null;
+  retrySupported: boolean;
+  parallelLimitSupported: boolean;
   pictureSupported: boolean;
   contextActionsSupported: boolean;
   store: MobileChannelStore;
 }) {
-  const { t, errorMessage } = useText();
+  const { t, errorMessage, format } = useText();
   const agents = useMobileWorkspaceSelector((current) => current.agents);
   const role = useMobileWorkspaceSelector((current) => current.servers.find((server) => server.id === serverId)?.role);
   const canManage = role !== "member";
@@ -129,9 +139,17 @@ function ChannelForm({
   };
   if (!draft.members.some((member) => member.agentId === draft.leadAgentId))
     draft.leadAgentId = draft.members[0]?.agentId ?? null;
-  const dirty = (["name", "title", "instructions", "members", "leadAgentId"] as const).some(
+  const [retryEdit, setRetryEdit] = useState<ChannelRetryRule>();
+  const rule = retryEdit ?? channel?.retryRule ?? "wait";
+  const ruleChanged = retrySupported && rule !== (channel?.retryRule ?? "wait");
+  const draftChanged = (["name", "title", "instructions", "members", "leadAgentId"] as const).some(
     (key) => JSON.stringify(draft[key]) !== JSON.stringify(base[key]),
   );
+  const [limitEdit, setLimitEdit] = useState<number>();
+  const savedLimit = channel ? channelParallelLimit(channel) : CHANNEL_PARALLEL_LIMIT;
+  const parallelLimit = limitEdit ?? savedLimit;
+  const limitChanged = parallelLimitSupported && !create && parallelLimit !== savedLimit;
+  const dirty = draftChanged || ruleChanged || limitChanged;
   const valid = isChannelDraft(draft);
   const choices = useMemo(() => agents.filter((agent) => agent.serverId === serverId), [agents, serverId]);
   const agentsById = useMemo(() => new Map(choices.map((agent) => [agent.id, agent])), [choices]);
@@ -181,14 +199,27 @@ function ChannelForm({
     if (operation.current?.signature !== signature) operation.current = { signature, id: Crypto.randomUUID() };
     const operationId = operation.current.id;
     void run(
-      () =>
-        store.command(serverId, {
-          type: "save",
-          operationId,
-          channelId,
-          draft: { ...draft, name: draft.name.trim() },
-          ...(!create ? { update: true } : {}),
-        }),
+      async () => {
+        if (draftChanged)
+          await store.command(serverId, {
+            type: "save",
+            operationId,
+            channelId,
+            draft: { ...draft, name: draft.name.trim() },
+            ...(!create ? { update: true } : {}),
+          });
+        if (ruleChanged)
+          await store.command(serverId, { type: "set-retry", channelId, operationId: Crypto.randomUUID(), rule });
+        if (limitChanged)
+          await store.command(serverId, {
+            type: "set-parallel-limit",
+            channelId,
+            operationId: Crypto.randomUUID(),
+            limit: parallelLimit,
+          });
+        setRetryEdit(undefined);
+        setLimitEdit(undefined);
+      },
       create,
       (cause) => {
         fail(cause, errorMessage(cause, t("mobile.channel.form.saveFailed")));
@@ -338,6 +369,51 @@ function ChannelForm({
           </SettingsRow>
         ) : null}
       </SettingsSection>
+      {retrySupported && !create && !channel?.archived ? (
+        <SettingsSection title={t("mobile.channel.retry.settings")} footer={t("mobile.channel.retry.cost")}>
+          <View className="gap-2 p-4">
+            <Typography.Paragraph>{t("mobile.channel.retry.when")}</Typography.Paragraph>
+            <SettingsPicker<ChannelRetryRule>
+              value={rule}
+              enabled={!disabled}
+              dark={theme === "dark"}
+              fullWidth
+              label={t("mobile.channel.retry.when")}
+              options={[
+                { value: "wait", label: t("mobile.channel.retry.wait") },
+                { value: "backup", label: t("mobile.channel.retry.backup") },
+                { value: "lead", label: t("mobile.channel.retry.lead") },
+              ]}
+              onChange={(value) => setRetryEdit(value)}
+            />
+          </View>
+        </SettingsSection>
+      ) : null}
+      {parallelLimitSupported && !create && !channel?.archived ? (
+        <SettingsSection footer={t("mobile.channel.parallel.hint")}>
+          <View className="gap-2 p-4">
+            <Typography.Paragraph>{t("mobile.channel.parallel.label")}</Typography.Paragraph>
+            <SettingsPicker<number>
+              value={parallelLimit}
+              enabled={!disabled}
+              dark={theme === "dark"}
+              fullWidth
+              label={t("mobile.channel.parallel.label")}
+              options={Array.from({ length: CHANNEL_PARALLEL_LIMIT_MAX }, (_, index) => {
+                const value = index + 1;
+                return {
+                  value,
+                  label:
+                    value === CHANNEL_PARALLEL_LIMIT
+                      ? t("mobile.channel.parallel.default", { count: format.number(value) })
+                      : format.number(value),
+                };
+              })}
+              onChange={(value) => setLimitEdit(value)}
+            />
+          </View>
+        </SettingsSection>
+      ) : null}
       {!create && !channel?.archived ? (
         <SettingsSection>
           <SettingsRow

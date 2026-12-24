@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -21,6 +21,7 @@ import {
 } from "../src/backend/protocol";
 import { providerSync } from "../src/backend/provider-client-effects";
 import type { ReadProviderHistory } from "../src/backend/provider-history";
+import { writeProviderReport } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/claude-safety-block-e2e");
 const BLOCKED = "BLOCKED-REQUEST";
@@ -30,8 +31,10 @@ const home = join(root, "home");
 const providerState = join(root, "provider-state");
 const CLAUDE_MODEL = defaultProviderModel("claude");
 const CLAUDE = agentProviderDescriptor("claude").displayName;
-const DROPPED = sourceText("error.provider.claudeSafetyBlocked", { provider: CLAUDE });
-const KEPT = sourceText("error.provider.claudeSafetyBlockedKept", { provider: CLAUDE });
+const DROPPED = sourceText("error.provider.claudeSafetyBlockedDroppedAdvice", { provider: CLAUDE });
+const KEPT = sourceText("error.provider.claudeSafetyBlockedKeptAdvice", { provider: CLAUDE });
+const THREAD = sourceText("error.provider.claudeSafetyBlockedThreadAdvice", { provider: CLAUDE });
+const LINKED_CHAT = sourceText("error.provider.claudeSafetyBlockedLinkedChatAdvice", { provider: CLAUDE });
 
 const requests: string[][] = [];
 const userTexts = (body: unknown): string[] =>
@@ -98,9 +101,10 @@ const api = createServer((request, response) => {
 });
 await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
 
+const claudePath = process.env.OPENBOT_E2E_CLAUDE_CLI ?? join(homedir(), ".local", "bin", "claude");
 process.env.HOME = home;
 process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
-process.env.OPENBOT_CLAUDE_PATH = process.env.OPENBOT_E2E_CLAUDE_CLI ?? join(homedir(), ".local", "bin", "claude");
+process.env.OPENBOT_CLAUDE_PATH = claudePath;
 const address = api.address();
 process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
 process.env.ANTHROPIC_API_KEY = "sk-ant-e2e";
@@ -274,25 +278,29 @@ const startService = async () => {
 let agents = await startService();
 const idle = (agentId: string) =>
   !agents.listQueue(agentId).deliveries.some((delivery) => ["queued", "starting", "running"].includes(delivery.status));
-const settled = (agentId: string, text: string) =>
+const settled = (agentId: string, text: string, deliveryId: string) =>
   waitFor(`"${text}" to settle`, () => {
-    const found = agents.listQueue(agentId).deliveries.find((item) => item.text === text);
+    const found = mailbox.getDelivery(deliveryId)?.delivery;
     return found && ["completed", "failed", "interrupted", "cancelled"].includes(found.status) && idle(agentId)
       ? found
       : null;
   });
-const send = async (label: string, agentId: string, text: string): Promise<Step> => {
+const send = async (label: string, agentId: string, text: string, taskId?: string): Promise<Step> => {
   const errorsBefore = errors.length;
   const requestsBefore = requests.length;
-  await runCauseEffect(agents.sendMessage({ agentId, text }));
-  const delivery = await settled(agentId, text);
+  const receipt = await runCauseEffect(agents.sendMessage({ agentId, text, ...(taskId ? { taskId } : {}) }));
+  const deliveryId = receipt.deliveries[0]?.id;
+  if (!deliveryId) throw new Error(`"${text}" has no delivery.`);
+  const delivery = await settled(agentId, text, deliveryId);
   const step: Step = {
     text,
     status: delivery.status,
-    errors: errors
-      .slice(errorsBefore)
-      .filter((error) => error.agentId === agentId)
-      .map((error) => error.message),
+    errors: taskId
+      ? [delivery.error ?? ""]
+      : errors
+          .slice(errorsBefore)
+          .filter((error) => error.agentId === agentId)
+          .map((error) => error.message),
     sentToClaude: requests.slice(requestsBefore).findLast((sent) => sent.some((item) => item.startsWith(text))) ?? null,
   };
   report.steps[label] = step;
@@ -335,19 +343,20 @@ try {
   const drops = join(providerState, "claude-turn-drops");
   const saved = readdirSync(drops);
   if (saved.length !== 1) report.failures.push(`third refusal: ${saved.length} saved drops, not 1.`);
-  for (const file of saved)
-    writeFileSync(
-      join(drops, file),
-      JSON.stringify({ resumeSessionAt: crypto.randomUUID(), resumeDropsTurn: crypto.randomUUID() }),
-    );
+  for (const file of saved) {
+    const path = join(drops, file);
+    const drop = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...drop, resumeDropsTurn: crypto.randomUUID() }));
+  }
   agents = await startService();
-  expect(
-    "after a rejected drop",
-    await send("after a rejected drop", agent.id, "E2E-after a rejected drop"),
-    "failed",
-    [DROPPED],
-    false,
-  );
+  const resumed = await send("after a rejected drop", agent.id, "E2E-after a rejected drop");
+  if (!resumed.sentToClaude?.some((text) => text.includes("E2E-after the restart")))
+    report.failures.push("The resumed session lost the previous message.");
+  if (resumed.sentToClaude?.some((text) => text.includes(BLOCKED))) {
+    expect("after a rejected drop", resumed, "failed", [DROPPED], false);
+  } else {
+    expect("after a rejected drop", resumed, "completed", [], true);
+  }
 
   const first = await runCauseEffect(
     agents.createAgent({
@@ -369,6 +378,50 @@ try {
     [KEPT],
     false,
   );
+  const followUp = await send("short follow-up", first.id, "E2E-hi");
+  if (followUp.sentToClaude?.some((text) => text.includes(BLOCKED))) {
+    expect("short follow-up", followUp, "failed", [DROPPED], false);
+  } else {
+    expect("short follow-up", followUp, "completed", [], true);
+  }
+  expect("repeat block", await send("repeat block", first.id, `E2E-${BLOCKED} again`), "failed", [DROPPED], false);
+  await runCauseEffect(agents.clearAgentContext(first.id));
+  expect("new chat", await send("new chat", first.id, "E2E-new chat"), "completed", [], true);
+
+  const task = await runCauseEffect(agents.startTask({ agentId: first.id, text: "E2E-side thread" }));
+  await waitFor("the side thread to answer", () =>
+    agents.readTask(first.id, task.id).messages.some((message) => message.text === "Done."),
+  );
+  expect(
+    "side thread",
+    await send("side thread", first.id, `E2E-${BLOCKED} on the side`, task.id),
+    "failed",
+    [THREAD],
+    false,
+  );
+
+  const linkedErrors = errors.length;
+  const connection = agents.messaging.store.ensureConnection("whatsapp", "48100000000", "Phone");
+  agents.messaging.store.updateConnection(connection.connectionId, { enabled: true });
+  await runCauseEffect(
+    agents.messaging.receive({
+      connectionId: connection.connectionId,
+      agentId: first.id,
+      platformChannelId: "client@s.whatsapp.net",
+      threadKey: "client",
+      isDirect: true,
+      title: "Client",
+      text: `E2E-${BLOCKED} from a linked chat`,
+      sourcePaths: [],
+      origin: { authorId: "48200000000", authorName: "Client", platformMessageId: "client-message" },
+      idempotencyKey: "whatsapp:client",
+    }),
+  );
+  const linkedError = await waitFor("the linked chat to fail", () => errors[linkedErrors]);
+  if (linkedError.message !== LINKED_CHAT)
+    report.failures.push(
+      `linked chat: the chat showed ${JSON.stringify(linkedError.message)}, not the linked chat text.`,
+    );
 
   report.passed = report.failures.length === 0;
 } catch (error) {
@@ -377,9 +430,8 @@ try {
   await runCauseEffect(agents.stop()).catch(() => {});
   database.close();
   api.close();
-  mkdirSync(OUT, { recursive: true });
-  writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  const output = await writeProviderReport(OUT, report);
   await rm(root, { recursive: true, force: true });
-  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  process.stdout.write(output);
   if (!report.passed) process.exitCode = 1;
 }

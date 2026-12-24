@@ -1,7 +1,8 @@
 import { type AvatarMimeType, isValidAvatarImage } from "@openbot/contracts/avatar-images";
 import { companySignInErrorKey, MOBILE_COMPANY_SIGN_IN_RETURN } from "@openbot/contracts/company-sign-in";
+import { decodeFollowUpPreferences, type FollowUpPreferences } from "@openbot/contracts/follow-up-preferences";
 import { AVATAR_IMAGE_LIMITS } from "@openbot/contracts/input-limits";
-import type { CentralAuthUser } from "@openbot/contracts/ipc";
+import { type AvatarColor, type CentralAuthUser, isAvatarColor } from "@openbot/contracts/ipc";
 import {
   isMobileConnectDevelopmentHost,
   isMobileConnectHostBinding,
@@ -12,6 +13,7 @@ import {
 import { type DynamicRecord, isBoolean, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { normalizeEmailAddress, normalizeOneTimeCode, validateProfileName } from "@openbot/contracts/validation";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
+import { sourceText as englishSourceText } from "@openbot/i18n/source-english";
 import { accountBookmarkHeaders, rememberAccountBookmark } from "@openbot/team-client/account-bookmark";
 import { bytesToBase64Url } from "@openbot/team-client/base64";
 import * as Crypto from "expo-crypto";
@@ -144,6 +146,7 @@ export class MobileEmailSignInError extends Error {
     readonly code: string,
     readonly retryAfterSeconds?: number,
     readonly suggestion?: string,
+    readonly humanCheckUrl?: string,
   ) {
     super(message);
   }
@@ -322,8 +325,31 @@ function mobileEmailError(
   fallback: MobileTextKey,
 ): MobileEmailSignInError {
   const code = errorCode(body);
-  const key = EMAIL_SIGN_IN_ERRORS.get(code) ?? fallback;
-  return new MobileEmailSignInError(currentText().t(key), code, retryAfterSeconds(response), emailSuggestion(body));
+  const text = currentText();
+  const message = isNewAddressLimit(code, body)
+    ? text.sourceText(NEW_ADDRESS_LIMIT_TEXT)
+    : text.t(EMAIL_SIGN_IN_ERRORS.get(code) ?? fallback);
+  return new MobileEmailSignInError(
+    message,
+    code,
+    retryAfterSeconds(response),
+    emailSuggestion(body),
+    humanCheckUrl(body),
+  );
+}
+
+const HUMAN_CHECK_TOKEN = /^[A-Za-z0-9_.-]{1,200}$/;
+
+function humanCheckUrl(body: DynamicRecord | null): string | undefined {
+  const token = isDynamicRecord(body?.error) ? body.error.humanCheckToken : undefined;
+  if (!isString(token) || !HUMAN_CHECK_TOKEN.test(token)) return undefined;
+  return `${new URL("/human-check", mobileAccountApiUrl()).toString()}#t=${token}`;
+}
+
+const NEW_ADDRESS_LIMIT_TEXT = englishSourceText("error.team.newAddressSignInLimit");
+
+function isNewAddressLimit(code: string, body: DynamicRecord | null): boolean {
+  return code === "rate_limited" && isDynamicRecord(body?.error) && body.error.message === NEW_ADDRESS_LIMIT_TEXT;
 }
 
 function emailSuggestion(body: DynamicRecord | null): string | undefined {
@@ -402,9 +428,8 @@ async function refreshMobileProfile(session: MobileSession): Promise<MobileSessi
   }
   const user = decodeUser(body);
   if (user.id !== session.user.id) throw new Error("The account service returned an invalid user.");
-  const updated = sameUser(user, session.user) ? session : { ...session, user };
-  await saveMobileSessionIfCurrent(updated);
-  return updated;
+  const updated = await saveMobileSessionIfCurrent({ ...session, user });
+  return sameUser(updated.user, session.user) ? session : updated;
 }
 
 const accountSessionSchema = z.object({
@@ -454,7 +479,11 @@ export async function revokeMobileAccountSession(session: MobileSession, target:
 }
 
 type MobileProfileFieldChange = { name: string } | { avatar: { bytes: Uint8Array; mimeType: AvatarMimeType } | null };
-export type MobileProfileChange = MobileProfileFieldChange | { analyticsEnabled: boolean; ageMs: number };
+export type MobileProfileChange =
+  | MobileProfileFieldChange
+  | { analyticsEnabled: boolean; ageMs: number }
+  | { followUpPreferences: FollowUpPreferences }
+  | { chatColor: AvatarColor | null };
 
 export function updateMobileProfile(
   session: MobileSession,
@@ -465,7 +494,11 @@ export function updateMobileProfile(
     const updated =
       "analyticsEnabled" in change
         ? await writeMobileAnalytics(session, change.analyticsEnabled, change.ageMs)
-        : await writeMobileProfile(session, change);
+        : "followUpPreferences" in change
+          ? await writeMobileFollowUpPreferences(session, change.followUpPreferences)
+          : "chatColor" in change
+            ? await writeMobileChatColor(session, change.chatColor)
+            : await writeMobileProfile(session, change);
     onUpdated?.(updated);
     return updated;
   });
@@ -477,6 +510,58 @@ async function writeMobileAnalytics(session: MobileSession, enabled: boolean, ag
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled, ageMs }),
+      signal,
+    });
+    return { response: request, body: await readResponseBody(request, signal) };
+  });
+  await checkMobileAuthorization(response, session);
+  if (!response.ok) {
+    if (response.status === 429) throw new Error(currentText().t("mobile.auth.error.tooManyChanges"));
+    throw new Error(currentText().t("mobile.auth.error.profileSaveFailed"));
+  }
+  return saveUpdatedUser(session, body);
+}
+
+async function writeMobileFollowUpPreferences(
+  session: MobileSession,
+  preferences: FollowUpPreferences,
+): Promise<MobileSession> {
+  const { response, body } = await withMobileAuthRequestTimeout(async (signal) => {
+    const request = await fetchMobileAccount(session, "/v1/me/follow-ups", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferences }),
+      signal,
+    });
+    return { response: request, body: await readResponseBody(request, signal) };
+  });
+  await checkMobileAuthorization(response, session);
+  if (!response.ok)
+    throw new Error(
+      currentText().t(response.status === 409 ? "error.agent.followUpsStale" : "error.agent.followUpsChange"),
+    );
+  return saveUpdatedUser(session, body);
+}
+
+export async function recordMobileAnalyticsRegion(session: MobileSession): Promise<void> {
+  const response = await withMobileAuthRequestTimeout((signal) =>
+    fetchMobileAccount(session, "/v1/me/analytics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+      signal,
+    }),
+  );
+  await checkMobileAuthorization(response, session);
+  if (!response.ok) throw new Error(currentText().t("mobile.auth.error.profileSaveFailed"));
+}
+
+async function writeMobileChatColor(session: MobileSession, chatColor: AvatarColor | null): Promise<MobileSession> {
+  const { response, body } = await withMobileAuthRequestTimeout(async (signal) => {
+    const request = await fetchMobileAccount(session, "/v1/me/chat-color", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chatColor }),
       signal,
     });
     return { response: request, body: await readResponseBody(request, signal) };
@@ -549,9 +634,7 @@ export async function logoutMobileSession(session: MobileSession): Promise<void>
 async function saveUpdatedUser(session: MobileSession, body: DynamicRecord | null): Promise<MobileSession> {
   const user = decodeUser(body);
   if (user.id !== session.user.id) throw new Error("The account service returned an invalid user.");
-  const updated = { ...session, user };
-  await saveMobileSessionIfCurrent(updated);
-  return updated;
+  return saveMobileSessionIfCurrent({ ...session, user });
 }
 
 export function sameCredential(left: MobileCredential, right: MobileCredential): boolean {
@@ -717,17 +800,27 @@ async function saveMobileSession(session: MobileSession): Promise<void> {
   await serializeMobileSessionStorage(() => LockedKeychain.setItemAsync(MOBILE_SESSION_KEY, JSON.stringify(session)));
 }
 
-async function saveMobileSessionIfCurrent(session: MobileSession): Promise<void> {
-  await serializeMobileSessionStorage(async () => {
+async function saveMobileSessionIfCurrent(session: MobileSession): Promise<MobileSession> {
+  return serializeMobileSessionStorage(async () => {
     const stored = await LockedKeychain.getItemAsync(MOBILE_SESSION_KEY);
-    if (!stored) return;
+    if (!stored) return session;
+    let saved: MobileSession;
     try {
-      if (decodeStoredMobileSession(JSON.parse(stored)).sessionToken !== session.sessionToken) return;
+      saved = decodeStoredMobileSession(JSON.parse(stored));
     } catch {
-      return;
+      return session;
     }
-    await LockedKeychain.setItemAsync(MOBILE_SESSION_KEY, JSON.stringify(session));
+    if (saved.sessionToken !== session.sessionToken) return session;
+    const updated = { ...session, user: withNewestFollowUpPreferences(session.user, saved.user) };
+    await LockedKeychain.setItemAsync(MOBILE_SESSION_KEY, JSON.stringify(updated));
+    return updated;
   });
+}
+
+function withNewestFollowUpPreferences(user: CentralAuthUser, saved: CentralAuthUser): CentralAuthUser {
+  const known = saved.followUpPreferences;
+  if (!known || user.id !== saved.id || (user.followUpPreferences?.revision ?? 0) >= known.revision) return user;
+  return { ...user, followUpPreferences: known };
 }
 
 async function deleteMobileSessionIfCurrent(sessionToken: string): Promise<void> {
@@ -812,7 +905,16 @@ function decodeUser(value: unknown): CentralAuthUser {
   if (analyticsEnabled !== null && !isBoolean(analyticsEnabled)) {
     throw new Error("The account service returned an invalid user.");
   }
-  return { id: value.id, email: value.email, name: value.name, avatarUrl: value.avatarUrl, analyticsEnabled };
+  const chatColor = isAvatarColor(value.chatColor) ? value.chatColor : null;
+  return {
+    id: value.id,
+    email: value.email,
+    name: value.name,
+    avatarUrl: value.avatarUrl,
+    analyticsEnabled,
+    ...decodeFollowUpPreferences(value.followUpPreferences),
+    chatColor,
+  };
 }
 
 function sameUser(left: CentralAuthUser, right: CentralAuthUser): boolean {
@@ -821,7 +923,9 @@ function sameUser(left: CentralAuthUser, right: CentralAuthUser): boolean {
     left.email === right.email &&
     left.name === right.name &&
     left.avatarUrl === right.avatarUrl &&
-    (left.analyticsEnabled ?? null) === (right.analyticsEnabled ?? null)
+    (left.analyticsEnabled ?? null) === (right.analyticsEnabled ?? null) &&
+    (left.chatColor ?? null) === (right.chatColor ?? null) &&
+    left.followUpPreferences?.revision === right.followUpPreferences?.revision
   );
 }
 

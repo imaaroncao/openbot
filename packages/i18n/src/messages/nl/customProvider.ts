@@ -32,10 +32,11 @@ export const messages = {
   "customProvider.error.modelIdRequired": "Voer een model-ID in.",
   "customProvider.error.modelIdDuplicate": "Deze aanbieder heeft {id} al in de lijst.",
   "customProvider.error.modelIdInvalid":
-    "Deze model-ID kan niet worden gebruikt. Verwijder spaties, aanhalingstekens en andere leestekens.",
+    "Deze model-ID kan niet worden gebruikt. Verwijder aanhalingstekens en andere leestekens.",
   "customProvider.error.contextWindowInvalid": "Voer een geheel aantal tokens in van {min} tot {max}.",
   "customProvider.error.maxOutputInvalid": "Voer een geheel aantal tokens in van {min} tot {max}.",
   "customProvider.error.maxOutputNeedsWindow": "De maximale output heeft een contextvenster nodig.",
+  "customProvider.error.maxOutputAboveWindow": "De maximale output moet kleiner zijn dan het contextvenster.",
   "customProvider.error.headerNameRequired": "Voer een headernaam in.",
   "customProvider.error.headerNameInvalid": "Gebruik een geldige HTTP-headernaam.",
   "customProvider.error.headerDuplicate": "Deze aanbieder stelt {name} al in.",

@@ -13,6 +13,7 @@ import {
   isOneOf,
   isString,
 } from "@openbot/contracts/runtime-values";
+import { piOpenBotToolName } from "./pi-mcp-names";
 
 export type RequestId = string | number;
 
@@ -76,6 +77,13 @@ export const PROVIDER_STOPPED_WAITING = "provider-stopped-waiting";
 export const CLAUDE_API_KEY_ACCOUNT_TYPE = "claude-api-key";
 
 export const CLAUDE_CLI_API_KEY_ACCOUNT_TYPE = "claude-cli-api-key";
+
+export const CREDENTIAL_REFUSAL_KINDS = ["sign-in", "saved-key", "variable"] as const;
+
+export interface CredentialRefusal {
+  readonly kind: (typeof CREDENTIAL_REFUSAL_KINDS)[number];
+  readonly reason: string;
+}
 
 export const CODEX_MODEL_PROVIDER_ACCOUNT_TYPE = "codex-model-provider";
 
@@ -154,6 +162,7 @@ export interface AccountRateLimitsReadResult {
   rateLimitsByLimitId?: Record<string, AccountRateLimitResult | undefined> | null | undefined;
   rateLimitResetCredits?: { availableCount: number } | null | undefined;
   signedInEmail?: string | undefined;
+  modelWindowUnknown?: true | undefined;
 }
 
 export interface ThreadItem {
@@ -194,6 +203,7 @@ export type ResponseDecoder<T> = (value: unknown) => T;
 export interface ModelListResponse {
   nextCursor?: string;
   steersTurns?: boolean;
+  hearsAudio?: boolean;
   data: Array<{
     model?: string;
     displayName?: string;
@@ -205,6 +215,7 @@ export interface ModelListResponse {
     serviceTiers?: Array<{ id: string; name?: string }>;
     additionalSpeedTiers?: string[];
     steersTurns?: boolean;
+    hearsAudio?: boolean;
   }>;
 }
 
@@ -212,9 +223,11 @@ export function decodeModelListResponse(value: unknown): ModelListResponse {
   const data = getArray(value, "data");
   const nextCursor = getString(value, "nextCursor");
   const steersTurns = isRecord(value) && value.steersTurns === true;
+  const hearsAudio = isRecord(value) && value.hearsAudio === true;
   return {
     ...(nextCursor ? { nextCursor } : {}),
     ...(steersTurns ? { steersTurns } : {}),
+    ...(hearsAudio ? { hearsAudio } : {}),
     data: data.filter(isRecord).map((item) => ({
       ...(isString(item.model) ? { model: item.model } : {}),
       ...(isString(item.displayName) ? { displayName: item.displayName } : {}),
@@ -222,6 +235,7 @@ export function decodeModelListResponse(value: unknown): ModelListResponse {
       ...(isBoolean(item.hidden) ? { hidden: item.hidden } : {}),
       ...(isString(item.upgrade) ? { upgrade: item.upgrade } : {}),
       ...(item.steersTurns === true ? { steersTurns: true } : {}),
+      ...(item.hearsAudio === true ? { hearsAudio: true } : {}),
       ...(isBoolean(item.reasoningEffortConfigurable)
         ? { reasoningEffortConfigurable: item.reasoningEffortConfigurable }
         : {}),
@@ -337,6 +351,7 @@ export function decodeAccountRateLimitsReadResult(value: unknown): AccountRateLi
     ...(sharedQuotaWith === undefined ? {} : { sharedQuotaWith }),
     ...(rateLimitResetCredits === undefined ? {} : { rateLimitResetCredits }),
     ...(signedInEmail ? { signedInEmail } : {}),
+    ...(record.modelWindowUnknown === true ? { modelWindowUnknown: true } : {}),
   };
 }
 
@@ -355,6 +370,12 @@ export function decodeAccountRateLimitsUpdated(value: unknown): AccountRateLimit
 export function decodeThreadResponse(value: unknown): ThreadResponse {
   const record = decodeRecord(value, "thread response");
   return { thread: decodeThreadRecord(record.thread) };
+}
+
+export function decodeRequestedTurnId(params: unknown): string | null {
+  if (!isRecord(params)) return null;
+  if (isString(params.clientTurnId)) return params.clientTurnId;
+  return isString(params.clientUserMessageId) ? params.clientUserMessageId : null;
 }
 
 export function decodeTurnResponse(value: unknown): TurnResponse {
@@ -547,7 +568,8 @@ export function getRecord(record: unknown, key: string): DynamicRecord | null {
 
 export function bridgedToolName(item: ThreadItem): string | null {
   const tool = getString(item, "tool") ?? getString(item, "name");
-  if (tool !== "tool_call" && tool !== "mcp__openbot__tool_call") return null;
+  if (tool !== "tool_call" && tool !== "mcp__openbot__tool_call" && piOpenBotToolName(tool) !== "tool_call")
+    return null;
   const args = getRecord(item, "arguments");
   const name = getString(args, "name") ?? getString(args, "tool");
   return name === null ? null : qualifiedToolName(name);

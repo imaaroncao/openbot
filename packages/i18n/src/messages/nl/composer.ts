@@ -8,13 +8,6 @@ export const messages = {
   "composer.feedbackFix.body":
     "Melding #{number} wordt gecorrigeerd. Verstuur het verzoek, of annuleer om de melding te laten zoals hij is.",
   "composer.feedbackFix.cancel": "Annuleren",
-  "composer.browserTab.opened": "{name} heeft {title} geopend in de browser.",
-  "composer.browserTab.openedMany": {
-    one: "{name} heeft {count} pagina geopend in de browser.",
-    other: "{name} heeft {count} pagina's geopend in de browser.",
-  },
-  "composer.browserTab.open": "Pagina openen",
-  "composer.browserTab.hide": "Verbergen",
   "composer.providerWait.offlineTitle": "Geen internetverbinding",
   "composer.providerWait.offline": "{provider} kan pas antwoorden als deze computer weer online is.",
   "composer.providerWait.silent": "{provider} heeft al {duration} geen update gestuurd.",
@@ -80,6 +73,7 @@ export const messages = {
   "composer.token.unavailableMcp": "Niet-beschikbare MCP-server {name}",
   "composer.voice.stop": "Spraakopname stoppen",
   "composer.voice.cancel": "Spraakopname annuleren",
+  "composer.voice.cancelStart": "Spraakinvoer annuleren",
   "composer.voice.preparing": "Spraakmodel downloaden",
   "composer.voice.starting": "Spraakopname starten",
   "composer.voice.requesting": "Toegang tot microfoon vragen",
@@ -98,6 +92,8 @@ export const messages = {
   "composer.reply.cancel": "Antwoord annuleren",
   "composer.attachment.remove": "{name} verwijderen",
   "composer.attachment.adding": "{name} toevoegen",
+  "composer.attachment.missing": "Niet meer beschikbaar. Voeg het opnieuw toe.",
+  "composer.attachment.attachAgain": "{name} opnieuw toevoegen",
   "composer.placeholder.hostSetup": "Rond de configuratie van de aanbieder op je host af om te beginnen",
   "composer.placeholder.connectHost": "Maak verbinding met je host om te beginnen",
   "composer.placeholder.hostSleeping": "Deze server slaapt. Druk op een toets of klik om hem te wekken",
@@ -106,6 +102,10 @@ export const messages = {
   "composer.placeholder.reply": "Antwoorden…",
   "composer.placeholder.message": "Bericht aan {name}",
   "composer.placeholder.messageAgent": "Bericht aan agent",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "Voorgesteld bericht gebruiken",
+  "composer.suggestion.description":
+    "Voorgesteld bericht: {text}. Druk op Tab om het te gebruiken of op Esc om het te verwijderen.",
   "composer.add.label": "Toevoegen aan prompt",
   "composer.add.files": "Bestanden bijvoegen",
   "composer.add.teach": "Een taak aanleren",
@@ -154,6 +154,7 @@ export const messages = {
   "composer.voice.prepareFailed": "Kan het spraakmodel niet voorbereiden. Probeer het opnieuw.",
   "composer.voice.noSpeechRecorded": "Er is geen spraak opgenomen.",
   "composer.voice.noSpeechDetected": "Er is geen spraak gedetecteerd.",
+  "composer.voice.transcriptTooShort": "Maar een klein deel van deze opname is uitgeschreven.",
   "composer.voice.silentMicrophone": "De microfoon ‘{microphone}’ stuurde geen geluid.",
   "composer.voice.silentMicrophoneUnnamed": "De microfoon stuurde geen geluid.",
   "composer.voice.silentMicrophoneHelp.mac":
@@ -201,6 +202,8 @@ export const messages = {
   "composer.compaction.estimated": "Geschatte voortgang",
   "composer.context.noAuto": "Deze agent comprimeert zijn context niet.",
   "composer.context.lastCompaction": "Laatste compressie: {before} → {after} tokens",
+  "composer.context.newChatHint":
+    "Start voor een nieuwe taak een nieuwe chat. De agent begint dan opnieuw, niet vanuit een samenvatting.",
   "composer.compaction.elapsed": "{minutes}:{seconds}",
   "composer.newChat.action": "Nieuwe chat",
   "composer.context.compact": "Nu comprimeren",

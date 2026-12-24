@@ -1,8 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { type ActivityRow, copyActivity } from "./activity-truth";
 import { HOST_COPY_WINDOW_MS } from "./host-copy-sink-shard";
+import { hostD1WriteTruth, withHostD1Truth } from "./host-d1";
 import type { HostTruthOutboxRow } from "./host-truth-object";
 import { copyHostTruthGroups, type OutboxFlush } from "./host-truth-outbox";
+import { observedD1 } from "./observed-d1";
 import type { WorkerBindings } from "./types";
 
 const HOST_COPY_WINDOW_ROWS = 1_000;
@@ -73,21 +75,26 @@ export class HostCopySink extends DurableObject<WorkerBindings> {
   }
 
   async #writeHosts(waiting: readonly Waiting<HostTruthOutboxRow, OutboxFlush>[]): Promise<void> {
-    const together = await copyHostTruthGroups(
-      this.env.DB,
-      waiting.map((copy) => copy.rows),
-      Date.now(),
-    );
-    const isolate = waiting.length > 1 && together.some((flush) => !flush.copied);
+    const together = await this.#copyHosts(waiting.map((copy) => copy.rows));
+    const isolate = waiting.length > 1 && together?.some((flush) => !flush.copied);
     for (const [index, copy] of waiting.entries()) {
-      const flushed = isolate ? await this.#copyHostAlone(copy.rows) : together[index];
+      const flushed = isolate ? (await this.#copyHosts([copy.rows]))?.[0] : together?.[index];
       copy.done(flushed ?? { copied: false });
     }
   }
 
-  async #copyHostAlone(rows: readonly HostTruthOutboxRow[]): Promise<OutboxFlush | undefined> {
-    const [flushed] = await copyHostTruthGroups(this.env.DB, [rows], Date.now());
-    return flushed;
+  async #copyHosts(groups: readonly (readonly HostTruthOutboxRow[])[]): Promise<OutboxFlush[] | null> {
+    try {
+      return await withHostD1Truth(this.env, () =>
+        copyHostTruthGroups(observedD1(this.env.DB), groups, Date.now(), this.#hostTruth()),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  #hostTruth(): D1Database | undefined {
+    return hostD1WriteTruth(this.env) ?? undefined;
   }
 
   async #writeActivity(waiting: readonly Waiting<ActivityRow, boolean>[]): Promise<void> {

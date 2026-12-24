@@ -57,7 +57,7 @@ export const messages = {
   "provider.action.signIn": "サインイン",
   "provider.action.apiKey": "API キー",
   "provider.action.signInWithCode": "コードでログイン",
-  "provider.action.signInMainlandChina": "{site} でログイン (中国)",
+  "provider.action.signInWithCodeAt": "コードでログイン ({site})",
   "provider.action.pasteAddress": "アドレスを貼り付け",
   "provider.aria.download": "{name} をダウンロード",
   "provider.aria.cancel": "{name} をキャンセル",
@@ -118,6 +118,10 @@ export const messages = {
   "provider.useApp.description":
     "{name} のサインインは開始したコンピューターに戻るため、ブラウザーのタブでは受け取れません。OpenBot アプリで {name} に接続してください。アプリがサインインを自動で完了します。",
   "provider.useApp.download": "アプリを入手",
+  "provider.region.title": "{name} アカウントはどのサイトですか？",
+  "provider.region.description": "{name} アカウントを作成したサイトを選んでください。",
+  "provider.region.mainlandChina": "{site} (中国)",
+  "provider.region.global": "{site} (グローバル)",
 
   "provider.picker.noEndpoints": "エンドポイントはまだありません",
   "provider.picker.customCounts": "{endpoints} · {agents}",
@@ -186,6 +190,7 @@ export const messages = {
   "provider.effort.xhigh": "最高",
   "provider.effort.max": "最大",
   "provider.effort.ultra": "ウルトラ",
+  "provider.effort.persistent": "持続",
   "provider.museKey.title": "Muse 用の Meta API キー",
   "provider.museKey.description": "ホストに Meta API キーを保存するか、Muse CLI を使ってサインインしてください。",
   "provider.museKey.label": "Meta API キー",
@@ -197,7 +202,7 @@ export const messages = {
   "provider.geminiKey.label": "Gemini API キー",
   "provider.claudeKey.title": "Anthropic API キー",
   "provider.claudeKey.description":
-    "ホストに Anthropic API キーを保存します。Anthropic は各リクエストをキーの API クレジットに請求し、Claude のプランには請求しません。エージェントで使うには、エージェントのモデルメニューで「APIキー」アカウントを選択します。Claude にサインインしていない場合、すべてのエージェントがキーを使います。",
+    "ホストに Anthropic API キーを保存します。Anthropic は各リクエストをキーの API クレジットに請求し、Claude のプランには請求しません。エージェントで使うには、エージェントのモデルメニューで「APIキー」アカウントを選択します。Claude に一度もサインインしていない場合や、Claude を切断した場合は、すべてのエージェントがキーを使います。Claude のサインインの有効期限が切れると、そのアカウントのエージェントは、もう一度サインインするまで停止します。",
   "provider.claudeKey.label": "Anthropic API キー",
   "provider.codexAccountKey.description":
     "Codex はこのアカウント専用としてキーをこのコンピュータに保存します。OpenAI は各リクエストを ChatGPT プランではなくキーに請求します。ほかのアカウントは変わりません。",
@@ -217,6 +222,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "2 つ目以降の Cursor アカウントは API キーを使います。Cursor ダッシュボードの Integrations でキーを作成し、ここに貼り付けてください。キーはホストに保存されます。",
   "provider.cursorKey.label": "Cursor API キー",
+  "provider.openCodeAccountKey.title": "OpenCode Go アカウントを追加",
+  "provider.openCodeAccountKey.description":
+    "2 つ目以降の OpenCode アカウントは OpenCode Go キーを使います。OpenCode コンソールでキーを作成し、ここに貼り付けてください。キーはこのコンピューターに保存されます。",
+  "provider.openCodeAccountKey.descriptionHost":
+    "2 つ目以降の OpenCode アカウントは OpenCode Go キーを使います。OpenCode コンソールでキーを作成し、ここに貼り付けてください。キーはホストに保存されます。",
   "provider.inceptionKey.title": "Inception API キー",
   "provider.inceptionKey.description":
     "Mercury モデルを使うには、このコンピューターに Inception API キーを保存します。OpenBot はダウンロードした Pi CLI でモデルを実行します。",
@@ -299,11 +309,16 @@ export const messages = {
     "{max} 件中 {count} 件。エージェントはこれらのアカウントを共有します。",
   "provider.settings.disconnectTitle": "{name} を切断しますか？",
   "provider.settings.disconnectOthers": "{provider} を再接続するまで、ほかの {provider} アカウントは待機します。",
+  "provider.settings.disconnectBackup":
+    "{agents} は、準備できた予備モデルがあればそれを使います。なければ、再度サインインするまで実行できません。",
   "provider.settings.disconnectLocal":
     "OpenBot はこのコンピュータで {provider} からサインアウトします。ターミナルの {provider} CLI もサインアウトします。",
   "provider.settings.disconnectHost": "OpenBot はサーバーで {provider} からサインアウトします。",
   "provider.settings.geminiKeyReplacesAccount":
     "保存された Gemini API キーが Google のサインインの代わりに使われます。Google のプランとそのモデルを使うには、キーを削除してください。",
+  "provider.settings.claudeKeyAlternative":
+    "または Anthropic API キーを使います。Claude プランがなくても使えます。各リクエストはキーに請求されます。",
+  "provider.settings.claudePlanHint": "Claude へのサインインには、Claude Code を含む Claude プランが必要です。",
   "provider.settings.museKeyInUse":
     "Muse はサインインではなく、このキーを使います。サインインを使うには、キーを削除してください。",
   "provider.settings.versionInstalledByUser": "{version} · 自分でインストール",
@@ -325,6 +340,16 @@ export const messages = {
   "provider.settings.cacheExpiryCompactionDescription":
     "10 万トークン以上のコンテキストを持つチャットが 1 時間のキャッシュでアイドル状態のとき、エージェントはキャッシュの期限切れ前にコンテキストを圧縮します。これにより、次のメッセージはキャッシュなしでコンテキスト全体を読み直しません。",
   "provider.settings.cacheExpiryCompactionLoadFailed": "このサーバーの圧縮設定を読み込めませんでした。",
+  "provider.settings.suggestions": "提案",
+  "provider.settings.promptSuggestions": "次のメッセージを提案",
+  "provider.settings.promptSuggestionsDescription":
+    "エージェントの返信の後、入力欄に次のメッセージの候補が表示されることがあります。Tab キーで使えます。提案ごとに短いモデルリクエストが 1 回増えます。",
+  "provider.settings.promptSuggestionsLoadFailed": "このサーバーの提案設定を読み込めませんでした。",
+  "provider.settings.voice": "音声",
+  "provider.settings.voiceAudio": "音声をオーディオで送信",
+  "provider.settings.voiceAudioDescription":
+    "音声会話で、モデルは文字起こしだけでなく録音も聞きます。録音は文字起こしと一緒に送信されるため、モデルは文字起こしの誤りを直せます。",
+  "provider.settings.voiceAudioLoadFailed": "このサーバーの音声設定を読み込めませんでした。",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "自分の Claude Code 設定を使う",
   "provider.settings.claudeUserSetupDescription":

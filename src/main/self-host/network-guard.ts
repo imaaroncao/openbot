@@ -16,12 +16,15 @@ const BLOCKED_URL_PREFIXES = [
   "https://github.com/nightly-labs/",
   "https://api.github.com/repos/nightly-labs/",
   "https://raw.githubusercontent.com/nightly-labs/",
+  "https://github.com/openbot-hub/",
+  "https://api.github.com/repos/openbot-hub/",
+  "https://raw.githubusercontent.com/openbot-hub/",
   "https://objects.githubusercontent.com/github-production-release-asset-", // release downloads
   "https://u.expo.dev/",
   "https://exp.host/",
 ];
-/** Release asset downloads are only blocked when they belong to the upstream repository. */
-const RELEASE_ASSET_HINT = "nightly-labs";
+/** Release asset downloads are only blocked when they belong to the upstream repository (old and new org name). */
+const RELEASE_ASSET_HINTS = ["nightly-labs", "openbot-hub"];
 
 let allowedOrigins = new Set<string>();
 let installed = false;
@@ -45,7 +48,8 @@ export function isBlockedVendorUrl(value: string): boolean {
   const href = url.toString();
   return BLOCKED_URL_PREFIXES.some((prefix) => {
     if (!href.startsWith(prefix)) return false;
-    if (prefix.startsWith("https://objects.githubusercontent.com/")) return href.includes(RELEASE_ASSET_HINT);
+    if (prefix.startsWith("https://objects.githubusercontent.com/"))
+      return RELEASE_ASSET_HINTS.some((hint) => href.includes(hint));
     return true;
   });
 }

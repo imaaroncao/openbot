@@ -2,12 +2,18 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/error/agent";
 
 export const messages = {
+  "error.agent.followUpsChange":
+    "プロアクティブの設定を変更できませんでした。アクセス権を確認してもう一度お試しください。",
+  "error.agent.followUpsStale": "別の端末でプロアクティブが変更されました。再読み込みしてください。",
+  "error.agent.followUpsRead": "プロアクティブを読み込めませんでした。",
   "error.agent.historyUnavailable":
     "このリクエストでは履歴を利用できません。最近の履歴をもう一度読み取るか、チャンネルの作業には channel_history を使用してください。",
   "error.agent.historyArgumentsInvalid":
     "履歴の引数が正しくありません: {detail} 引数を修正して再試行してください。スキーマは openbot.tool_describe で取得できます。",
   "error.agent.toolRequestInvalid":
     "ツール検出の引数が無効です。宣言されたスキーマと、元の修飾されたツール名を使用してください。",
+  "error.agent.mcpTaskToolsOff":
+    "ツールは実行されませんでした。別のサーバーまたはアプリが送ったタスクでは、OpenBot のツールはオフです。送信者のアクセスが許可する場合の委任だけが実行されます。このタスクでは他の OpenBot のツールを試さないでください。回答はテキストで返してください。タスクを送ったサーバーのツールがファイルを受け付ける場合は、そのツールでファイルを送れます。",
   "error.agent.toolCallArgumentsNotObject":
     "ツールは実行されませんでした。tool_call の arguments はテキストではなく JSON オブジェクトにする必要があります。arguments をオブジェクトにして、もう一度呼び出してください。",
   "error.agent.toolCallDiscoveryTool":
@@ -90,6 +96,8 @@ export const messages = {
     "モデル「{model}」は推論レベル「{effort}」に対応していません。対応している推論レベル: {efforts}。",
   "error.agent.reasoningEffortNotConfigurable":
     "モデル「{model}」には推論レベルの設定がないため、推論レベルを変更できません。",
+  "error.agent.providerNotConnected":
+    "{provider} が接続されていません。サーバー設定 → プロバイダーで接続してください。",
   "error.agent.noStartingModelInSettings":
     "{provider} に使用できるモデルがなく、サインイン済みのほかのプロバイダーにもありません。プロバイダーにサインインするか、サーバー設定 → プロバイダーでデフォルトのプロバイダーを変更してください。",
   "error.agent.noStartingModel":
@@ -155,6 +163,7 @@ export const messages = {
   "error.agent.profileNotStarted": "プロバイダーはプロフィールの生成を開始できませんでした。",
   "error.agent.deletionBusy": "エージェントの削除はすでに実行中です。",
   "error.agent.stopBeforeDelete": "削除する前に、エージェントを停止し、キュー内のメッセージをキャンセルしてください。",
+  "error.agent.setupGuideProtected": "OpenBot エージェントは非表示にしたり移動したりできます。削除はできません。",
   "error.agent.deleteIncomplete":
     "エージェントのデータを完全には削除できませんでした。エージェントの削除を再試行してください。",
   "error.agent.deleteFolderInUse":
@@ -220,6 +229,8 @@ export const messages = {
     "このコンピューターでは Claude がサンドボックスを使えないため、「ワークスペースのみ」は使えません。エージェントの設定で「フルアクセス」か別のプロバイダーを選んでください。",
   "error.agent.claudeSandboxBlocked":
     "「ワークスペースのみ」には Claude のサンドボックスが必要ですが、このコンピューターでは Claude がサンドボックスを開始できないため、エージェントのコマンドが失敗します。エージェントの設定で「フルアクセス」か別のプロバイダーを選んでください。",
+  "error.agent.claudeModelRestricted":
+    "組織で {requested} が許可されていないため、Claude は {effective} を使用します。",
   "error.agent.screenCaptureOff":
     "このエージェントでは画面キャプチャがオフです。ユーザーはエージェントの設定で Computer Use をオンにできます。",
   "error.agent.screenCaptureUnavailable": "このコンピューターでは画面キャプチャを利用できません。",
@@ -244,6 +255,10 @@ export const messages = {
   "error.agent.screenCaptureEmptyWindows":
     "Windows が空の画像を返しました。コンピューターのロックを解除し、保護されたコンテンツを閉じるようユーザーに依頼してください。組織のポリシーによって画面キャプチャが止められている場合もあります。",
   "error.agent.screenCaptureFailed": "画面キャプチャに失敗しました。もう一度お試しください。",
+  "error.agent.screenCaptureDenied":
+    "デスクトップが OpenBot のスクリーンショットを許可しませんでした。デスクトップのプライバシー設定で OpenBot のスクリーンショットを許可してから、もう一度お試しください。",
+  "error.agent.screenCaptureMonitorUnknown":
+    "システムがどのモニターをキャプチャしたか、OpenBot では判別できません。代わりにスクリーンショットをチャットに添付してください。",
   "error.agent.terminalNoAgent": "このエージェントのフォルダーはこのコンピューターにありません。",
   "error.agent.terminalFailed": "ターミナルを起動できませんでした。",
   "error.agent.retryUnavailable": "このターンは今は再試行できません。",

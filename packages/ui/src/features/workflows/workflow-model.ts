@@ -74,12 +74,19 @@ export interface WorkflowDiscordServer {
 export interface WorkflowTelegramChat {
   connectionId: string;
   name: string;
+  direct?: boolean | undefined;
 }
 
 export interface WorkflowSlackWorkspace {
   connectionId: string;
   name: string;
   channels: readonly { id: string; name: string }[];
+}
+
+export interface WorkflowEmailMailbox {
+  accountId: string;
+  address: string;
+  folders: readonly { path: string; name: string }[];
 }
 
 export interface WorkflowChannel {
@@ -117,6 +124,7 @@ export interface WorkflowCatalogs {
   discord?: readonly WorkflowDiscordServer[] | undefined;
   telegram?: readonly WorkflowTelegramChat[] | undefined;
   slack?: readonly WorkflowSlackWorkspace[] | undefined;
+  email?: readonly WorkflowEmailMailbox[] | undefined;
   channels?: readonly WorkflowChannel[] | undefined;
   imageModels: readonly WorkflowImageModel[];
   imageModelsReady?: boolean | undefined;
@@ -126,6 +134,7 @@ export interface WorkflowCatalogs {
   mediaSize?: boolean | undefined;
   agentFiles?: boolean | undefined;
   answers?: boolean | undefined;
+  telegramDirect?: boolean | undefined;
   preference?: CreationPreference | null | undefined;
   stepSettings?: ((stepId: string) => Promise<WorkflowStepSettings>) | undefined;
   files: readonly StoredFileRow[];

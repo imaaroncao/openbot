@@ -28,6 +28,8 @@ export const messages = {
     "Эта покупка вызовов приложений Google остановлена. Отправьте её снова с новым ID запроса.",
   "error.billing.mediaContentRefused":
     "Проверка безопасности модели отклонила запрос или изображения. Она часто отклоняет реальных людей, известных персонажей, бренды, насилие и контент для взрослых. Измените их и попробуйте снова. Кредиты не списаны.",
+  "error.billing.mediaResultInvalid":
+    "Модель вернула файл, который не является изображением или видео. Попробуйте другую модель.",
   "error.billing.licenseOneUser":
     "Эта лицензия рассчитана на 1 пользователя. Перейдите на Team, чтобы добавить пользователей.",
   "error.billing.licensePlanChange": "Эту лицензию нельзя перевести на этот тариф. Отмените её и купите новый тариф.",
@@ -38,9 +40,9 @@ export const messages = {
   "error.billing.vatIdInvalid":
     "Система НДС ЕС не знает этот номер НДС. Проверьте номер или продолжите без номера НДС.",
   "error.billing.vatUnavailable": "Оплата сейчас недоступна. Повторите попытку позже.",
-  "error.billing.invalidRequest": "Некорректный запрос оплаты.",
-  "error.billing.invalidResponse": "Некорректный ответ оплаты.",
-  "error.billing.notStripePage": "Страница оплаты не принадлежит Stripe.",
+  "error.billing.invalidRequest": "Запрос оплаты недопустим.",
+  "error.billing.invalidResponse": "Ответ по оплате недопустим.",
+  "error.billing.notStripePage": "Страница оплаты не относится к Stripe.",
   "error.billing.customServerOfferMissing": "У этого сервера нет тарифа для оплаты.",
   "error.billing.checkoutUnavailable": "Сейчас нельзя начать оплату. Повторите через минуту.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -1,19 +1,10 @@
-import type { MobileTextKey } from "@openbot/i18n/mobile";
+import { type MobileTextKey, sourceText } from "@openbot/i18n/mobile";
 import * as Clipboard from "expo-clipboard";
 import { GlassView } from "expo-glass-effect";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Button, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ArrowDown from "lucide-react-native/icons/arrow-down";
-import ArrowLeft from "lucide-react-native/icons/arrow-left";
-import ArrowRight from "lucide-react-native/icons/arrow-right";
-import ArrowUp from "lucide-react-native/icons/arrow-up";
-import CircleQuestionMark from "lucide-react-native/icons/circle-question-mark";
-import ClipboardList from "lucide-react-native/icons/clipboard-list";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
-import Keyboard from "lucide-react-native/icons/keyboard";
-import KeyboardOff from "lucide-react-native/icons/keyboard-off";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ScrollView,
@@ -48,7 +39,17 @@ import { MIRROR_IN_RTL } from "@/shared/lib/text-direction";
 import { useAppActive } from "@/shared/lib/use-app-active";
 import { useAppForeground } from "@/shared/lib/use-app-foreground";
 import { useLiquidGlass } from "@/shared/lib/use-liquid-glass";
-import { menuIcon } from "../model/menu-icons";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  CircleQuestionMark,
+  ClipboardList,
+  Ellipsis,
+  Keyboard,
+  KeyboardOff,
+} from "@/shared/ui/icons";
 import {
   endRemoteDesktopSession,
   type RemoteDesktopHost,
@@ -121,7 +122,7 @@ const COMMAND_KEY_LABEL = {
 } as const satisfies Record<RemoteDesktopHost["platform"], MobileTextKey>;
 
 export function RemoteDesktopScreen() {
-  const { t } = useText();
+  const { t, sourceText: localizeSource } = useText();
   const insets = useSafeAreaInsets();
   const liquidGlass = useLiquidGlass();
   const reducedMotion = useReducedMotion();
@@ -239,6 +240,11 @@ export function RemoteDesktopScreen() {
           (report) => {
             if (!current() || !isNewerNetworkReport(report, network.current)) return;
             network.current = report;
+            if (report.state === "unavailable") {
+              void stop();
+              setPhase({ type: "failed", message: localizeSource(sourceText("error.remote.webrtcBlocked")) });
+              return;
+            }
             if (report.state !== "failed") return;
             const message = t("mobile.server.remoteDesktop.networkBlocked");
             setViewer((previous) =>
@@ -269,7 +275,7 @@ export function RemoteDesktopScreen() {
           setPhase({ type: "failed", message: failureText(error) ?? t("mobile.server.remoteDesktop.failed") });
       }
     },
-    [stop, readWorkspace, remoteDesktopConnection, serverId, t, scriptFor],
+    [stop, readWorkspace, remoteDesktopConnection, serverId, t, localizeSource, scriptFor],
   );
 
   const lifecycle = useRef({ start, stop });
@@ -402,20 +408,20 @@ export function RemoteDesktopScreen() {
     {
       id: "trackpad",
       title: t("mobile.server.remoteDesktop.trackpadMode"),
-      image: menuIcon("trackpad", "cursorarrow.motionlines"),
+      image: "cursorarrow.motionlines",
       state: touchMode === "trackpad" ? "on" : "off",
     },
     {
       id: "fit",
       title: t("mobile.server.remoteDesktop.zoomFit"),
-      image: menuIcon("fit", "arrow.down.right.and.arrow.up.left"),
+      image: "arrow.down.right.and.arrow.up.left",
     },
     ...(displays.length > 1
       ? [
           {
             id: "display",
             title: t("mobile.server.remoteDesktop.display"),
-            image: menuIcon("display", "display.2"),
+            image: "display.2",
             subactions: displays.map(
               (display): MenuAction => ({
                 id: `display:${display.id}`,
@@ -429,7 +435,7 @@ export function RemoteDesktopScreen() {
     {
       id: "quality",
       title: t("mobile.server.remoteDesktop.quality"),
-      image: menuIcon("quality", "speedometer"),
+      image: "speedometer",
       subactions: (
         [
           ["fast", "mobile.server.remoteDesktop.qualityFast"],
@@ -444,7 +450,7 @@ export function RemoteDesktopScreen() {
         }),
       ),
     },
-    { id: "stats", title: t("mobile.server.remoteDesktop.stats"), image: menuIcon("stats", "chart.bar.xaxis") },
+    { id: "stats", title: t("mobile.server.remoteDesktop.stats"), image: "chart.bar.xaxis" },
   ];
   const runOption = (id: string) => {
     const connection = remoteDesktopConnection(serverId);

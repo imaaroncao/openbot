@@ -1,5 +1,6 @@
 import { sourceText } from "@openbot/i18n/source";
 import type { CauseCode } from "@openbot/telemetry";
+import { getString } from "../protocol";
 
 export function isMcpSubsystemDiagnostic(message: string): boolean {
   if (/openbot/i.test(message)) return false;
@@ -143,6 +144,23 @@ export function isRustLogBelowErrorDiagnostic(message: string): boolean {
   return RUST_LOG_RECORD.test(message);
 }
 
+const STRUCTURED_LOG_BELOW_ERROR_LEVELS = new Set(["trace", "debug", "info", "warn", "warning"]);
+
+function structuredLogLevel(message: string): string | null {
+  if (!message.startsWith("{") || !message.endsWith("}")) return null;
+  try {
+    const record = JSON.parse(message);
+    return getString(record, "level") ?? getString(record, "severity");
+  } catch {
+    return null;
+  }
+}
+
+export function isStructuredLogBelowErrorDiagnostic(message: string): boolean {
+  const level = structuredLogLevel(message.trim());
+  return level !== null && STRUCTURED_LOG_BELOW_ERROR_LEVELS.has(level.toLowerCase());
+}
+
 const NODE_PROCESS_WARNING_RECORD =
   /^\(node:\d+\) (?:\[[\w-]+\] )?\w*Warning: |^\(Use `[^`\n]+ --trace-(?:warnings|deprecation) \.\.\.` to show where the warning was created\)$/u;
 
@@ -198,8 +216,11 @@ export function usageLimitCause(cause: CauseCode, message: string): CauseCode {
 
 export const GOOGLE_TIMED_QUOTA = /\b(?:individual|third-party) quota reached\b[\s\S]{0,200}?\bresets? in \d/iu;
 
+const CLAUDE_SPEND_CAP_AT_PLAN_LIMIT =
+  /\bhit your (?:[\w'’-]+ ){0,2}spend limit\b[^\n]{0,400}?· your (?:[\w-]+ ){0,3}limit resets\b/iu;
+
 export function isPlanLimitDiagnostic(message: string): boolean {
-  if (GOOGLE_TIMED_QUOTA.test(message)) return true;
+  if (GOOGLE_TIMED_QUOTA.test(message) || CLAUDE_SPEND_CAP_AT_PLAN_LIMIT.test(message)) return true;
   if (isBalanceDiagnostic(message) && !/\b(?:try again at|limit · resets)\b/iu.test(message)) return false;
   return (
     /\bhit your (?:(?:session|daily|weekly|usage|plan|opus|sonnet|fable|\d+-hour) )*limit\b/iu.test(message) ||
@@ -210,13 +231,14 @@ export function isPlanLimitDiagnostic(message: string): boolean {
     /\b(?:GoUsageLimitError|Go usage limit exceeded)\b/u.test(message) ||
     /\busage limit reached for \d+ ?hours?\b/iu.test(message) ||
     /\b(?:daily|weekly|monthly) limit exhausted\b/iu.test(message) ||
+    /\breached your monthly (?:[\w-]+ ){0,6}allowance in third-party apps\b/iu.test(message) ||
     /\bsubscription:free-usage-exhausted\b/u.test(message)
   );
 }
 
 const RESET_DELAY_UNIT = "(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])";
 const RESET_DELAY = new RegExp(
-  String.raw`\bresets? (?:in|after) ((?:\d+(?:\.\d+)?\s*${RESET_DELAY_UNIT}(?:,?\s*(?:and\s+)?))+)`,
+  String.raw`\b(?:resets? (?:in|after)|retry after) ((?:\d+(?:\.\d+)?\s*${RESET_DELAY_UNIT}(?:,?\s*(?:and\s+)?))+)`,
   "iu",
 );
 const RESET_DELAY_PART = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(${RESET_DELAY_UNIT})`, "giu");
@@ -282,9 +304,11 @@ export function isImageTooLargeDiagnostic(message: string): boolean {
 }
 
 export function isImageUnreadableDiagnostic(message: string): boolean {
-  return /\bUnable to process input(?: image\b|: the file or media data is empty, corrupted, or malformed)/iu.test(
-    message,
-  );
+  return /\bUnable to process input image\b/iu.test(message);
+}
+
+export function isMediaUnreadableDiagnostic(message: string): boolean {
+  return /\bUnable to process input: the file or media data is empty, corrupted, or malformed\b/iu.test(message);
 }
 
 export const GEMINI_INVALID_ARGUMENT = /\bRequest contains an invalid argument\b/iu;
@@ -302,7 +326,7 @@ export function isGeminiLicenseRefusal(provider: string | undefined, message: st
 }
 
 const IMAGE_COUNT_LIMIT =
-  /\b(?:at most|no more than|maximum of) \d+ image(?:s|\(s\))?(?![\w-])|\bmaximum number of images\b/iu;
+  /\b(?:at most|no more than|maximum of) \d+ image(?:s|\(s\))?(?![\w-])|\bmaximum number of images\b|\bnum(?:ber)? of images? is (?:larger|greater|more) than the limit:? \d+\b/iu;
 
 const IMAGE_QUOTA_PERIOD =
   /\b(?:per|a|each|every) (?:second|minute|hour|day|week|month)\b|\b(?:hourly|daily|weekly|monthly|quota)\b/iu;
@@ -319,8 +343,11 @@ const INPUT_TOKEN_CAP_ZH = /输入[^\n]{0,30}超过[^\n]{0,30}token ?上限/iu;
 
 const TOKEN_QUOTA_ZH = /每(?:秒|分钟|小时|天|日|月)|(?:今|本|当)(?:日|天|月)|分钟内|额度|配额|余额|\b[TR]PM\b/iu;
 
+export const GEMINI_MEDIA_BUDGET_EXCEEDED = /\brequest inline media budget exceeded\b/iu;
+
 export function isRequestBodyLimitDiagnostic(message: string): boolean {
   return (
+    GEMINI_MEDIA_BUDGET_EXCEEDED.test(message) ||
     /\brequest body exceeds \d+ bytes\b|\bmessage size exceeds [\d.,]+ ?MB limit\b|\b(?:payload|request entity) too large\b|\b(?:status(?: code)?|HTTP(?:\/[\d.]+)?)\W{0,4}413\b/iu.test(
       message,
     ) ||
@@ -341,7 +368,7 @@ export function isCodexAccountSettingsFailure(message: string): boolean {
 }
 
 export function isUnreadableContentDiagnostic(message: string): boolean {
-  return /\[unsupported_content_type\]|\bis not a multimodal model\b|\bmultimodal processing is not enabled\b|\bcontent part type "[^"]*" is not supported\b|\binvalid part type\b|\b(?:supports?|accepts?) (?:text[- ]only|only text)\b|\bdoes not support media type\b|\bimage_url is only supported by certain models\b|\b(?:does not|doesn['’]t|that) support image input\b|\bcontent\.type is invalid, allowed values: \[\\?['"]?text\\?['"]?\]|\bInvalid image or video input\b/iu.test(
+  return /\[unsupported_content_type\]|\bis not a multimodal model\b|\bmultimodal processing is not enabled\b|\bcontent part type "[^"]*" is not supported\b|\binvalid part type\b|\b(?:supports?|accepts?) (?:text[- ]only|only text)\b|\bdoes not support media type\b|\bimage_url is only supported by certain models\b|\b(?:does not|doesn['’]t|that) support image input\b|\bcontent\.type is invalid, allowed values: \[\\?['"]?text\\?['"]?\]|\bInvalid image or video input\b|\bcontent\[\d+\]\.type has unsupported value ['"]?image_url\b/iu.test(
     message,
   );
 }

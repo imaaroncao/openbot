@@ -12,13 +12,36 @@ import {
   routineQuietStepsItemId,
   isTeammateRequest as teammateRequest,
 } from "@openbot/contracts/ipc";
+import { piOpenBotToolName } from "../pi-mcp-names";
 import { bridgedToolName, getString, type ThreadItem } from "../protocol";
 
 export const ROUTINE_NO_UPDATE_MARKER = "[[no-update]]";
 
 const HERMES_SILENT_MARKER = "[silent]";
 
-const FILLER_ANSWERS = new Set(["empty", "no output", "no reply", "no_reply", "no response", "no text"]);
+const NO_RESPONSE_REQUESTED = "no response requested";
+
+const FILLER_ANSWERS = new Set([
+  "empty",
+  "no output",
+  "no reply",
+  "no_reply",
+  "no response",
+  NO_RESPONSE_REQUESTED,
+  "no text",
+]);
+
+const NO_UPDATE_LOOKALIKE_PHRASES = ["no update", "no updates", "routine no update", "silent", "no reply"];
+
+const NO_UPDATE_LOOKALIKE_MAX_LENGTH = 32;
+
+const BRACKETS_ONLY = /^[\s[\](){}<>`]+$/;
+
+const MARKER_OPENER = /^[[({<`]/;
+
+const JOINED_WORDS = /\p{L}[_-]\p{L}/u;
+
+const LOOKALIKE_EDGES = /^[\s[\](){}<>`*_.:!-]+|[\s[\](){}<>`*_.:!-]+$/g;
 
 export const ROUTINE_NO_UPDATE_TOOL = "routine_no_update";
 
@@ -27,10 +50,9 @@ export const ROUTINE_REPORT_FAILURE_TOOL = "routine_report_failure";
 export function isNoUpdateToolCall(item: ThreadItem): boolean {
   if (bridgedToolName(item) === `openbot.${ROUTINE_NO_UPDATE_TOOL}`) return true;
   if (item.type === "toolCall") return getString(item, "name") === `mcp__openbot__${ROUTINE_NO_UPDATE_TOOL}`;
-  return (
-    (item.type === "dynamicToolCall" || item.type === "mcpToolCall") &&
-    getString(item, "tool") === ROUTINE_NO_UPDATE_TOOL
-  );
+  if (item.type !== "dynamicToolCall" && item.type !== "mcpToolCall") return false;
+  const tool = getString(item, "tool");
+  return (piOpenBotToolName(tool) ?? tool) === ROUTINE_NO_UPDATE_TOOL;
 }
 
 export function quietRoutineRun(run: Pick<RoutineRun, "kind" | "source">): boolean {
@@ -69,12 +91,49 @@ export function isNoUpdateAnswer(text: string): boolean {
   return answer === ROUTINE_NO_UPDATE_MARKER || answer.toLowerCase() === HERMES_SILENT_MARKER;
 }
 
-export function isFillerAnswer(text: string): boolean {
-  const phrase = text
+function fillerPhrase(text: string): string {
+  return text
     .replace(/^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu, "")
     .replace(/\s+/g, " ")
     .toLowerCase();
-  return FILLER_ANSWERS.has(phrase);
+}
+
+export function isFillerAnswer(text: string): boolean {
+  return FILLER_ANSWERS.has(fillerPhrase(text));
+}
+
+export function isNoResponseRequestedAnswer(text: string): boolean {
+  return fillerPhrase(text) === NO_RESPONSE_REQUESTED;
+}
+
+export function teammateUpdate(delivery: QueueDelivery): boolean {
+  return (
+    delivery.sender.kind === "agent" &&
+    delivery.sender.agentId !== delivery.recipientAgentId &&
+    delivery.expectsReply === false
+  );
+}
+
+export function isRoutineNoUpdateLookalike(text: string): boolean {
+  const answer = text.trim();
+  if (answer === "" || answer.length > NO_UPDATE_LOOKALIKE_MAX_LENGTH) return false;
+  if (BRACKETS_ONLY.test(answer)) return true;
+  const markerShaped = MARKER_OPENER.test(answer) || JOINED_WORDS.test(answer);
+  return markerShaped && NO_UPDATE_LOOKALIKE_PHRASES.includes(lookalikePhrase(answer));
+}
+
+export function mayBecomeRoutineNoUpdateLookalike(text: string): boolean {
+  const answer = text.trim();
+  if (!MARKER_OPENER.test(answer) || answer.length > NO_UPDATE_LOOKALIKE_MAX_LENGTH) return false;
+  const phrase = lookalikePhrase(answer);
+  return BRACKETS_ONLY.test(answer) || NO_UPDATE_LOOKALIKE_PHRASES.some((lookalike) => lookalike.startsWith(phrase));
+}
+
+function lookalikePhrase(answer: string): string {
+  return answer
+    .replace(LOOKALIKE_EDGES, "")
+    .replace(/[\s_-]+/g, " ")
+    .toLowerCase();
 }
 
 export function mayBecomeNoUpdateAnswer(text: string): boolean {
@@ -87,29 +146,41 @@ export function settleQuietRoutineTurn(
   turnId: string,
   noUpdateCalled: boolean,
   provider: AgentProviderRef | undefined,
+  routineRun = false,
 ): boolean {
-  const turnMessages = snapshot.messages.filter(
-    (message) => message.author === "assistant" && message.turnId === turnId,
-  );
-  const markers = new Set(
-    turnMessages.filter((message) => isTextAnswer(message) && (noUpdateCalled || isNoUpdateAnswer(message.text))),
-  );
-  if (markers.size === 0 && !noUpdateCalled) return false;
-  const reported = turnMessages.some(
-    (message) => !markers.has(message) && !isWorkNote(message) && carriesContent(message),
-  );
+  const own = (message: ConversationMessage) => message.turnId === turnId && message.author === "assistant";
+  let quietSignal = noUpdateCalled;
+  let reported = false;
+  const markers = new Set<ConversationMessage>();
+  for (const message of snapshot.messages) {
+    if (!own(message) || isWorkNote(message)) continue;
+    if (isTextAnswer(message)) {
+      if (noUpdateCalled || isNoUpdateAnswer(message.text)) {
+        markers.add(message);
+        quietSignal = true;
+        continue;
+      }
+      if (routineRun && isRoutineNoUpdateLookalike(message.text)) {
+        quietSignal = true;
+        continue;
+      }
+    }
+    if (carriesContent(message)) reported = true;
+  }
+  if (!quietSignal) return false;
+
   const narration = quietNarration(provider);
-  const dropped = reported
-    ? markers
-    : new Set(turnMessages.filter((message) => !keptQuietAnswer(message) && !narration(message)));
-  for (let index = snapshot.messages.length - 1; index >= 0; index -= 1) {
-    const message = snapshot.messages[index];
-    if (!message) continue;
-    if (dropped.has(message)) snapshot.messages.splice(index, 1);
-    else if (!reported && message.turnId === turnId && message.author === "assistant") {
-      snapshot.messages[index] = { ...message, itemType: ROUTINE_QUIET_ANSWER_ITEM_TYPE };
+  let kept = 0;
+  for (const message of snapshot.messages) {
+    if (!reported && own(message)) {
+      if (keptQuietAnswer(message) || narration(message)) {
+        snapshot.messages[kept++] = { ...message, itemType: ROUTINE_QUIET_ANSWER_ITEM_TYPE };
+      }
+    } else if (!markers.has(message)) {
+      snapshot.messages[kept++] = message;
     }
   }
+  snapshot.messages.length = kept;
   return !reported;
 }
 
@@ -188,30 +259,26 @@ export function keptQuietAnswer(message: ConversationMessage): boolean {
   return isTextAnswer(message) && message.text.trim() !== "" && !isNoUpdateAnswer(message.text);
 }
 
-export function isTextAnswer(message: ConversationMessage): boolean {
-  return (
-    !isWorkNote(message) &&
-    message.itemType !== "question_prompt" &&
-    !message.attachments?.length &&
-    !message.imageGeneration &&
-    !message.videoGeneration
-  );
+function hasNonTextContent(message: ConversationMessage): boolean {
+  const { itemType, attachments, imageGeneration, videoGeneration } = message;
+  return itemType === "question_prompt" || Boolean(attachments?.length || imageGeneration || videoGeneration);
 }
 
-function isWorkNote(message: ConversationMessage): boolean {
-  return (
-    message.itemType === "commentary" ||
-    message.itemType === CONVERSATION_PLAN_ITEM_TYPE ||
-    message.itemType === CONVERSATION_SUBAGENTS_ITEM_TYPE
-  );
+export function isTextAnswer(message: ConversationMessage): boolean {
+  return !(isWorkNote(message) || hasNonTextContent(message));
+}
+
+function isWorkNote({ itemType }: ConversationMessage): boolean {
+  switch (itemType) {
+    case "commentary":
+    case CONVERSATION_PLAN_ITEM_TYPE:
+    case CONVERSATION_SUBAGENTS_ITEM_TYPE:
+      return true;
+    default:
+      return false;
+  }
 }
 
 function carriesContent(message: ConversationMessage): boolean {
-  return (
-    message.itemType === "question_prompt" ||
-    message.text.trim() !== "" ||
-    Boolean(message.attachments?.length) ||
-    Boolean(message.imageGeneration) ||
-    Boolean(message.videoGeneration)
-  );
+  return hasNonTextContent(message) || message.text.trim().length > 0;
 }

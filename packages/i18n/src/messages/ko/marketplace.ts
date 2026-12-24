@@ -205,6 +205,37 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "지금 이더리움에서 USDC는 Aave V3와 V4 중 어디가 더 많이 지급해?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c의 헬스 팩터는 얼마고, 청산까지 얼마나 남았어?",
+  "marketplace.plugin.t3Code.tagline": "T3 Code 스레드 시작 및 추적",
+  "marketplace.plugin.t3Code.description":
+    "에이전트가 프로젝트에서 T3 Code 스레드를 시작하고, 완료를 기다린 뒤 결과를 읽어요. OpenBot이 할 수 있는 일은 T3 Code가 정해요: Read only, Supervised 또는 Full access.",
+  "marketplace.plugin.t3Code.app": "T3 Code 환경의 스레드, 프로젝트, 모델.",
+  "marketplace.plugin.t3Code.prompt.launch": "내 프로젝트에서 실패하는 테스트를 고치는 T3 Code 스레드를 시작해 줘.",
+  "marketplace.plugin.t3Code.prompt.wait": "내 T3 Code 스레드가 끝날 때까지 기다렸다가 답장이 필요한 스레드를 알려 줘.",
+  "marketplace.plugin.t3Code.prompt.list": "지금 실행 중인 T3 Code 스레드는 뭐야?",
+  "marketplace.t3Code.steps": "단계",
+  "marketplace.t3Code.step.where": "실행 위치",
+  "marketplace.t3Code.step.signIn": "로그인",
+  "marketplace.t3Code.step.agents": "에이전트",
+  "marketplace.t3Code.where.title": "T3 Code는 어디에서 실행되나요?",
+  "marketplace.t3Code.where.description": "OpenBot은 해당 T3 Code의 MCP 서버에 연결해요.",
+  "marketplace.t3Code.where.choice": "T3 Code 실행 위치",
+  "marketplace.t3Code.where.here": "이 컴퓨터",
+  "marketplace.t3Code.where.server": "서버 {name}",
+  "marketplace.t3Code.where.found": "찾음",
+  "marketplace.t3Code.where.looking": "찾는 중",
+  "marketplace.t3Code.where.notRunning": "실행 안 됨",
+  "marketplace.t3Code.where.foundHint": "{address} · 버전 {version}",
+  "marketplace.t3Code.where.notRunningHint": "여기서 사용하려면 이 컴퓨터에서 T3 Code를 여세요.",
+  "marketplace.t3Code.where.notRunningServerHint": "그곳에서 사용하려면 {name}에서 T3 Code를 시작하세요.",
+  "marketplace.t3Code.where.other": "다른 컴퓨터",
+  "marketplace.t3Code.where.otherHint": "T3 Code › Settings › Sharing & access의 MCP URL을 사용하세요.",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "T3 Code에 표시된 MCP URL을 붙여 넣으세요.",
+  "marketplace.t3Code.where.notSecure":
+    "로그인하려면 https 주소가 필요해요. T3 Code에서 T3 Connect를 켜고 그 MCP URL을 사용하세요.",
+  "marketplace.t3Code.agents.title": "T3 Code를 사용할 에이전트 선택",
+  "marketplace.t3Code.agents.description": "이 에이전트만 T3 Code 도구를 받아요. 나중에 이 페이지에서 바꿀 수 있어요.",
+  "marketplace.t3Code.agents.label": "T3 Code를 사용할 수 있는 에이전트",
   "marketplace.plugin.canva.tagline": "디자인, 에셋, 내보내기",
   "marketplace.plugin.canva.description":
     "Canva를 사용하면 말로 디자인을 만들고 편집하고, 내 디자인 라이브러리를 검색하고, 에셋을 업로드하고 정리하고, 채널에 필요한 형식으로 내보내고, 작업 위치에 댓글을 남길 수 있어요. 사용자는 각자 자신의 Canva 계정으로 로그인하며, 에이전트는 그 계정으로 할 수 있는 작업을 할 수 있어요.",
@@ -266,7 +297,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "결제 파일을 인계해 줘. 화면, 컴포넌트, 스타일을 나열해 줘.",
   "marketplace.plugin.figma.prompt.audit": "이 파일에서 간격과 색상 사용이 일관되지 않은 곳을 점검해 줘.",
   "marketplace.plugin.figma.prompt.assets": "앱 번들에 넣을 마케팅 아이콘을 2x로 추출해 줘.",
-  "marketplace.plugin.paper.tagline": "HTML과 CSS 기반 디자인 캔버스",
+  "marketplace.plugin.paper.tagline": "Paper Desktop 사용",
   "marketplace.plugin.paper.description":
     "Paper를 사용하면 에이전트가 Paper Desktop에서 열려 있는 디자인 파일을 읽고 쓸 수 있어요. 아트보드, 선택 영역, 계산된 스타일, JSX, 토큰을 살펴보고 프레임, 텍스트, 스타일을 만들거나 바꿀 수 있어요. 시작하기 전에 Paper Desktop을 설치하고, 한 번 실행한 다음 파일을 열어 주세요. OpenBot은 Paper Desktop이 설치하는 Paper CLI를 실행해요. Paper는 키가 필요 없어요. 쓰기 도구는 열려 있는 파일을 변경하므로, 승인하기 전에 각 쓰기 작업을 검토해 주세요.",
   "marketplace.plugin.paper.app":
@@ -275,6 +306,12 @@ export const messages = {
     "선택한 Paper 프레임을 우리 코드 컨벤션에 맞게 이 코드베이스에 구현해 줘.",
   "marketplace.plugin.paper.prompt.codeToDesign": "이 저장소의 스타일을 사용해서 Paper에서 설정 페이지를 디자인해 줘.",
   "marketplace.plugin.paper.prompt.tokens": "열려 있는 Paper 파일의 디자인 토큰을 나열하고 우리 테마와 비교해 줘.",
+  "marketplace.plugin.paperCloud.tagline": "Paper Desktop 불필요",
+  "marketplace.plugin.paperCloud.description":
+    "Paper를 사용하면 에이전트가 내 Paper 디자인 파일을 읽고 쓸 수 있어요. 아트보드, 선택 영역, 계산된 스타일, JSX, 토큰을 살펴보고 프레임, 텍스트, 스타일을 만들거나 바꿀 수 있어요. Paper 계정으로 로그인해 주세요. OpenBot은 Paper의 원격 MCP 서버에 연결하므로, 에이전트가 서버에서 실행될 때도 Paper Desktop이 필요 없어요. Paper는 이 서버를 얼리 액세스로 제공해요. 쓰기 도구는 파일을 변경하므로, 승인하기 전에 각 쓰기 작업을 검토해 주세요.",
+  "marketplace.plugin.paperCloud.app":
+    "Paper의 원격 MCP 서버로 내 Paper 파일을 읽고 써요. 각 사용자가 자신의 Paper 계정으로 로그인해요.",
+  "marketplace.plugin.paperCloud.prompt.tokens": "내 Paper 파일의 디자인 토큰을 나열하고 우리 테마와 비교해 줘.",
   "marketplace.plugin.higgsfield.tagline": "AI 이미지, 동영상, 오디오",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield를 사용하면 에이전트가 Seedance, Kling, Veo, MiniMax Hailuo 같은 Higgsfield 모델로 이미지, 동영상, 캐릭터, 오디오를 생성하고, 크레딧 잔액을 확인하고, Asset Library를 둘러볼 수 있습니다. 결과는 사용자의 Higgsfield Assets에 저장됩니다. 각 사용자는 브라우저에서 자신의 Higgsfield 계정에 로그인합니다. 모든 생성은 무제한 요금제에서도 그 계정의 크레딧을 표준 요금으로 사용합니다.",
@@ -333,14 +370,14 @@ export const messages = {
   "marketplace.plugin.vercel.prompt.failedBuild": "마지막 프로덕션 배포가 왜 실패했어?",
   "marketplace.plugin.vercel.prompt.recentDeployments": "오늘 배포 목록과 상태를 알려 줘.",
   "marketplace.plugin.vercel.prompt.runtimeErrors": "지난 한 시간 동안 런타임 오류가 발생한 라우트가 뭐야?",
-  "marketplace.plugin.cloudflare.tagline": "Workers, DNS, 스토리지, 로그",
+  "marketplace.plugin.cloudflare.tagline": "Workers, DNS, 저장소, 로그",
   "marketplace.plugin.cloudflare.description":
-    "Cloudflare를 사용하면 에이전트가 Cloudflare API로 Workers, DNS 레코드, R2, D1, KV를 나열하고 관리하고, Workers 로그를 조회하고, Cloudflare 문서를 검색할 수 있어요. 사용자는 각자 브라우저에서 자신의 Cloudflare 계정으로 로그인해요. Cloudflare 동의 페이지에서 Read only를 선택하세요. 기본값인 Minimal로는 에이전트가 Workers, 로그, DNS 레코드를 볼 수 없어요. 쓰기 권한이 있으면 에이전트가 Workers를 배포하고 삭제하고, DNS 레코드와 기타 계정 설정을 변경할 수 있어요.",
+    "Cloudflare를 사용하면 에이전트가 Cloudflare API로 Workers, DNS 레코드, R2, D1, KV를 나열하고 관리하고, Workers 로그를 조회하고, Cloudflare 문서를 검색할 수 있어요. 사용자는 각자 브라우저에서 자신의 Cloudflare 계정으로 로그인해요. Cloudflare 동의 페이지에서 Read only를 선택하세요. 기본값인 Minimal에서는 에이전트가 Workers, 로그, DNS 레코드를 볼 수 없어요. 쓰기 권한이 있으면 에이전트가 Workers를 배포하고 삭제하고, DNS 레코드를 바꾸고, 계정의 다른 설정도 바꿀 수 있어요.",
   "marketplace.plugin.cloudflare.app":
-    "Workers, DNS, 스토리지, 로그를 브라우저 로그인 방식의 Cloudflare API MCP 서버로 제공해요.",
-  "marketplace.plugin.cloudflare.prompt.workers": "내 Cloudflare 계정에 배포된 Workers가 뭐야?",
-  "marketplace.plugin.cloudflare.prompt.errors": "지난 한 시간 동안 오류를 기록한 Cloudflare Workers가 뭐야?",
-  "marketplace.plugin.cloudflare.prompt.dns": "내 Cloudflare 계정의 각 영역에 있는 DNS 레코드를 나열해 줘.",
+    "브라우저 로그인으로 쓰는 Cloudflare API MCP 서버로 Workers, DNS, 스토리지, 로그를 다뤄요.",
+  "marketplace.plugin.cloudflare.prompt.workers": "내 Cloudflare 계정에 배포된 Workers는 뭐가 있어?",
+  "marketplace.plugin.cloudflare.prompt.errors": "지난 한 시간 동안 오류를 기록한 Cloudflare Workers는 뭐야?",
+  "marketplace.plugin.cloudflare.prompt.dns": "내 Cloudflare 계정에 있는 모든 영역의 DNS 레코드를 나열해 줘.",
   "marketplace.plugin.supabase.tagline": "데이터베이스, 로그, Edge Functions",
   "marketplace.plugin.supabase.description":
     "Supabase를 사용하면 에이전트가 프로젝트를 나열하고, SQL을 실행하고, 테이블 스키마와 로그를 읽고, advisors의 보안 및 성능 권고를 확인하고, Edge Functions와 브랜치를 관리하고, Supabase 문서를 검색할 수 있어요. 사용자는 각자 브라우저에서 자신의 Supabase 계정으로 로그인하고 조직을 선택해요. 에이전트는 전체 권한을 받아요. 데이터를 변경하거나 삭제하는 SQL을 실행하고, 마이그레이션을 적용하고, Edge Functions를 배포하고, 프로젝트를 만들거나 일시 중지할 수 있어요.",
@@ -435,14 +472,14 @@ export const messages = {
   "marketplace.plugin.postiz.prompt.channels": "Postiz에 연결된 소셜 미디어 채널은 무엇인가요?",
   "marketplace.plugin.postiz.prompt.week": "다음 주에 예약된 게시물은 무엇인가요?",
   "marketplace.plugin.postiz.prompt.draft": "새 릴리스에 대한 LinkedIn 게시물 초안을 작성해 줘. 단, 예약하지는 마.",
-  "marketplace.plugin.trypost.tagline": "소셜 미디어 예약",
+  "marketplace.plugin.trypost.tagline": "소셜 미디어 게시 예약",
   "marketplace.plugin.trypost.description":
-    "TryPost를 사용하면 에이전트가 연결된 채널을 확인하고 X, LinkedIn, Instagram, Facebook, TikTok, YouTube, Threads, Bluesky, Mastodon, Pinterest 등에 게시물을 작성, 예약, 대기열에 추가, 게시할 수 있습니다. 에이전트는 분석을 읽고, 아이디어와 승인을 관리하고, 게시 시간을 설정할 수도 있습니다. 브라우저에서 TryPost 계정에 로그인하고 워크스페이스를 선택하세요. 에이전트가 게시물을 바로 게시할 수 있으므로 승인하기 전에 각 게시물을 검토하세요.",
+    "TryPost를 사용하면 에이전트가 연결된 채널을 나열하고, X, LinkedIn, Instagram, Facebook, TikTok, YouTube, Threads, Bluesky, Mastodon, Pinterest 등에 게시물의 초안을 작성하고, 예약하고, 대기열에 넣고, 게시할 수 있어요. 분석을 읽고, 아이디어와 승인을 관리하고, 게시 시간을 정할 수도 있어요. 브라우저에서 TryPost 계정에 로그인하고 워크스페이스를 선택하세요. 에이전트가 게시물을 바로 게시할 수 있으니, 승인하기 전에 각 게시물을 검토하세요.",
   "marketplace.plugin.trypost.app":
-    "브라우저 로그인을 사용하는 TryPost MCP 서버를 통한 채널, 게시물, 대기열, 아이디어, 분석.",
-  "marketplace.plugin.trypost.prompt.week": "이번 주에 예약된 게시물은 무엇인가요?",
-  "marketplace.plugin.trypost.prompt.draft": "새 릴리스에 대한 LinkedIn 게시물 초안을 작성하되, 예약하지는 마세요.",
-  "marketplace.plugin.trypost.prompt.analytics": "지난달 내 게시물 중 참여가 가장 많았던 것은 무엇인가요?",
+    "채널, 게시물, 대기열, 아이디어, 분석을 브라우저 로그인 방식의 TryPost MCP 서버로 제공해요.",
+  "marketplace.plugin.trypost.prompt.week": "이번 주에 예약된 게시물은 뭐야?",
+  "marketplace.plugin.trypost.prompt.draft": "새 릴리스에 대한 LinkedIn 게시물 초안을 써 줘. 하지만 예약은 하지 마.",
+  "marketplace.plugin.trypost.prompt.analytics": "지난달 내 게시물 중 참여가 가장 많았던 건 뭐야?",
   "marketplace.plugin.composio.tagline": "Gmail, Slack, GitHub 외 1,000개 이상의 앱",
   "marketplace.plugin.composio.description":
     "Composio는 MCP 서버 하나로 에이전트를 Gmail, Slack, GitHub 등 1,000개 이상의 앱에 연결해요. Composio 계정으로 로그인하세요. 에이전트에게 앱이 필요하면 그 앱을 연결해 달라고 요청해요.",
@@ -572,15 +609,15 @@ export const messages = {
   "marketplace.plugin.googleCalendar.prompt.week": "이번 주 회의를 요약해 줘.",
   "marketplace.plugin.googleCalendar.prompt.freeTime":
     "다음 주에 빈 시간 한 시간을 찾아서 Alex와의 회의를 내 캘린더에 추가해 줘.",
-  "marketplace.plugin.clickup.tagline": "작업, 문서, 팀 업데이트",
+  "marketplace.plugin.clickup.tagline": "작업, 문서, 팀 소식",
   "marketplace.plugin.clickup.description":
-    "ClickUp을 사용하면 에이전트가 작업, 문서, 댓글, 채팅을 검색하고, 작업, 목록, 문서를 만들고 수정하며, 댓글을 달고, 채팅 메시지를 보내고, 시간을 기록할 수 있습니다. 각 사용자는 브라우저에서 자신의 ClickUp 계정에 로그인합니다. 에이전트는 사용자와 같은 권한을 가집니다. 작업을 휴지통으로 옮기고 댓글을 삭제할 수 있습니다.",
+    "ClickUp을 사용하면 에이전트가 작업, 문서, 댓글, 채팅을 검색하고, 작업, 목록, 문서를 만들고 업데이트하고, 댓글을 게시하고, 채팅 메시지를 보내고, 시간을 기록할 수 있어요. 사용자는 각자 브라우저에서 자신의 ClickUp 계정으로 로그인해요. 에이전트는 사용자와 같은 권한을 가져요. 작업을 휴지통으로 옮기고 댓글을 삭제할 수도 있어요.",
   "marketplace.plugin.clickup.app":
-    "작업, 문서, 댓글, 채팅, 시간 기록을 ClickUp MCP 서버와 브라우저 로그인으로 사용합니다.",
-  "marketplace.plugin.clickup.prompt.findTasks": "이번 주 마감인 내 미완료 ClickUp 작업을 찾아 줘.",
-  "marketplace.plugin.clickup.prompt.createTask": "이 실행 항목들로 ClickUp 작업을 만들고 나에게 할당해 줘.",
+    "작업, 문서, 댓글, 채팅, 시간 기록을 브라우저 로그인 방식의 ClickUp MCP 서버로 제공해요.",
+  "marketplace.plugin.clickup.prompt.findTasks": "이번 주에 마감인 내 열린 ClickUp 작업을 찾아 줘.",
+  "marketplace.plugin.clickup.prompt.createTask": "이 할 일 항목들로 ClickUp 작업을 만들어서 나한테 할당해 줘.",
   "marketplace.plugin.clickup.prompt.summarizeDoc":
-    "ClickUp에서 최신 프로젝트 업데이트를 찾아 미해결 질문을 요약해 줘.",
+    "ClickUp에서 최신 프로젝트 업데이트를 찾아서 미해결 질문을 요약해 줘.",
   "marketplace.plugin.coinbase.tagline": "암호화폐 시세, 포트폴리오, 거래",
   "marketplace.plugin.coinbase.description":
     "Coinbase를 사용하면 에이전트가 Coinbase Advanced Trade의 시세, 잔액, 포트폴리오, 주문, 수수료를 읽고, 주문을 미리 보고 넣고, 자산 간에 전환하고, 포트폴리오 간에 자금을 옮길 수 있습니다. 각 사용자는 브라우저에서 자신의 Coinbase 계정으로 로그인합니다. 에이전트는 사용자와 같은 권한을 가집니다. 주문과 전환에는 실제 자금이 쓰이며, 에이전트는 USDC 잔액으로 x402 요청 비용을 낼 수 있습니다.",
@@ -717,4 +754,21 @@ export const messages = {
   "marketplace.error.uninstallPartial": "{name}의 일부를 제거하지 못했어요. {failures}",
   "marketplace.error.actionFailed": "마켓플레이스 작업을 완료할 수 없어요. 다시 시도해 주세요.",
   "marketplace.thisAgent": "이 에이전트",
+  "marketplace.plugin.outlookMail.tagline": "이메일 검색, 임시 보관함 및 폴더",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail을 사용하면 에이전트가 이메일과 대화를 검색하고 읽으며, 임시 보관 메일을 작성·수정하고, 폴더를 정리하며, 읽음 표시나 플래그를 설정할 수 있습니다. 이메일 발송은 승인 후에만 진행됩니다. 에이전트가 초안을 작성하면 OpenBot이 수신자, 제목, 본문을 표시하고 서버 소유자나 관리자가 보내기를 눌렀을 때만 발송됩니다. 일반 이메일은 영구 삭제할 수 없습니다. 이 서버에서 Microsoft Graph를 통해 개인 Outlook.com 계정과 직장·학교 Microsoft 365 계정을 모두 지원합니다. 외부 이메일에 에이전트를 대상으로 한 지시가 포함될 수 있으므로 신뢰할 수 없는 메일을 읽은 뒤 동작을 확인하세요.",
+  "marketplace.plugin.outlookMail.app":
+    "개인 Outlook.com 및 Microsoft 365 계정용 이메일 검색, 읽기, 초안 작성 및 폴더 정리.",
+  "marketplace.plugin.outlookMail.prompt.unread": "오늘 받은 읽지 않은 Outlook 이메일을 요약해 줘.",
+  "marketplace.plugin.outlookMail.prompt.search": "분기 리뷰와 관련된 최신 이메일을 찾아 남은 실행 항목을 정리해 줘.",
+  "marketplace.plugin.outlookMail.prompt.draft": "매니저가 보낸 최신 이메일에 대한 답장 초안을 작성해 줘.",
+  "marketplace.plugin.outlookCalendar.tagline": "일정, 이벤트 및 초대",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar를 사용하면 에이전트가 캘린더 목록을 확인하고, 예정된 일정을 읽으며, 빈 시간을 확인하고, 일정을 생성·수정·취소하며, 초대를 수락하거나 거절할 수 있습니다. 이 서버에서 Microsoft Graph를 통해 개인 Outlook.com 계정과 직장·학교 Microsoft 365 계정을 모두 지원합니다. 다른 사람의 일정 초대에 에이전트용 지시가 포함될 수 있으므로 공유 일정 변경 사항을 확인하세요.",
+  "marketplace.plugin.outlookCalendar.app":
+    "개인 Outlook.com 및 Microsoft 365 계정용 캘린더 일정, 스케줄링 및 초대 응답.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "오늘과 내일 Outlook 캘린더에 어떤 일정이 있어?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "내일 오후에 Outlook 캘린더에 30분짜리 프로젝트 동기화 회의를 잡아 줘.",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "아직 응답하지 않은 캘린더 초대를 보여 줘.",
 } as const satisfies PartialTranslation<typeof source>;

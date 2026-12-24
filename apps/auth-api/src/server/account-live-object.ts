@@ -49,12 +49,15 @@ import {
   type BillingCopySync,
 } from "./billing-copy-store";
 import { D1AuthRepository } from "./d1-auth-repository";
-import { withD1ReplicaReads } from "./d1-request-session";
 import { runApiEffect } from "./effect-runtime";
 import { hostCopySinkName } from "./host-copy-sink-shard";
+import { hostD1WriteTruth, withHostD1Truth } from "./host-d1";
 import { HostListCopy, type HostListCopyReply } from "./host-list-copy";
+import { HostListReads } from "./host-list-reads";
 import { outboxRetriesSpent, outboxRetryAt } from "./host-truth-outbox";
+import { countObjectCall } from "./object-call-counts";
 import { OBJECT_RESTORE_RESTART, type ObjectRestorePoint, objectRestorePoint } from "./object-restore-point";
+import { observedD1 } from "./observed-d1";
 import { RemoteControlPlane, RemoteControlPlaneError, type SignedInAccount } from "./remote-control-plane";
 import { sessionActivity } from "./session-truth";
 import {
@@ -77,6 +80,7 @@ const ACCOUNT_LIVE_TICKETS_IN_FLIGHT = 8;
 const SESSION_TRUTH_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const ACCOUNT_LIVE_HOSTS_IN_FLIGHT = 4;
 const SIGN_IN_LIST_FRESH_MS = 60_000;
+const SIGN_IN_LIST_STORED_MS = 24 * 60 * 60_000;
 
 const AccountLiveAccountSchema = Schema.Union([
   Schema.Struct({ authSessionHash: Schema.String, browser: Schema.Boolean }),
@@ -104,6 +108,13 @@ const SIGN_IN_NOTICE_SCHEMA =
 const SIGN_IN_NOTICE_AT = "SELECT at FROM sign_in_notice WHERE slot = 1";
 const SIGN_IN_NOTICE_SET = `INSERT INTO sign_in_notice(slot, at) VALUES (1, ?)
 ON CONFLICT(slot) DO UPDATE SET at = excluded.at`;
+const SIGN_IN_LIST_EXISTS = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sign_in_list'";
+const SIGN_IN_LIST_SCHEMA =
+  "CREATE TABLE IF NOT EXISTS sign_in_list (slot INTEGER PRIMARY KEY CHECK (slot = 1), empty_at INTEGER, bookmark TEXT)";
+const SIGN_IN_LIST_ROW = "SELECT empty_at, bookmark FROM sign_in_list WHERE slot = 1";
+const SIGN_IN_LIST_SET = `INSERT INTO sign_in_list(slot, empty_at, bookmark) VALUES (1, ?, ?)
+ON CONFLICT(slot) DO UPDATE SET empty_at = excluded.empty_at, bookmark = excluded.bookmark`;
+const EMPTY_SIGN_IN_LIST: ExtensionSignInRequests = { requests: [], snoozedUntil: null };
 
 const decodeSocketInfo = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -172,6 +183,10 @@ function currentSignInList(listed: ExtensionSignInRequests, now: number): Extens
   };
 }
 
+function emptySignInList(listed: ExtensionSignInRequests): boolean {
+  return listed.requests.length === 0 && listed.snoozedUntil === null;
+}
+
 function sendSafely(socket: WebSocket, message: string): void {
   try {
     socket.send(message);
@@ -185,13 +200,15 @@ function closeSocket(socket: WebSocket, code: number, reason: string): void {
 }
 
 export class AccountLive extends DurableObject<WorkerBindings> {
-  #version: number;
-  #schema: boolean;
+  #version: number | undefined;
+  #schema = false;
   #ticketsInFlight = 0;
   #hostsInFlight = 0;
   #bookmark: string | null = null;
   #remote: RemoteControlPlane | null = null;
+  #remoteHostTruth: D1Database | null = null;
   #auth: D1AuthRepository | null = null;
+  #authHostTruth: D1Database | null = null;
   #truth: SessionTruthStore | null = null;
   #billingCopy: BillingCopyStore | null = null;
   #signInNoticeAt: number | null | undefined;
@@ -199,6 +216,7 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   #signInListChanges = 0;
   #signInListed: { readonly at: number; readonly listed: ExtensionSignInRequests } | null = null;
   #signInListBookmark: string | null = null;
+  #signInStore: { readonly emptyAt: number | null } | null | undefined;
   #pruneArmed = false;
   #pruneAt: number | null | undefined;
   #copyFailures = 0;
@@ -206,45 +224,60 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   #copiedAt: number | null = null;
   #copying: Promise<void> | null = null;
   readonly #madeAt = Date.now();
+  readonly #hostListReads = new HostListReads(this.ctx.storage.sql);
   readonly #hostListCopy = new HostListCopy({
-    read: (user, bookmark) =>
-      withD1ReplicaReads(this.env.DB, newerAccountBookmark(this.#bookmark, bookmark), () =>
-        runApiEffect(this.#remoteControlPlane().listHostsWithTransfers(user)),
-      ).then((listed) => ({ body: listed.value, bookmark: listed.bookmark })),
+    read: (user, client) =>
+      withHostD1Truth(this.env, () =>
+        this.#hostListReads.read(
+          this.env.DB,
+          newerAccountBookmark(this.#bookmark, client.main),
+          this.env.HOST_DB,
+          client,
+          () => runApiEffect(this.#remoteControlPlane().listHostsWithTransfers(user)),
+        ),
+      ).then((listed) => ({ body: listed.value, bookmark: listed.bookmark, hostBookmark: listed.hostBookmark })),
   });
+
+  #countCall(method: string): void {
+    const sending = countObjectCall(this.env, "AccountLive", method, Date.now());
+    if (sending) this.ctx.waitUntil(sending);
+  }
 
   constructor(ctx: DurableObjectState, env: WorkerBindings) {
     super(ctx, env);
-    this.#schema = ctx.storage.sql.exec(SCHEMA_EXISTS).toArray().length > 0;
-    const [row] = this.#schema ? ctx.storage.sql.exec<{ version: number }>(VERSION).toArray() : [];
-    this.#version = row?.version ?? 0;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(ACCOUNT_LIVE_PING, ACCOUNT_LIVE_PONG));
+  }
+
+  #currentVersion(): number {
+    if (this.#version !== undefined) return this.#version;
+    const sql = this.ctx.storage.sql;
+    this.#schema = sql.exec(SCHEMA_EXISTS).toArray().length > 0;
+    const [row] = this.#schema ? sql.exec<{ version: number }>(VERSION).toArray() : [];
+    this.#version = row?.version ?? 0;
+    return this.#version;
   }
 
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });
+    const version = this.#currentVersion();
+    const features = accountLiveFeatures(this.env);
+    const waiting = features.includes("sign-in-requests") && this.#signInWaiting(Date.now());
+    const state = encodeAccountLiveMessage(
+      features.length > 0 ? { type: "state", version, features } : { type: "state", version },
+    );
+    const account = requestAccount(request);
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    const account = requestAccount(request);
     server.serializeAttachment({
       connectedAt: Date.now(),
       ...(account ? { account } : {}),
       ...(wantsPresence(request) ? { presence: true } : {}),
     } satisfies AccountLiveSocket);
     this.#closeOldest();
-    const features = accountLiveFeatures(this.env);
-    server.send(
-      encodeAccountLiveMessage(
-        features.length > 0
-          ? { type: "state", version: this.#version, features }
-          : { type: "state", version: this.#version },
-      ),
-    );
-    if (features.includes("sign-in-requests") && this.#signInWaiting(Date.now())) {
-      server.send(ACCOUNT_LIVE_SIGN_IN_REQUESTS);
-    }
+    server.send(state);
+    if (waiting) server.send(ACCOUNT_LIVE_SIGN_IN_REQUESTS);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -268,7 +301,7 @@ export class AccountLive extends DurableObject<WorkerBindings> {
     if (this.#ticketsInFlight >= ACCOUNT_LIVE_TICKETS_IN_FLIGHT) return ticketError(request.id, 429, "rate_limited");
     this.#ticketsInFlight += 1;
     try {
-      return await runApiEffect(this.#issueTicket(account, request));
+      return await withHostD1Truth(this.env, () => runApiEffect(this.#issueTicket(account, request)));
     } catch (error) {
       if (error instanceof RemoteControlPlaneError) return ticketError(request.id, error.status, error.code);
       console.error("Account live ticket failed.");
@@ -303,8 +336,14 @@ export class AccountLive extends DurableObject<WorkerBindings> {
     if (this.#hostsInFlight >= ACCOUNT_LIVE_HOSTS_IN_FLIGHT) return hostsError(request.id, 429, "rate_limited");
     this.#hostsInFlight += 1;
     try {
-      const listed = await withD1ReplicaReads(this.env.DB, newerAccountBookmark(this.#bookmark, request.bookmark), () =>
-        runApiEffect(this.#listHosts(account)),
+      const listed = await withHostD1Truth(this.env, () =>
+        this.#hostListReads.read(
+          this.env.DB,
+          newerAccountBookmark(this.#bookmark, request.bookmark),
+          this.env.HOST_DB,
+          null,
+          () => runApiEffect(this.#listHosts(account)),
+        ),
       );
       if (!listed.value) return hostsError(request.id, 401, "unauthorized");
       const reply = encodeAccountLiveHostsReply({
@@ -340,21 +379,31 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   }
 
   #authRepository(): D1AuthRepository {
+    const hostTruth = hostD1WriteTruth(this.env);
+    if (this.#auth && this.#authHostTruth !== hostTruth) this.#auth = null;
+    this.#authHostTruth = hostTruth;
     this.#auth ??=
       activityTruthMode(this.env) === "object"
-        ? new D1AuthRepository(this.env.DB, {
+        ? new D1AuthRepository(observedD1(this.env.DB), {
             activity: sessionActivity(this.env, (work) =>
               this.ctx.waitUntil(runApiEffect(work).catch(() => undefined)),
             ),
+            hostTruth,
           })
-        : new D1AuthRepository(this.env.DB);
+        : new D1AuthRepository(observedD1(this.env.DB), { hostTruth });
     return this.#auth;
   }
 
   #remoteControlPlane(): RemoteControlPlane {
+    const hostTruth = hostD1WriteTruth(this.env);
+    if (this.#remote && this.#remoteHostTruth !== hostTruth) this.#remote = null;
+    this.#remoteHostTruth = hostTruth;
     this.#remote ??= new RemoteControlPlane(requireWorkerBindings(this.env), {
       schedule: (work) => this.ctx.waitUntil(runApiEffect(work).catch(() => undefined)),
-      ticketTruth: null,
+      localTicketAccount: {
+        owns: (userId) => this.env.ACCOUNT_LIVE?.idFromName(userId).equals(this.ctx.id) ?? false,
+        read: (input, now) => this.#sessionTruth().ticketRead(input, now),
+      },
     });
     return this.#remote;
   }
@@ -367,19 +416,25 @@ export class AccountLive extends DurableObject<WorkerBindings> {
     closeSocket(socket, 1011, "");
   }
 
-  hostList(user: AuthUser, bookmark: string | null): Promise<HostListCopyReply> {
-    return this.#hostListCopy.list(user, bookmark, Date.now());
+  hostList(user: AuthUser, bookmark: string | null, hostBookmark: string | null = null): Promise<HostListCopyReply> {
+    this.#countCall("hostList");
+    return this.#hostListCopy.list(user, { main: bookmark, host: hostBookmark }, Date.now());
   }
 
   changed(topics: readonly AccountLiveTopic[], bookmark: string | null): number {
+    this.#countCall("changed");
+    const previous = this.#currentVersion();
     this.#bookmark = newerAccountBookmark(this.#bookmark, bookmark);
-    if (topics.includes("servers") || topics.includes("profile")) this.#hostListCopy.clear();
+    if (topics.includes("servers") || topics.includes("profile")) {
+      this.#hostListReads.changed();
+      this.#hostListCopy.clear();
+    }
     if (!this.#schema) {
       this.ctx.storage.sql.exec(SCHEMA);
       this.#schema = true;
     }
     const [row] = this.ctx.storage.sql.exec<{ version: number }>(NEXT_VERSION).toArray();
-    this.#version = row?.version ?? this.#version + 1;
+    this.#version = row?.version ?? previous + 1;
     const message = encodeAccountLiveMessage({ type: "changed", version: this.#version, topics, bookmark });
     const expiredBefore = Date.now() - ACCOUNT_LIVE_SOCKET_MAX_AGE_MS;
     for (const socket of this.ctx.getWebSockets()) {
@@ -395,6 +450,7 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   }
 
   presence(host: string, online: boolean, at: number): number {
+    this.#countCall("presence");
     const message = encodeAccountLivePresence({ type: "presence", host, online, at });
     let sent = 0;
     for (const socket of this.ctx.getWebSockets()) {
@@ -408,21 +464,31 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   }
 
   restorePoint(at: number | null): Promise<ObjectRestorePoint> {
+    this.#countCall("restorePoint");
     return objectRestorePoint(this.ctx.storage, at);
   }
 
   restoreTo(bookmark: string): Promise<string> {
+    this.#countCall("restoreTo");
     return this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
   }
 
   restart(): void {
+    this.#countCall("restart");
     this.ctx.abort(OBJECT_RESTORE_RESTART);
   }
 
   signInRequests(bookmark: string | null = null): number {
+    this.#countCall("signInRequests");
+    return this.#signInRequests(bookmark);
+  }
+
+  #signInRequests(bookmark: string | null): number {
     this.#signInListChanges += 1;
     this.#signInListed = null;
+    const stored = this.#signInStored();
     this.#signInListBookmark = newerAccountBookmark(this.#signInListBookmark, bookmark);
+    if (stored) this.#storeSignInList(null);
     if (accountLiveSignInStateOn(this.env)) this.#noteSignInRequest(Date.now());
     let sent = 0;
     for (const socket of this.ctx.getWebSockets()) {
@@ -434,20 +500,63 @@ export class AccountLive extends DurableObject<WorkerBindings> {
     return sent;
   }
 
-  signInList(now: number): SignInListRead {
+  signInList(now: number, store = false): SignInListRead {
+    this.#countCall("signInList");
+    return this.#signInList(now, store);
+  }
+
+  #signInList(now: number, store: boolean): SignInListRead {
     const cached = this.#signInListed;
     const fresh = cached !== null && now >= cached.at && now - cached.at < SIGN_IN_LIST_FRESH_MS;
+    const stored = store && !fresh && this.#signInStoredEmpty(now);
     return {
       version: this.#signInListVersion(),
-      listed: fresh ? currentSignInList(cached.listed, now) : null,
+      listed: fresh ? currentSignInList(cached.listed, now) : stored ? EMPTY_SIGN_IN_LIST : null,
       bookmark: this.#signInListBookmark,
     };
   }
 
-  signInListed(version: string, listed: ExtensionSignInRequests, now: number): boolean {
+  signInListed(version: string, listed: ExtensionSignInRequests, now: number, store = false): boolean {
+    this.#countCall("signInListed");
     if (version !== this.#signInListVersion()) return false;
     this.#signInListed = { at: now, listed };
+    if (!store) return true;
+    if (emptySignInList(listed)) this.#storeSignInList(now);
+    else if (typeof this.#signInStored()?.emptyAt === "number") this.#storeSignInList(null);
     return true;
+  }
+
+  signInPending(id: string, bookmark: string | null, now: number): boolean {
+    this.#countCall("signInPending");
+    const listed = this.#signInList(now, true).listed;
+    if (listed === null || listed.requests.some((request) => request.id === id)) return false;
+    this.#signInRequests(bookmark);
+    return true;
+  }
+
+  #signInStoredEmpty(now: number): boolean {
+    const at = this.#signInStored()?.emptyAt;
+    return typeof at === "number" && now >= at && now - at < SIGN_IN_LIST_STORED_MS;
+  }
+
+  #signInStored(): { readonly emptyAt: number | null } | null {
+    if (this.#signInStore === undefined) {
+      const sql = this.ctx.storage.sql;
+      const exists = sql.exec(SIGN_IN_LIST_EXISTS).toArray().length > 0;
+      const [row] = exists
+        ? sql.exec<{ empty_at: number | null; bookmark: string | null }>(SIGN_IN_LIST_ROW).toArray()
+        : [];
+      this.#signInListBookmark = newerAccountBookmark(this.#signInListBookmark, row?.bookmark ?? null);
+      this.#signInStore = exists ? { emptyAt: row?.empty_at ?? null } : null;
+    }
+    return this.#signInStore;
+  }
+
+  #storeSignInList(emptyAt: number | null): void {
+    const sql = this.ctx.storage.sql;
+    if (!this.#signInStored()) sql.exec(SIGN_IN_LIST_SCHEMA);
+    sql.exec(SIGN_IN_LIST_SET, emptyAt, this.#signInListBookmark);
+    this.#signInStore = { emptyAt };
   }
 
   #signInListVersion(): string {
@@ -472,26 +581,31 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   }
 
   async sessionTruthSync(snapshot: SessionTruthSnapshot): Promise<void> {
+    this.#countCall("sessionTruthSync");
     this.#sessionTruth().sync(snapshot);
     this.#closeEndedSessions(snapshot);
     await this.#armPrune();
   }
 
   sessionTruthTouch(sessionId: string, usedAt: number): SessionTruthTouch {
+    this.#countCall("sessionTruthTouch");
     return this.#sessionTruth().touch(sessionId, usedAt);
   }
 
   async sessionTruthUse(kind: ActivityKind, id: string, usedAt: number): Promise<SessionTruthTouch> {
+    this.#countCall("sessionTruthUse");
     const touch = this.#sessionTruth().use(kind, id, usedAt);
     if (touch === "updated") await this.#armActivityCopy();
     return touch;
   }
 
   sessionTruthRead(sessionId: string, now: number): SessionTruthRead & { readonly ageMs: number } {
+    this.#countCall("sessionTruthRead");
     return { ...this.#sessionTruth().read(sessionId, now), ageMs: Date.now() - this.#madeAt };
   }
 
   sessionTruthWatchRead(tokenHash: string, now: number): SessionTruthWatchRead {
+    this.#countCall("sessionTruthWatchRead");
     return this.#sessionTruth().watchRead(tokenHash, now);
   }
 
@@ -575,18 +689,22 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   }
 
   sessionTruthTicket(input: SessionTruthTicketInput, now: number): SessionTruthTicketRead {
+    this.#countCall("sessionTruthTicket");
     return this.#sessionTruth().ticketRead(input, now);
   }
 
   sessionTruthStale(at: number): void {
+    this.#countCall("sessionTruthStale");
     this.#sessionTruth().markStale(at);
   }
 
   sessionTruthCheck(input: SessionTruthCheckInput): SessionTruthCheckResult & { readonly ageMs: number } {
+    this.#countCall("sessionTruthCheck");
     return { ...this.#sessionTruth().check(input), ageMs: Date.now() - this.#madeAt };
   }
 
   sessionTruthPing(): boolean {
+    this.#countCall("sessionTruthPing");
     return true;
   }
 
@@ -596,14 +714,17 @@ export class AccountLive extends DurableObject<WorkerBindings> {
   }
 
   billingCopySync(snapshot: BillingCopySnapshot): BillingCopySync {
+    this.#countCall("billingCopySync");
     return this.#billingCopyStore().sync(snapshot);
   }
 
   billingCopyRead(input: BillingCopyReadInput): BillingCopyRead {
+    this.#countCall("billingCopyRead");
     return this.#billingCopyStore().read(input);
   }
 
   billingCopyStale(at: number): void {
+    this.#countCall("billingCopyStale");
     this.#billingCopyStore().markStale(at);
   }
 

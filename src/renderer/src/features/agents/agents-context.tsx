@@ -59,7 +59,8 @@ const Agents = createSimpleContext({
     const [activeAgentId, updateActiveAgentId] = createSignal("");
     const [agentChatOpenRevision, setAgentChatOpenRevision] = createSignal(0);
     const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
-    const [agentSetupDraft, setAgentSetupDraft] = createSignal<FirstAgentDraft>(createFirstAgentDraft());
+    const [setupDraft, setAgentSetupDraft] = createSignal<FirstAgentDraft>();
+    const agentSetupDraft = createMemo(() => setupDraft() ?? createFirstAgentDraft());
     const [agentSetupModelTouched, setAgentSetupModelTouched] = createSignal(false);
     const [agentSetupError, setAgentSetupError] = createSignal<string | null>(null);
     const [creatingAgent, setCreatingAgent] = createSignal(false);
@@ -73,14 +74,17 @@ const Agents = createSimpleContext({
     );
     const agentListConnecting = createMemo(() => {
       if (agentListSettled()) return false;
-      const server = activeServer();
-      if (!server || server.kind === "local") return true;
-      return (
-        server?.kind === "remote" &&
-        (server.state === "offline" || server.state === "connecting" || server.state === "online") &&
-        server.issue == null &&
-        server.hostedSleep !== "sleeping"
-      );
+      const host = activeServer();
+      if (!host || host.kind === "local") return true;
+      if (host.issue != null || host.hostedSleep === "sleeping") return false;
+      switch (host.state) {
+        case "connecting":
+        case "offline":
+        case "online":
+          return true;
+        default:
+          return false;
+      }
     });
     const [settingsRequest, setSettingsRequest] = createSignal<AgentSettingsRequest | null>(null);
     const [providerStatus, setAgentStatus] = createSignal<AgentStatus>(FALLBACK_STATUS);

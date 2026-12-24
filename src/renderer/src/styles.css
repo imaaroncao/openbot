@@ -18,8 +18,11 @@
 @import "@openbot/ui/styles/sr-only.css";
 @import "@openbot/ui/features/account/auth.css";
 @import "@openbot/ui/features/account/app-loading-screen.css";
+@import "@openbot/ui/features/account/app-loading-layers.css";
 @import "@openbot/ui/features/account/language-wheel.css";
 @import "./features/onboarding/onboarding.css";
+@import "./features/onboarding/first-run-chat.css";
+@import "./features/onboarding/first-run-scene.css";
 @import "@openbot/ui/features/agents/first-agent-setup.css";
 @import "@openbot/ui/features/agents/avatar-editor.css";
 @import "./styles/app-shell.css";
@@ -47,6 +50,7 @@
 @import "@openbot/ui/features/servers/server-roles.css";
 @import "@openbot/ui/features/servers/google-apps-usage.css";
 @import "@openbot/ui/features/servers/server-audit-log.css";
+@import "@openbot/ui/features/servers/server-links.css";
 @import "@openbot/ui/features/servers/server-update-dialog.css";
 @import "@openbot/ui/features/servers/server-plan-end.css";
 @import "@openbot/ui/features/servers/server-paywall.css";
@@ -58,6 +62,7 @@
 @import "./features/channels/channels.css";
 @import "@openbot/ui/features/channels/channel-activity.css";
 @import "@openbot/ui/features/channels/channel-context-actions.css";
+@import "@openbot/ui/features/channels/channel-waits.css";
 @import "@openbot/ui/features/workflows/workflow-nodes.css";
 @import "@openbot/ui/features/workflows/workflows.css";
 @import "./features/workflows/workflow-builder.css";
@@ -68,6 +73,7 @@
 @import "./features/schedule/schedule.css";
 @import "@openbot/ui/components/search-picker.css";
 @import "@openbot/ui/features/tasks/tasks.css";
+@import "@openbot/ui/features/follow-ups/follow-ups.css";
 @import "@openbot/ui/styles/chart.css";
 @import "@openbot/ui/features/files/files.css";
 @import "@openbot/ui/features/import/agent-import.css";
@@ -92,6 +98,9 @@
 @import "@openbot/ui/features/settings/hosted-servers.css";
 @import "@openbot/ui/features/settings/profile.css";
 @import "./features/computer-use/computer-use.css";
+@import "./features/screen-ask/screen-ask.css";
+@import "./features/speech/selection-speech.css";
+@import "./features/servers/empty-workspace.css";
 @import "./features/servers/server-settings-modal.css";
 @import "./features/servers/server-mcp.css";
 @import "./features/servers/server-company-sign-in.css";
@@ -99,6 +108,7 @@
 @import "@openbot/ui/features/settings/chat-color-picker.css";
 @import "@openbot/ui/features/settings/logo-color-picker.css";
 @import "@openbot/ui/features/settings/sound-choice-select.css";
+@import "@openbot/ui/features/settings/agent-models.css";
 @import "@openbot/ui/features/settings/agent-voices.css";
 @import "@openbot/ui/features/settings/talk-key-recorder.css";
 @import "@openbot/ui/features/settings/keyboard-shortcuts.css";
@@ -187,5 +197,4 @@
   --acc-ease: cubic-bezier(0.22, 1, 0.36, 1);
   font-family: var(--openbot-font-sans);
   font-synthesis: none;
-  text-rendering: geometricPrecision;
 }

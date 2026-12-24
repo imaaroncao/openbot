@@ -23,6 +23,7 @@ import type {
   AttachmentSummary,
   QueueDelivery,
 } from "@openbot/contracts/ipc";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Result } from "effect";
 import { isHeldTargetError } from "./atomic-json-file";
@@ -243,7 +244,9 @@ export class AttachmentFiles {
               name,
               copied.size,
               targetPath,
-              yield* sha256File(targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+              yield* sha256File(targetPath, copied.size).pipe(
+                Effect.mapError((error) => attachmentFailure(error.cause)),
+              ),
               yield* heifSafeFileMimeType(name, targetPath),
             ),
             createdAt: new Date().toISOString(),
@@ -324,20 +327,9 @@ export class AttachmentFiles {
         const attachments: StoredAttachment[] = [];
         let total = 0;
         for (const source of inspected) {
-          const sourceName = sanitizeName(source.path);
-          const name = yield* attachmentCall(async () => {
-            while (true) {
-              const candidate = uniqueName(sourceName, usedNames);
-              try {
-                await copyFile(source.path, join(temporaryRoot, candidate), constants.COPYFILE_EXCL);
-                return candidate;
-              } catch (error) {
-                if (error === null || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") {
-                  throw error;
-                }
-              }
-            }
-          }).pipe(Effect.uninterruptible);
+          const name = yield* attachmentCall(() => copyTransferFile(source.path, temporaryRoot, usedNames)).pipe(
+            Effect.uninterruptible,
+          );
           const id = randomUUID();
           const targetPath = join(temporaryRoot, name);
           const copied = yield* attachmentCall(() => stat(targetPath));
@@ -350,7 +342,9 @@ export class AttachmentFiles {
               name,
               copied.size,
               join(finalRoot, name),
-              yield* sha256File(targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+              yield* sha256File(targetPath, copied.size).pipe(
+                Effect.mapError((error) => attachmentFailure(error.cause)),
+              ),
               yield* heifSafeFileMimeType(name, targetPath),
             ),
           );
@@ -417,7 +411,7 @@ export class AttachmentFiles {
       const id = randomUUID();
       const name = uniqueName(sanitizeName(source.path), usedNames);
       const generatedRoot = join(this.#transfersRoot, "generated", id);
-      return { id, name, source, generatedRoot, targetPath: join(generatedRoot, name) };
+      return { id, name, source, generatedRoot, targetPath: join(generatedRoot, fileNameOutsideAsarArchives(name)) };
     });
 
     let completed = false;
@@ -440,7 +434,9 @@ export class AttachmentFiles {
               entry.name,
               copied.size,
               entry.targetPath,
-              yield* sha256File(entry.targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+              yield* sha256File(entry.targetPath, copied.size).pipe(
+                Effect.mapError((error) => attachmentFailure(error.cause)),
+              ),
             ),
             ...(input.ownerAgentId ? { ownerAgentId: input.ownerAgentId } : {}),
             ...(input.ownerThreadId !== undefined ? { ownerThreadId: input.ownerThreadId } : {}),
@@ -514,7 +510,7 @@ export class AttachmentFiles {
             name,
             stored.size,
             targetPath,
-            yield* sha256File(targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+            yield* sha256File(targetPath, stored.size).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
             input.mimeType,
           ),
           ...(input.ownerAgentId ? { ownerAgentId: input.ownerAgentId } : {}),
@@ -599,8 +595,9 @@ const resolveManagedAttachmentEffect = Effect.fn("Attachments.resolveManagedAtta
       const fingerprint = fileFingerprint(canonicalPath, attachment.sha256, metadata);
       if (!verifiedFiles.has(fingerprint)) {
         if (
-          (yield* sha256File(canonicalPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause)))) !==
-          attachment.sha256
+          (yield* sha256File(canonicalPath, attachment.size).pipe(
+            Effect.mapError((error) => attachmentFailure(error.cause)),
+          )) !== attachment.sha256
         )
           return null;
         if (isSettled(metadata)) rememberVerifiedFile(fingerprint);
@@ -730,18 +727,34 @@ function safeArchiveSegment(value: string): string {
   );
 }
 
+function fileNameOutsideAsarArchives(name: string): string {
+  return extname(name).toLowerCase() === ".asar" ? `${name}_` : name;
+}
+
 function uniqueName(name: string, used: Set<string>): string {
-  if (!used.has(name.toLowerCase())) {
-    used.add(name.toLowerCase());
-    return name;
-  }
   const extension = extname(name);
-  const stem = name.slice(0, -extension.length || undefined);
-  let index = 2;
-  while (used.has(`${stem}-${index}${extension}`.toLowerCase())) index += 1;
-  const result = `${stem}-${index}${extension}`;
-  used.add(result.toLowerCase());
-  return result;
+  const base = name.substring(0, name.length - extension.length);
+  for (let suffix = 1; ; suffix++) {
+    const file = suffix === 1 ? name : `${base}-${suffix}${extension}`;
+    const key = file.toLowerCase();
+    if (used.has(key)) continue;
+    used.add(key);
+    return file;
+  }
+}
+
+async function copyTransferFile(source: string, directory: string, used: Set<string>): Promise<string> {
+  const original = sanitizeName(source);
+  for (;;) {
+    const name = uniqueName(original, used);
+    const target = join(directory, name);
+    try {
+      await copyFile(source, target, constants.COPYFILE_EXCL);
+      return name;
+    } catch (cause) {
+      if (!isDynamicRecord(cause) || cause.code !== "EEXIST") throw cause;
+    }
+  }
 }
 
 function attachmentMetadata(

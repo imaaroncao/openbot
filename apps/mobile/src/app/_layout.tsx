@@ -10,9 +10,8 @@ import { Stack } from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { HeroUINativeProvider } from "heroui-native/provider";
-import { LucideProvider } from "lucide-react-native/context";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { ReducedMotionConfig, ReduceMotion } from "react-native-reanimated";
@@ -32,6 +31,7 @@ import { loadOnboardingProgress } from "@/features/onboarding/model/onboarding-p
 import { resetNotificationAvatars } from "@/features/push-notifications/notification-avatars";
 import { installNotificationHandler } from "@/features/push-notifications/use-notification-taps";
 import { installQuickActions, resetQuickActions } from "@/features/quick-actions/quick-actions-native";
+import "@/features/screen-metrics/workspace-cache-perf-probe";
 import { ThemeSweep } from "@/features/settings/components/theme-sweep";
 import { loadAppLanguage } from "@/features/settings/model/app-language";
 import { loadAppearance, useAppearance } from "@/features/settings/model/appearance";
@@ -41,6 +41,7 @@ import { loadChatDetailPreferences } from "@/features/settings/model/chat-detail
 import { loadChatOrderPreference } from "@/features/settings/model/chat-order";
 import { loadChatPullPreference, loadChatSwipePreference } from "@/features/settings/model/chat-swipe";
 import { loadDictationLanguage } from "@/features/settings/model/dictation-language";
+import { loadDrawerSwipePreference } from "@/features/settings/model/drawer-swipe";
 import { loadHapticsPreference } from "@/features/settings/model/haptics";
 import { loadLargeFilePreference } from "@/features/settings/model/large-files";
 import { offerLayoutRestart } from "@/features/settings/model/layout-direction";
@@ -54,6 +55,7 @@ import { loadRoutineCollapsePreference } from "@/features/settings/model/routine
 import { loadTextSize } from "@/features/settings/model/text-size";
 import { loadFullVisualPreference } from "@/features/settings/model/visual-preview";
 import { resetShareExtension } from "@/features/share/model/share-extension";
+import { assistant, assistantNavigation, installAssistant } from "@/features/shortcuts/assistant-native";
 import { resetShortcutDirectory } from "@/features/shortcuts/model/shortcut-directory";
 import {
   installShortcuts,
@@ -92,6 +94,7 @@ export const unstable_settings = {
 installSupportLog();
 installQuickActions();
 installShortcuts();
+installAssistant();
 installWatch();
 installCarPlay();
 installAppLock();
@@ -110,6 +113,9 @@ function RootNavigator() {
   const pathname = usePathname();
   const segments = useSegments();
   const screen = segments.filter((segment) => !segment.startsWith("(")).join("/") || "start";
+  const browserOpen =
+    screen === "browser/[agentId]" || screen === "browser-tabs/[agentId]" || screen === "browser-help";
+  const orientation = Platform.OS === "ios" && Platform.isPad ? "all" : browserOpen ? "default" : "portrait_up";
   useEffect(() => {
     supportLog.add("info", "app", `Screen: ${screen}`);
   }, [screen]);
@@ -162,6 +168,9 @@ function RootNavigator() {
     resetShareExtension();
     resetShortcutDirectory();
     resetShortcuts();
+    assistantNavigation.reset();
+    const settings = assistant?.preferences?.();
+    if (settings?.screenshot) assistant?.configure(settings.panel, false);
     resetNotificationAvatars();
     resetWatch();
     resetCarPlay(signedOutCarSnapshot(currentText()));
@@ -185,6 +194,7 @@ function RootNavigator() {
             <View className="flex-1" onLayout={session || pathname !== "/" ? reportContentReady : undefined}>
               <Stack
                 screenOptions={{
+                  orientation,
                   headerBackButtonDisplayMode: "minimal",
                   ...headerFontOptions,
                   headerShadowVisible: false,
@@ -244,7 +254,7 @@ export default function RootLayout() {
     [canvas],
   );
   useEffect(() => {
-    if (!isAndroid) return;
+    if (!isAndroid || assistant?.panelVisible?.()) return;
     void SystemUI.setBackgroundColorAsync(canvas).catch(() => undefined);
   }, [canvas]);
   useEffect(() => {
@@ -263,6 +273,7 @@ export default function RootLayout() {
         loadRoutineCollapsePreference(),
         loadChatDetailPreferences(),
         loadChatOrderPreference(),
+        loadDrawerSwipePreference(),
       ];
       const appLanguage = loadAppLanguage().catch(() => undefined);
       void appLanguage.then(() => offerLayoutRestart(splashColor.current, () => undefined));
@@ -281,7 +292,8 @@ export default function RootLayout() {
       supertonicModel.check();
       checkRecognitionModels();
     };
-    void untilForeground().then(loadSettings);
+    if (assistant?.panelVisible?.()) void loadSettings();
+    else void untilForeground().then(loadSettings);
     const stopShortcutLaunch = onShortcutVoiceRequest(() => {
       if (started) return;
       void shortcutDataReadable().then((readable) => {
@@ -306,33 +318,31 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <LucideProvider strokeWidth={1.5} absoluteStrokeWidth>
-      <UniwindGestureHandlerRootView className="flex-1">
-        <KeyboardProvider
-          preload={false}
-          statusBarTranslucent={isAndroid}
-          navigationBarTranslucent={isAndroid}
-          preserveEdgeToEdge={isAndroid}
-        >
-          <QueryClientProvider client={queryClient}>
-            <HeroUINativeProvider config={heroConfig}>
-              {animations ? null : <ReducedMotionConfig mode={ReduceMotion.Always} />}
-              <ThemeProvider value={colorScheme === "dark" ? darkTheme : lightTheme}>
-                <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
-                <BloubStageProvider>
-                  <MobileSessionProvider>
-                    <MobileAnalyticsLifecycle />
-                    {__DEV__ ? <DevelopmentConnectLinkHandler /> : null}
-                    <AppLoadingOverlayProvider>
-                      <RootNavigator />
-                    </AppLoadingOverlayProvider>
-                  </MobileSessionProvider>
-                </BloubStageProvider>
-              </ThemeProvider>
-            </HeroUINativeProvider>
-          </QueryClientProvider>
-        </KeyboardProvider>
-      </UniwindGestureHandlerRootView>
-    </LucideProvider>
+    <UniwindGestureHandlerRootView className="flex-1">
+      <KeyboardProvider
+        preload={false}
+        statusBarTranslucent={isAndroid}
+        navigationBarTranslucent={isAndroid}
+        preserveEdgeToEdge={isAndroid}
+      >
+        <QueryClientProvider client={queryClient}>
+          <HeroUINativeProvider config={heroConfig}>
+            {animations ? null : <ReducedMotionConfig mode={ReduceMotion.Always} />}
+            <ThemeProvider value={colorScheme === "dark" ? darkTheme : lightTheme}>
+              <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
+              <BloubStageProvider>
+                <MobileSessionProvider>
+                  <MobileAnalyticsLifecycle />
+                  {__DEV__ ? <DevelopmentConnectLinkHandler /> : null}
+                  <AppLoadingOverlayProvider>
+                    <RootNavigator />
+                  </AppLoadingOverlayProvider>
+                </MobileSessionProvider>
+              </BloubStageProvider>
+            </ThemeProvider>
+          </HeroUINativeProvider>
+        </QueryClientProvider>
+      </KeyboardProvider>
+    </UniwindGestureHandlerRootView>
   );
 }

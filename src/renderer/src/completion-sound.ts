@@ -2,6 +2,7 @@ import type { AgentEvent, ClientAgentSummary } from "@openbot/contracts/ipc";
 import { teammateTurnCompleted } from "@openbot/team-client/agent-notifications";
 import { TASK_SOUND_CHOICES, type TaskSoundChoice } from "@openbot/ui/features/settings/app-settings";
 import { play, unlock } from "cuelume";
+import { playCompletionTone } from "./completion-tone";
 
 const TASK_SOUND_STORAGE_KEY = "openbot:task-sound";
 const COMPLETION_SOUND_STORAGE_KEY = "openbot:completion-sound-enabled";
@@ -67,21 +68,6 @@ export function unlockCompletionSound(): void {
   }
 }
 
-let preparing = false;
-
-export function prepareCompletionSound(): void {
-  if (completionAudioContext || preparing || readTaskSound() !== "classic") return;
-  preparing = true;
-  requestIdleCallback(() => {
-    preparing = false;
-    try {
-      completionAudioContext ??= new AudioContext();
-    } catch {
-      completionAudioContext = undefined;
-    }
-  });
-}
-
 export async function appSoundContext(): Promise<AudioContext> {
   try {
     completionAudioContext ??= new AudioContext();
@@ -94,6 +80,10 @@ export async function appSoundContext(): Promise<AudioContext> {
 }
 
 async function playClassicTone(): Promise<void> {
+  if (!completionAudioContext) {
+    await playCompletionTone().catch(() => undefined);
+    return;
+  }
   try {
     const context = await appSoundContext();
 

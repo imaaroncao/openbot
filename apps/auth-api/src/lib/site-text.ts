@@ -46,6 +46,7 @@ export function siteText(t: AppTranslate) {
   return {
     download,
     app: t("sitePage.site.app"),
+    github: t("sitePage.site.github"),
     primaryNavigation: t("sitePage.site.primaryNavigation"),
     siteMenu: t("sitePage.site.siteMenu"),
     openMenu: t("sitePage.site.openMenu"),
@@ -59,6 +60,7 @@ export function siteText(t: AppTranslate) {
         es: currentLanguage("es"),
         fr: currentLanguage("fr"),
         he: currentLanguage("he"),
+        id: currentLanguage("id"),
         it: currentLanguage("it"),
         ja: currentLanguage("ja"),
         ko: currentLanguage("ko"),

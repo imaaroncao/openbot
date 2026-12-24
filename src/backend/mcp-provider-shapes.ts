@@ -6,6 +6,7 @@ import {
   type AgentProviderId,
   COMPUTER_USE_MCP_SERVER_ID,
   COMPUTER_USE_MCP_SERVER_NAME,
+  GITHUB_CONNECTOR_MCP_SERVER_ID,
   isReservedMcpServerName,
   type McpServerConfig,
   type McpTransport,
@@ -55,6 +56,7 @@ export type McpEndpointSource = (
 export type McpReconnectSource = (mcpServerId: string) => number;
 
 export const MCP_RECONNECT_HEADER = "X-OpenBot-Reconnect";
+export const GITHUB_TEXT_PAGES_HEADER = "x-openbot-github-text-pages";
 
 type McpDropReason =
   | "command_not_found"
@@ -65,6 +67,7 @@ type McpDropReason =
   | "failed_to_start"
   | "failed_in_provider"
   | "unsupported_schema"
+  | "unsupported_tool_name"
   | "schema_check_pending";
 
 export interface McpServerDrop {
@@ -171,7 +174,7 @@ export const usableMcpServer = Effect.fnUntraced(function* (
       proxied: false,
     };
   const command =
-    (yield* resolveMcpCommand(config.command, path)) ??
+    (yield* resolveMcpCommand(config, path)) ??
     tools.commandAliases[config.command.trim()] ??
     currentManagedCommand(config.command, tools);
   if (!command)
@@ -214,12 +217,24 @@ function expandHomePath(value: string): string {
   return rest ? join(homedir(), rest) : homedir();
 }
 
+export function isPaperDesktopServer(config: McpServerConfig): boolean {
+  return (
+    config.transport === "stdio" &&
+    config.command.trim() === "~/.paper/bin/paper" &&
+    config.args.length === 1 &&
+    config.args[0] === "mcp"
+  );
+}
+
 const resolvedCommands = new Map<string, Deferred.Deferred<string | null, McpShapeFailed>>();
 
-const resolveMcpCommand = Effect.fn("McpShape.resolveCommand")(function* (command: string, path: string | null = null) {
-  const trimmed = expandHomePath(command);
+const resolveMcpCommand = Effect.fn("McpShape.resolveCommand")(function* (
+  config: McpServerConfig,
+  path: string | null,
+) {
+  const trimmed = expandHomePath(config.command);
   if (!trimmed) return null;
-  if (isAbsolute(trimmed)) return (yield* isMissingCommandFile(trimmed)) ? null : trimmed;
+  if (isAbsolute(trimmed)) return (yield* isMissingCommandFile(trimmed, isPaperDesktopServer(config))) ? null : trimmed;
   if (trimmed.startsWith(".")) return trimmed;
   const key = `${path ?? ""}\u0000${trimmed}`;
   const cached = resolvedCommands.get(key);
@@ -239,18 +254,28 @@ const resolveMcpCommand = Effect.fn("McpShape.resolveCommand")(function* (comman
 
 const COMMAND_FILE_CHECK_MS = 2_000;
 
-const isMissingCommandFile = Effect.fn("McpShape.isMissingCommandFile")(function* (command: string) {
-  if (process.platform === "win32" && !isWindowsRunnable(command, process.env.PATHEXT)) return false;
-  return yield* mcpShapeIo(() => access(command)).pipe(
-    Effect.as(false),
-    Effect.catch(({ cause }) =>
-      Effect.succeed(
-        isMissingFileError(cause) || (cause instanceof Error && "code" in cause && cause.code === "ENOTDIR"),
-      ),
-    ),
-    Effect.timeoutOrElse({ duration: COMMAND_FILE_CHECK_MS, orElse: () => Effect.succeed(false) }),
-  );
-});
+const isMissingCommandFile = Effect.fn("McpShape.isMissingCommandFile")(
+  function* (command: string, checkWindowsExtensions = false) {
+    let candidates = [command];
+    if (process.platform === "win32" && !isWindowsRunnable(command, process.env.PATHEXT)) {
+      if (!checkWindowsExtensions) return false;
+      candidates = [...new Set([`${command}.exe`, ...windowsCommandNames(command, process.env.PATHEXT)])];
+    }
+    for (const candidate of candidates) {
+      const missing = yield* mcpShapeIo(() => access(candidate)).pipe(
+        Effect.as(false),
+        Effect.catch(({ cause }) =>
+          Effect.succeed(
+            isMissingFileError(cause) || (cause instanceof Error && "code" in cause && cause.code === "ENOTDIR"),
+          ),
+        ),
+      );
+      if (!missing) return false;
+    }
+    return true;
+  },
+  Effect.timeoutOrElse({ duration: COMMAND_FILE_CHECK_MS, orElse: () => Effect.succeed(false) }),
+);
 
 export function clearMcpCommandCache(): void {
   resolvedCommands.clear();
@@ -448,12 +473,14 @@ export type CodexMcpServer =
       env: Record<string, string>;
       cwd?: string;
       enabled?: boolean;
+      startup_timeout_sec?: number;
       tools?: DynamicRecord;
     }
   | { url: string; http_headers: Record<string, string> };
 
 export const CODEX_PLACEHOLDER_COMMAND = "openbot-mcp";
 export const CODEX_PLACEHOLDER_URL = "http://127.0.0.1:1";
+const CODEX_STDIO_STARTUP_TIMEOUT_SEC = 60;
 
 export type CodexOwnTransports = Readonly<Record<string, McpTransport>>;
 
@@ -563,12 +590,16 @@ export function codexMcpServers(
         command: server.command,
         args: server.args,
         env: mcpLaunchEnvironment(server),
+        startup_timeout_sec: CODEX_STDIO_STARTUP_TIMEOUT_SEC,
         ...(server.workingDirectory ? { cwd: server.workingDirectory } : {}),
       };
     } else {
+      const headers = mcpHandoffHeaders(server);
+      if (server.config.id === GITHUB_CONNECTOR_MCP_SERVER_ID && server.url.startsWith("http://127.0.0.1:"))
+        headers[GITHUB_TEXT_PAGES_HEADER] = "1";
       record[name] = {
         url: server.url,
-        http_headers: mcpHandoffHeaders(server),
+        http_headers: headers,
       };
     }
   }

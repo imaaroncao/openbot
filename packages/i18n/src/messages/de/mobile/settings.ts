@@ -38,7 +38,21 @@ export const messages = {
   "mobile.settings.billing.status.pastDue": "Zahlung fehlgeschlagen",
   "mobile.settings.billing.status.unpaid": "Unbezahlt",
   "mobile.settings.billing.status.paused": "Pausiert",
+  "mobile.settings.credits.title": "Credits",
   "mobile.settings.credits.useLoadFailed": "Die Credit-Einstellungen dieses Servers konnten nicht geladen werden.",
+  "mobile.settings.credits.balances": "Serverguthaben",
+  "mobile.settings.credits.search": "Server suchen",
+  "mobile.settings.credits.noMatches": "Keine passenden Server",
+  "mobile.settings.credits.current": "Dieser Server",
+  "mobile.settings.credits.switch": "Zu diesem Server wechseln",
+  "mobile.settings.credits.settings": "Credit-Einstellungen",
+  "mobile.settings.credits.viewAll": "Alle Guthaben anzeigen",
+  "mobile.settings.credits.onServers": { one: "{amount} Server hat Credits", other: "{amount} Server haben Credits" },
+  "mobile.settings.credits.yours": "Privates Konto",
+  "mobile.settings.credits.move.serverHas": { one: "{name} hat {amount} Credit", other: "{name} hat {amount} Credits" },
+  "mobile.settings.credits.move.from": "Von",
+  "mobile.settings.credits.move.to": "An",
+  "mobile.settings.credits.move.swap": "Richtung ändern",
   "mobile.settings.support.help": "Hilfe erhalten",
   "mobile.settings.support.discord": "Ticket auf Discord öffnen",
   "mobile.settings.support.discordHint": "Der schnellste Weg zu Hilfe",
@@ -84,6 +98,9 @@ export const messages = {
   "mobile.settings.dictation.serviceFooter":
     "Die Sprache, die du sprichst, in einem Sprachgespräch und beim Diktieren. Bei Automatisch erkennt der Sprachdienst die Sprache selbst.",
   "mobile.settings.dictation.automatic": "Automatisch",
+  "mobile.settings.dictation.otherEngineInUse":
+    "{model} wird für die Spracherkennung verwendet. Es verwendet die Diktiersprache nicht. Um in dieser Sprache zu diktieren, verwende die Erkennung des Telefons.",
+  "mobile.settings.dictation.usePhoneRecognizer": "Erkennung des Telefons verwenden",
   "mobile.settings.appearance.title": "Darstellung",
   "mobile.settings.appearance.footer": "System folgt der Darstellung deines Geräts.",
   "mobile.settings.appearance.saveFailed": "Die Darstellung konnte nicht gespeichert werden. Versuche es erneut.",
@@ -122,7 +139,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "Sättigung",
   "mobile.settings.appearance.messageColorLightness": "Helligkeit",
   "mobile.settings.appearance.messageColorFooter":
-    "Mit Agentenfarbe verwenden deine Nachrichten in einem Agentenchat die Farbe dieses Agenten. Mit eigener Farbe verwenden deine Nachrichten in allen Chats die gewählte Farbe. Die Textfarbe passt sich an, damit der Text lesbar bleibt.",
+    "Mit Agentenfarbe verwenden deine Nachrichten in einem Agentenchat die Farbe dieses Agenten. Mit eigener Farbe verwenden deine Nachrichten in allen Chats die gewählte Farbe. Die eigene Farbe ist die Chatfarbe deines Kontos: Deine anderen Geräte und die Personen auf deinen Servern sehen sie auch. Die Textfarbe passt sich an, damit der Text lesbar bleibt.",
   "mobile.settings.appearance.bubbleStyle": "Blasenstil",
   "mobile.settings.appearance.bubbleStyleSolid": "Voll",
   "mobile.settings.appearance.bubbleStyleTint": "Getönt",
@@ -172,9 +189,16 @@ export const messages = {
   "mobile.settings.appearance.showThinking": "Denken des Agenten zeigen",
   "mobile.settings.appearance.showSubagents": "Subagenten zeigen",
   "mobile.settings.appearance.showMemoryChanges": "Gespeicherte Erinnerungen zeigen",
+  "mobile.settings.appearance.showAcpNotes": "Notizen von ACP-Agenten anzeigen",
+  "mobile.settings.appearance.showAcpNotesFooter":
+    "Zeigt die Notizen, die Gemini, Grok und andere ACP-Agenten zwischen den Schritten schreiben, als Chatnachrichten. Manche Notizen enthalten die Überlegungen des Agenten.",
   "mobile.settings.appearance.fullVisuals": "Ganze visuelle Vorschauen zeigen",
   "mobile.settings.appearance.fullVisualsFooter":
-    "Ein Visual eines Agenten erscheint im Chat in voller Höhe. Wenn dies aus ist, wird ein hohes Visual abgeschnitten. Tippe darauf, um alles zu sehen.",
+    "Ein Visual, eine HTML-Vorschau oder ein Diagramm eines Agenten erscheint im Chat in voller Höhe. Wenn dies aus ist, wird ein hohes Element abgeschnitten. Tippe darauf, um alles zu sehen.",
+  "mobile.settings.gestures.title": "Gesten",
+  "mobile.settings.gestures.drawerSwipe": "Zurückwischen öffnet die Seitenleiste",
+  "mobile.settings.gestures.drawerSwipeFooter":
+    "Ist diese Option aus, kommst du durch Zurückwischen in einem Haupttab zu „Agenten“ zurück.",
   "mobile.settings.animations.title": "Animationen",
   "mobile.settings.animations.fullMotion": "Volle Bewegung",
   "mobile.settings.animations.reduced": "Reduziert",
@@ -282,6 +306,9 @@ export const messages = {
   "mobile.settings.notificationRules.kind.channelHint": "Eine neue Nachricht in einem Kanal, dem du beigetreten bist.",
   "mobile.settings.notificationRules.kind.thread": "Antworten in Threads",
   "mobile.settings.notificationRules.kind.threadHint": "Eine Antwort in einem Neben-Thread, dem du folgst.",
+  "mobile.settings.notificationRules.onlyMyAgents": "Nur meine Agenten",
+  "mobile.settings.notificationRules.onlyMyAgentsFooter":
+    "Agenten stummschalten, die eine Rolle nur anderen Mitgliedern gibt. Das schaltet auch ihre Fragen und Freigaben stumm.",
   "mobile.settings.notificationRules.exceptionsTitle": "Ausnahmen",
   "mobile.settings.notificationRules.exceptionsFooter":
     "Ein Agent, ein Server oder ein Kanal kann eigene Arten, Geräte und Stummschaltung haben.",
@@ -587,10 +614,12 @@ export const messages = {
   "mobile.settings.voice.models.description.parakeetUltra":
     "Weniger Fehler als Parakeet v3, in denselben 25 europäischen Sprachen.",
   "mobile.settings.voice.models.description.zipformerThai": "Nur Thai. Klein und schnell.",
+  "mobile.settings.voice.models.description.lomasubOpen": "Nur Thai. Weniger Fehler als Zipformer Thai.",
   "mobile.settings.voice.models.description.senseVoice":
     "Chinesisch, Kantonesisch, Japanisch, Koreanisch und Englisch. Schnell.",
   "mobile.settings.voice.recognition.parakeetUltra": "Parakeet Ultra",
   "mobile.settings.voice.recognition.zipformerThai": "Zipformer Thai",
+  "mobile.settings.voice.recognition.lomasubOpen": "Lomasub-open",
   "mobile.settings.voice.recognition.senseVoice": "SenseVoice Small",
   "mobile.settings.voice.models.description.scribe": "Mehr als 90 Sprachen. Sendet deine Sprache an ElevenLabs.",
   "mobile.settings.voice.models.description.serverListen": "Läuft auf deinem eigenen Sprachserver, etwa mit Whisper.",
@@ -643,15 +672,9 @@ export const messages = {
   "mobile.settings.voice.server.removeFailed": "Der Sprachserver konnte nicht entfernt werden.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot streamt deine Sprache mit einem Einmal-Token an ElevenLabs, und ElevenLabs rechnet über dein Konto ab. Der Schlüssel bleibt auf diesem Telefon.",
-  "mobile.settings.agents.title": "Agenten",
-  "mobile.settings.agents.serversFooter":
-    "Wähle einen Server. Hier stehen nur die Server, auf denen du Eigentümer oder Admin bist.",
   "mobile.settings.agents.offline": "Verbinde dich mit diesem Server, um seine Agenteneinstellungen zu ändern.",
   "mobile.settings.agents.loadFailed": "Die Agenten konnten nicht gelesen werden.",
   "mobile.settings.agents.defaults": "Standardwerte",
-  "mobile.settings.agents.defaultsFooter":
-    "Agenten folgen diesen Standardwerten, außer du änderst sie für einen Agenten.",
-  "mobile.settings.agents.value": "Standard: {value}",
   "mobile.settings.agents.on": "An",
   "mobile.settings.agents.off": "Aus",
   "mobile.settings.agents.count": "{on} von {total} an",
@@ -702,6 +725,29 @@ export const messages = {
     "Halte das OpenBot-Symbol gedrückt, um diese Aktionen zu sehen. Du kannst bis zu {count} aktivieren.",
   "mobile.settings.quickActions.latestChat": "Letzter Chat",
   "mobile.settings.quickActions.secondChat": "Vorletzter Chat",
+  "mobile.settings.assistant.title": "Digitaler Assistent",
+  "mobile.settings.assistant.set": "Als Standardassistent festlegen",
+  "mobile.settings.assistant.selected": "OpenBot ist dein Standardassistent.",
+  "mobile.settings.assistant.choose":
+    "Wähle unter Standard-Apps die App für den digitalen Assistenten und dann OpenBot.",
+  "mobile.settings.assistant.voice": "Sprachchat automatisch starten",
+  "mobile.settings.assistant.panel": "Über anderen Apps anzeigen",
+  "mobile.settings.assistant.screen": "Screenshot anbieten",
+  "mobile.settings.assistant.screenDetail":
+    "Wenn diese Option aktiviert ist, kann Android beim Öffnen des Fensters einen Screenshot und App-Daten an OpenBot übergeben. OpenBot ignoriert die App-Daten. Nur Screenshots, die du anhängst und sendest, gehen an den Agenten.",
+  "mobile.settings.assistant.direct": "Die Assistenztaste oder -geste öffnet den Chat in OpenBot.",
+  "mobile.settings.assistant.attach": "Screenshot anhängen",
+  "mobile.settings.assistant.askScreen": "Zum Bildschirm fragen",
+  "mobile.settings.assistant.screenshot": "Screenshot",
+  "mobile.settings.assistant.ready": "Bereit zum Senden",
+  "mobile.settings.assistant.followUp": "Weiterfragen",
+  "mobile.settings.assistant.screenUnavailable":
+    "Kein Screenshot verfügbar. Prüfe den Bildschirmzugriff in den Android-Assistenzeinstellungen. Manche Apps blockieren Screenshots.",
+  "mobile.settings.assistant.detail":
+    "Aktiviere diese Option, um das Mikrofon mit der Assistenztaste oder -geste einzuschalten.",
+  "mobile.settings.assistant.chatOnly":
+    "Android öffnet nur den Chat. Wähle für den Sprachchat erst einen anderen Assistenten und dann wieder OpenBot.",
+  "mobile.settings.shortcuts.setup": "Siri und Aktionstaste",
   "mobile.settings.shortcuts.title": "Kurzbefehle",
   "mobile.settings.shortcuts.agent": "Agent",
   "mobile.settings.shortcuts.none": "Keiner",
@@ -736,9 +782,10 @@ export const messages = {
   "mobile.settings.shortcuts.list.detail": "Alle Agenten, mit Sprach- und Nachrichtentasten",
   "mobile.settings.shortcuts.useWith": "Nutzen mit",
   "mobile.settings.shortcuts.actionButton.title": "Aktionstaste",
-  "mobile.settings.shortcuts.actionButton.detail": "Einstellungen > Aktionstaste > Kurzbefehl",
+  "mobile.settings.shortcuts.actionButton.detail":
+    "Einstellungen > Aktionstaste > Kurzbefehl > OpenBot > Talk to Agent",
   "mobile.settings.shortcuts.siri.title": "Siri",
-  "mobile.settings.shortcuts.siri.detail": "Bitte Siri, mit deinem Agenten zu sprechen",
+  "mobile.settings.shortcuts.siri.detail": "“Siri, talk to my agent in OpenBot”",
   "mobile.settings.shortcuts.app.title": "Kurzbefehle-App",
   "mobile.settings.shortcuts.app.detail": "Füge OpenBot-Aktionen zu deinen Kurzbefehlen hinzu",
   "mobile.settings.shortcuts.send.sent": "Gesendet",

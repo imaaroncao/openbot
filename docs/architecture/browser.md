@@ -39,6 +39,13 @@ routes. The avatar upload is the one write that is not JSON; the origin and `X-O
 checks still apply. `web-account.ts` makes these calls, and the Profile tab of the web Settings dialog
 (`WebAccountSettings.tsx`) shows them.
 
+For the live browser view, the host acknowledges each Chrome frame immediately. It decodes the
+base64 data only for frames that the frame pacer selects. The gateway keeps the last frame sent
+on each connection. If the viewer has acknowledged that frame, the gateway skips a new frame
+with the same JPEG bytes and the same viewport size. A change in size must reach the viewer
+because the host uses the frame size to calculate click coordinates. A new connection always
+gets its first frame.
+
 An owner or admin gets the host controls of a desktop remote admin. Shared components keep their
 desktop port as the default and take injected calls: `web-server-settings.ts` gives
 `ServerSettingsModal` the host identity and storage routes through
@@ -119,11 +126,22 @@ the extension list for a host without it.
 The main chat and each side thread of an agent can use the tabs that the main chat, a side thread
 of that agent, or no chat opened. `list_tabs` and `status` give each tab its `chat` (`this chat`,
 `main chat`, a side thread with its title and `taskId`, `another conversation`, or `none`). They
-set `otherChatWorking` when another chat has a browser call on the tab or used it in the last 2
-minutes. It is a hint to the agent, not a lock. A channel or messaging thread uses only its own
-tabs, and its tabs stay out of the other chats. Any chat also uses the tabs that a person tags
-with @ in it (`sharedThreadIds`).
+set `otherChatWorking` while a turn in another chat uses the tab, including the time between
+calls. This hint also covers the last 2 minutes of recent use. It does not lock the tab.
+A channel or messaging thread uses only its own tabs. Other chats cannot see those tabs.
+Any chat also uses the tabs that a person tags with @ in it (`sharedThreadIds`).
 `request_takeover`, `submit_secret` and `list_logins` use the same check (`toolCanUseTab`).
+
+When a person takes control of a tab, calls to that tab wait for release. The same applies to
+`open`, `list_tabs` and `status` for the owner, a chat that shares the tab, a turn that used the tab,
+or a tab without a thread. Other chats can still open and list their own tabs. The host omits the
+held tab and its download notes from their results.
+
+An element reference includes its revision, frame target and node ID. If the agent sends only
+the first number, the tool explains how to copy the full reference. It sends no input to the page.
+The Chrome extension gives references such as `e2`. Both forms pass the shared argument check, because
+a `run_script` step does not name its tab. The browser that owns the tab then looks up the reference.
+
 Targeted typing checks that the target still holds focus before the End key, the text, and the
 Enter key. A page focus or input handler that moves focus stops it with an error that says if the
 text is already in the field. The check also reads each frame element that holds the target,
@@ -232,7 +250,8 @@ Each snapshot also looks for a bot check (`browser-challenge.ts`). It reads the 
 in an isolated world: vendor markers of the interstitial page (Cloudflare, DataDome, PerimeterX,
 Imperva, Akamai, AWS WAF) and, only on a short page, captcha frames and phrases such as "verify you
 are human". A long page that only mentions a captcha does not count. Akamai markers also count only
-on a short page, because Akamai can leave them, hidden, on the normal page after its check passed. A check that passes by itself
+when they are visible on a short page, because Akamai can leave them, hidden, on the normal page after its
+check passed, and an empty view of a web app (such as a mail search with no results) is short too. A check that passes by itself
 (`non-interactive`) makes the tab read wait: it reads the page again every second for up to 15
 seconds, and stops at once when the tab closes, a person takes control, or the tab holds a secret.
 All reads of one document share the 15 seconds: a read with a shorter timeout, such as `navigate`,
@@ -244,7 +263,16 @@ that needs a person, the agent first tries to solve it from a screenshot on a ta
 asked for, also in a routine run: it picks the images, moves the slider, or types the characters in
 the picture, and never types other data that the page asks for. After 3 tries that fail, when a
 screenshot is refused, or when the model cannot see the picture, it asks for `request_takeover` (in
-a routine run, a report). A block asks for a report. The `next` texts tell the agent not to reload
+a routine run, a report). A block asks for a report. When an agent calls `request_takeover` on a
+`needs-user` check before any input action on it, the host first shows an approval card
+(`AttentionRegistry.#askToSolveCheck`): the user lets the agent solve the checks of that site, or
+declines and gets the takeover. Full access does not answer this card. An approval is a memory of that
+agent with the `site` field, so later snapshots of the site show it, also in a routine run. When the user
+deletes the memory, the card shows again. The card does not show in a routine run, for an agent with
+OpenBot memory off, or after a try. A decline counts for the current turn. The approval opens no
+permission: it only tells the model what the user decided.
+`bun scripts/browser-check-approval-e2e.ts` and
+`bun scripts/browser-takeover-deadline-e2e.ts` cover it. The `next` texts tell the agent not to reload
 the check, and the needs-user text also forbids a solver service, so the guidance needs no separate
 rule.
 
@@ -325,7 +353,11 @@ user message that asks for a skill and a plain answer, with the numbered steps i
 file `recorded-task.txt` (`browser-teach-message.ts`, `sendCardFile`), and closes the full view so that
 the chat shows. The request is in the message, not in the file: an agent does not obey a file. A
 recording with no step after its first page sends nothing and shows a toast. When the chat cannot
-send, the steps go to the draft as text. The host stores no step. The
+send, the steps go to the draft as text. The `+` menu of an open, saved thread has the same item: the message goes
+to the thread where the person opened it, also when a different thread is open at Save
+(`threadComposer.sendCardFile`). When that thread cannot take files or cannot send, the app opens
+that thread and puts the steps in its draft as text. A change of agent before "Start recording"
+sends the steps to the main chat of the new agent. The host stores no step. The
 menu item is not in a channel and not on mobile: a task of many steps on a web page does not fit a
 phone. `bun scripts/browser-user-control-e2e.ts` covers the recording, and
 `bun run test:team-api-routes` covers the routes.
@@ -373,7 +405,7 @@ submit 1657 → 300 ms, a click that loads data 310 ms without the data → 508 
 
 Four changes remove agent turns at the start of a browser task:
 
-- `open`, `list_tabs`, `snapshot`, `navigate`, `click`, `type` and `run_script` are direct tools
+- `open`, `list_tabs`, `list_logins`, `snapshot`, `navigate`, `click`, `type` and `run_script` are direct tools
   (`DIRECT_BROWSER_NAMES` in `tool-catalog.ts`). With only `open`, `list_tabs` and `run_script`
   direct, Claude Haiku called `mcp__openbot_browser__snapshot` or `__click` after the first result
   in 40 of 393 sessions, got "No such tool available", and used one more turn for `tool_call`. The
@@ -382,9 +414,10 @@ Four changes remove agent turns at the start of a browser task:
 - `open` returns the first snapshot of the new tab, as `navigate` does. A failed read returns the tab
   and a redacted `snapshotError`.
 - The first browser result in a thread brings the schema of `wait_for` and the guidance of `wait_for`
-  and of each direct browser tool (`browserToolsPrimer` in `tool-catalog.ts`), unless a search or
-  describe result already gave them. The direct tools are already in the tool list, so the primer
-  does not repeat their schemas. The developer
+  and of each direct browser tool except `list_logins` (`browserToolsPrimer` in `tool-catalog.ts`),
+  unless a search or describe result already gave them. The primer does not repeat the schemas
+  of direct tools. Claude can call `list_logins` directly on a sign-in page.
+  A description of `submit_secret` gives the detailed sign-in guidance. The developer
   instructions show the exact `tool_call` form for `open`, `list_tabs` and `snapshot`, so the agent
   can call one before any `tool_search`. Without the exact form, the agent guessed the argument shape.
 - The `run_script` helpers accept the forms that models write from other libraries:
@@ -518,51 +551,59 @@ tokens to 2 calls and 63k in all 3 runs. The failures that stay are agent mistak
 target, which the tools refuse on purpose, `document` read in the sandbox, and the Playwright
 `>> nth=N` selector, which has no CSS form.
 
-### Fill inspected ordinary fields
+### Enter text in several fields after inspection
 
-`openbot_browser.fill_fields` is a deferred tool in the original browser catalog. It replaces
-1 to 16 main-frame native text inputs or textareas from one fresh snapshot revision. The combined
-literal text has a 16 KiB UTF-8 limit. The total operation deadline, including its final capture,
-is at most 30 seconds. It performs no submit, Enter, click, navigation, target search, or caller
-script. Existing individual controls keep their behavior. Its control event uses the released
-`type` action.
+`openbot_browser.fill_fields` replaces text in several fields in one tab. It is a deferred tool
+in the original browser catalog. It sends the existing `type` control event. The individual
+controls still work as before.
 
-The engine retains the exact native handles for every field in one CDP lease. Preflight resolves
-and checks the full set before any input. It refuses duplicate or unavailable refs, hidden,
-disabled or readonly fields, contenteditable, frames, password inputs, one-time-code autocomplete,
-and payment-card autocomplete. It accepts native input types `text`, `search`, `tel`, `url`, and
-`email`, plus textarea. HTML metadata is not a complete detector for secrets or form side effects.
-Agents must first inspect the ordinary form. Authentication, payments, and uncertain user
-decisions use the existing secure input or takeover flow.
+Inspect the form first. Use one current snapshot revision for all references. Supply 1 to 16
+fields and at most 16 KiB of literal text in UTF-8 across all fields. The deadline covers the
+entire call, including the final snapshot, and cannot exceed 30 seconds.
 
-Each fill rechecks the same native handle, snapshot fingerprint, original field value, editable
-metadata, main-frame document and origin. It does not find a replacement for a changed target.
-The native navigation generation and document node identity detect same-URL reloads. Focus handlers
-receive a second check before trusted input. The host rechecks tab ownership, secret protection,
-and takeover before each field and before it releases a final capture. CDP emulates page focus;
-the operation requests no native window or application focus.
+The tool accepts native `textarea` elements and `input` elements of type `text`, `search`, `tel`,
+`url` or `email` in the main frame. It rejects the request before typing if any reference is
+missing or repeated. It also rejects hidden, disabled, read-only and `contenteditable` elements,
+nested frames, password fields and autocomplete hints for passwords, one-time codes or cards.
+HTML attributes cannot identify all secrets or predict the effects of typing. Use secure input
+or browser takeover for authentication, payments and decisions that need a person.
 
-One tab queue slot owns all fields, one final page settle, and one bounded final semantic snapshot. Successful input is
-confirmed by its native field value. The result contains zero-based `confirmed` indices,
-`failedIndex`, and `uncertainIndex`, without field text or page exceptions in the progress record.
-`partial` means earlier fields can remain changed. An input sent without confirmed completion is
-uncertain. `inputCompleted: true` with `status: snapshot_failed` means input completed but capture
-failed. Callers must read the page before they decide how to continue. No automatic retry, undo,
-or atomic transaction is promised.
+The engine uses one CDP lease and one place in the tab queue for the complete operation.
 
-Cancellation prevents undispatched fields. Dispatched input and its confirmation drain before the
-queue slot ends. A response deadline can return sooner, but later tab operations still wait for
-that owned work. An external debugger that the host cannot cancel must drain its command. The
-engine releases retained handles and its lease at completion. Known failures use fixed reason
-codes; page exceptions do not enter the new progress result or diagnostic action.
+1. Resolve all references, retain the native handles and check every target before the first edit.
+2. Before each edit, check the tab owner, secret protection and takeover state. Check the original
+   handle, snapshot fingerprint, field value, edit permissions, main document and origin again.
+   A change in the navigation generation or document node detects a reload at the same URL.
+   Stop if the target changed. Never search for a substitute.
+3. Use CDP to emulate focus on the page. After the focus handlers run, check the target again
+   before sending trusted input. Read the native value to confirm each edit. The tool does not
+   request OS focus, click, press Enter, submit, navigate or run caller scripts.
+4. Let the page settle once. Take one bounded semantic snapshot. Check the host policy again
+   before returning it. Release the handles and the lease when the work ends.
 
-`bun scripts/browser-fill-fields-e2e.ts` compiles only its native fixture and uses an owned hidden
-Electron process with a temporary profile and synthetic loopback forms. It must not make a window
-visible or request native focus to obtain a passing result. It is a local check, not a CI step; on
-Linux, run it under `xvfb-run -a`. The report is `.openbot-build/browser-fill-fields-e2e/report.json`.
-It includes actual runtime versions, completed cases, three warm-up pairs and twenty measured pairs,
-serialized result bytes, and observed snapshot counts. Measurements include tool execution and loopback fixture
-confirmation. They do not measure provider tokens, model speed, or billable cost.
+The progress record uses zero-based field positions. `confirmed` lists the edits that the engine
+verified. `failedIndex` identifies a failure. `uncertainIndex` identifies input that the engine
+sent but could not verify. A `partial` result can leave earlier edits in place. If `inputCompleted`
+is `true` and `status` is `snapshot_failed`, all edits finished but the snapshot failed. Inspect
+the page before you continue. The tool does not roll back edits or retry them automatically.
+Progress contains no field text. Known errors have fixed reason codes. Neither progress nor
+the diagnostic action contains page exceptions.
+
+Cancellation stops further edits. The deadline can end the response before the work ends.
+The queue still waits for input already sent and its confirmation, including any external
+debugger command that the host cannot cancel.
+
+Run `bun scripts/browser-fill-fields-e2e.ts` locally. It compiles only the native fixture and
+starts a hidden Electron process with a temporary profile and test forms on the loopback interface.
+The test must pass without showing a window or requesting OS focus. CI does not run it.
+On Linux, put `xvfb-run -a` before the command.
+
+Open `.openbot-build/browser-fill-fields-e2e/report.json` to see which cases finished and
+which runtime versions the test used. Each pair compares one `fill_fields` call with eight
+separate `type` calls. The test runs three pairs to warm up, then measures twenty pairs.
+For each method, the report gives the size of the serialized results in bytes and the number
+of snapshots the test observed. The times include tool execution and confirmation by the local
+form. The test makes no provider calls and measures no token use, model speed or cost.
 
 ### Run many steps in one call
 
@@ -586,10 +627,10 @@ agents used 216k until a browser search also returned `run_script` (see
 [Providers](providers.md)); then 149k. These runs were before input actions returned a short status
 in place of a snapshot, so the token counts can be different now.
 
-Each turn sends the full context again, so the cost of a browser task comes from the number of turns,
-not from the size of one result. A smaller action result does not pay off unless it removes turns. The
-guidance in `agent/tool-guidance.ts` tells the agent that each call is a full model turn, to put the
-known steps in one `run_script`, and not to take a snapshot only to confirm a step. OpenBot keeps
+One model response can request several tools. Each new model request can include earlier results.
+The guidance in `agent/tool-guidance.ts` asks the agent to put known steps in one `run_script`.
+Use `finalSnapshot: false` when the returned value contains all the data the agent needs.
+Keep sign-in and approval steps separate. OpenBot keeps
 `openbot_browser` and does not use browser tools that attach to a CDP port: such a port also shows the
 OpenBot windows, and those tools do not have takeover, `submit_secret`, the vault or team tab control.
 
@@ -630,7 +671,7 @@ backend bundle keeps the QuickJS packages external, so the WebAssembly file load
 `node_modules`.
 
 `bun run test:browser-steps` compiles its native fixture and drives a hidden Electron process with
-loopback pages, like the fill fields check. CI runs it in the `browser` job under `xvfb-run -a`.
+loopback pages, like the fill fields check. It is a manual check; run it under `xvfb-run -a` on Linux.
 The report is `.openbot-build/browser-steps-e2e/report.json`.
 
 ### Browser sessions
@@ -686,6 +727,13 @@ answers `agentSettingsUnsupported`, and the client shows no select, section or l
 with `browser-profiles-events-v1` sends `browser-profiles-changed` after each change, so every open
 list and agent setting reads the profiles again. The phone shows the same operations in Server
 settings > Browser profiles and in Agent info > Advanced > Browser profile.
+
+The address bar offers "Switch to tab" only for tabs in the profile of the current tab
+(`browserTabsInProfile`). A page that is open only in another profile shows as a normal page, and opens
+in the current tab. "Only this agent" tabs all have the same empty name, so they must also have the same
+owner agent. With no current tab, the profile is not known, so the address bar offers no open tabs. The
+tab bar still shows the tabs of all profiles. `bun scripts/browser-address-profiles-e2e.ts` checks this
+in Chromium; `--browser-executable=<path>` selects the browser.
 
 A named profile can use a saved proxy (migration 56: `browser_proxies` and `browser_profile_proxies`).
 Without one it is "Automatic": `{ mode: "system" }`, the proxy settings of the computer that runs
@@ -774,13 +822,19 @@ refusal in `AgentService` stays beside it rather than being folded in: it also c
 | Retry | Same thread and agent, so the same tabs are still reachable. |
 | Restart | Restored from the browser's own state file. A tab loads its page only when a person shows it or an agent uses it, the selected tab too. |
 | Not shown and idle 2 min | Stays open and loaded, but its page is frozen with `Page.setWebLifecycleState`: timers, animation and scripts stop. The next use (agent call, preview, live view, takeover or recording) makes it active again first. A tab that a page opened (a `target=_blank` link or `window.open`) is frozen too. A tab with an open dialog or a pending restore, a tab with a live link to its opener, and a tab that has such a linked tab are not frozen. On Linux a hidden tab stays visible to its page, so only the freeze stops its media. |
-| Idle 15 min (5 min when memory is low) | Stays open, but its page unloads and its renderer process ends. The next use loads the page again. A tab that a page opened does not unload. |
+| Idle 15 min (5 min when memory is low) | Stays open, but its page unloads and its renderer process ends. The next use loads the page again. A tab that a page opened does not unload. Its opener can sleep after the last linked popup closes. |
+| Close the selected tab while the browser is hidden | The replacement stays asleep until a person shows it or an agent uses it. |
+| Agent tab idle 1 hour while no chat of its agent runs | Closes, and the agent learns why on its next call. A tab that a person opened, a tab that an agent opened with `open` `keep: true` (for a page that the user wants to see), the shown tab, and a tab with typed text, picked upload files, a dialog, a teach recording or a sign-in takeover stay. At the tab limit, the least recently used tab that may close this way closes after 2 min idle. The `keep` mark is saved in the state file (`kept`). |
 | More than 3 idle tabs loaded | The least recently used ones beyond 3 sleep as above once they are idle for 2 min. A tab in use (shown to a person, busy, held, recording, playing audio, or with a secret) does not count. |
 | Agent deleted | That agent's tabs are closed, including a legacy tab holding only its thread id. Its own browser session is cleared. |
 | Browser profile changed | That agent's tabs are closed. Its next tab opens in the profile it chose. Both profiles keep their data. |
 | Profile cleared or deleted | Every tab in that profile is closed, then its data is cleared. |
 | Takeover held | No agent tool touches that tab, `close_tab` included. |
 | Renderer crashed | Stays open. The next browser call loads the page again (see below). |
+
+On desktop, the idle check reads available memory only when a tab can sleep under the shorter
+timeout. Low memory on desktop does not prevent a new tab from opening. A server uses its existing
+memory monitor.
 
 Deleting an agent is the one sweep, and it exists because those tabs are otherwise unreachable: no
 agent passes the owner check for them, and the renderer lists tabs per agent, so they would hold a
@@ -828,6 +882,41 @@ host attaches again and sets the override again. A load of another origin clears
 remote Allow without a location gets HTTP 400, so a page on a server never gets the location of the
 server. If the host cannot set the override, the request gets Block.
 
+### A press on the page takes control
+
+A click or a key press of a person on a page that an agent uses in the current turn starts user
+control, the same state as "Take over". Without it, the agent's next `type` moves the cursor to its
+own field and the letters of the person go there. The agent waits until the person clicks "I'm done"
+or leaves the page: closes the full view or opens another tab. A dialog over the page does not end
+the control. A "Take over" that the person clicked does not end when they open another tab.
+
+- It starts only in the full browser view, because only its dock has "I'm done". The renderer tells
+  the host with `offersUserControl` in `browser.setVisible`. The side panel, the separate window and
+  picture in picture do not start it.
+- It does not start on a secret tab, during a takeover or while the person picks an element. A
+  takeover or a secret request on the tab replaces it, so the agent continues after the person
+  answers the request. A "Take over" that the person clicked stays. When a member of a joined server
+  or a "Take over" holds the tab, `submit_secret` waits for the release, as the other tools do. The
+  client of a joined server ends its own press control when a takeover request arrives.
+- The agent's own input does not start it. The host skips a mouse press while an agent press command
+  is in progress (`BrowserCdpEngine.takeSentMousePress`). Electron sends no `before-input-event` for
+  the keys of the agent.
+- An input action in progress stops before its next command (`BrowserInputHold`). The agent gets the
+  usual result: the person gave the page back, and the agent must read it again.
+- When the person pressed in the page less than 60 seconds before the agent's first tool call of the
+  turn and the page still has the focus, that call starts the control and waits. An older press does
+  not, so a routine does not wait for a person who left the computer.
+- The control ends when the turn that uses the page ends, so it does not block a later turn. A
+  "Take over" stays. The client of a joined server knows this only for a turn of the open chat.
+- The press that starts the control is not a step of the user browsing log.
+- On a joined server, the client (`browser-press-hold.ts`) calls the released take route, so the
+  Team API does not change. The first agent action can run before that request arrives. The client
+  releases the tab when it no longer shows it: another tab, an agent with no tab, a channel, a
+  covering page, another server, or when the chat closes during the request.
+
+`scripts/browser-user-control-e2e.ts` covers the host and writes
+`.openbot-build/browser-user-control-e2e/report.json`. CI does not run it.
+
 ### Notes on page elements
 
 The full browser view has a "Comment on elements" button in its address row. It starts the element
@@ -843,6 +932,17 @@ removes secrets from the text with the tab's `scrubText`, and the limits are in
 `BROWSER_ELEMENT_NOTE_LIMITS`. A secret tab or a tab with a typed secret cannot pick. An agent
 input action on the tab (`act`, an input tool or step, `fill_card`) stops the picker first, so the
 picker does not catch the agent's clicks and keys. The notes stay.
+
+When the picker stops and the page has unsent notes, the numbered pins stay on the page as a passive
+layer, so the user can still see which elements the notes refer to. The passive layer is `inert` and
+its pins have `pointer-events: none`, so page clicks, agent clicks and the accessibility snapshot
+pass through it. A click on a chip in the dock or on "Comment on elements" starts the picker again.
+After a page load or an in-page navigation, the host draws the pins of the current URL again. Send,
+the removal of the last note of the page, a secret entry and a secret document remove the layer.
+When a secret entry ends without a secret document (cancel, failure or a new page), the host draws
+the pins again. A page load during a secret entry draws no pins. The agent screenshot (`screenshot`
+and the snapshot image) hides the layer while it captures the page. A count of open captures per tab
+keeps the layer hidden until the last parallel capture ends, also when a page load comes between.
 
 The host keeps the notes of each tab in memory only, in `tab.elementNotes`. `BrowserTab` carries
 them as `elementNotes` (`{ picking, notes }`), and `browser-element-notes-changed` sends them to the
@@ -894,7 +994,8 @@ For a page's own `alert` with no watch, the engine calls the reply callback of E
 | Turn ends | Handed off: the box stays for a person, and the agent can no longer answer it. |
 | Person answers first | `handle_dialog` fails with "This dialog is closed". |
 | Tab closed or browser destroyed | The engine detaches its debugger, so the tab queue drains. Then it cancels every box of the tab, a person's box too, also a box that shows after the close: Electron keeps a box open after its page closes. |
-| `prompt()` or `beforeunload` | Electron answers `prompt` with no box, and `will-prevent-unload` handles `beforeunload`. Not intercepted. |
+| `prompt()` | Electron has no prompt box: its own `prompt` throws "prompt() is not supported.". The tab preload replaces `prompt` in each frame where it runs. After a trusted `pointerdown` or `keydown` in that document, the next 3 `prompt()` calls get `null` (Cancel) and write a fixed console marker; with no new input, it throws the same error as Electron's own `prompt`. So a page that asks again until it gets text stops, also when it shows an alert or waits for a request between the prompts, and a page that calls `prompt()` while it loads and then reloads itself loads once. In a child frame, Electron writes its own `prompt` again after the preload, so the preload puts its replacement back at `DOMContentLoaded` when the value is still Electron's native `prompt`. The host turns both into an error note in the agent's action result that says not to try again. After a Cancel, the page code goes on, so the note for the marker says to check the page before the agent reports the result. The note for Electron's error says that the action did not finish, and to tell the user to do the step in their own browser. A person sees no box. |
+| `beforeunload` | `will-prevent-unload` handles it. Not intercepted. |
 
 The agent never gets a dialog id for a dialog that an `evaluate`, `wait_for`, or `fill_fields` call opens,
 or one in a cross-origin frame. A `confirm` there stays native. An `alert` there in an agent tab gets
@@ -961,6 +1062,16 @@ version (`apps/auth-api/src/server/mobile-features-config.ts`).
 
 ## Secure browser authentication
 
+Before the first ordinary `request_takeover` on a tab, the host checks for saved logins that
+the agent can use on the current origin. It skips this check if the agent already called
+`list_logins` or `submit_secret` there in this turn. If a login matches, the host tells the
+agent to use `list_logins` and `submit_secret`. The check itself returns no account details
+and fills no fields. The host waits up to 15 seconds or the remaining provider time, whichever
+is shorter. If the check times out, the user can take over. During a login lookup the host
+asks the agent to wait for the result. The agent can request takeover again for a step that
+needs a person.
+A browser HTTP sign-in prompt and a `sign-in-blocked` request go directly to the user.
+
 `openbot_browser.submit_secret` uses the existing attention/takeover lifecycle with optional public
 secret-request metadata. The attention registry creates a fresh request ID and owns the pending
 response. The secret travels through a dedicated typed IPC endpoint or the optional
@@ -1000,6 +1111,13 @@ attribute, including open shadow roots, it keeps the document so a single-page s
 next step, and blocks evaluation and recording in the opener group until a main-frame navigation,
 which also clears history. While it keeps a password, text, css and role-name targets, text or
 address waits, screenshots and snapshot images are refused, and network and load diagnostics stop.
+One image stays available: `screenshot` without a `ref` shows only the box of a CAPTCHA
+(`browser-captcha-area.ts`), so the agent can solve a check that opens after the password. The host
+finds the box, not the agent. It refuses the image when a password field, a frame that is not from a
+CAPTCHA vendor, or an element or text that holds the password touches the box, and it checks again
+after the capture. It cannot see a password that the page draws on a canvas, in a picture or in a closed
+shadow root. The `secret-handoff` scenario of `bun run test:browser` covers it and writes
+`.openbot-build/browser-captcha-after-password.json`.
 The user's live view and takeover stay. The tab refuses a navigation, redirect or popup whose address
 holds the password (as a whole address value when the password is shorter than 8 characters), adds a
 load diagnostic for it, and does not save such an address. Otherwise it loads the current

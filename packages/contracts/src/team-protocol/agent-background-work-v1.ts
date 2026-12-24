@@ -1,8 +1,16 @@
 import { isIdentifier } from "../ipc-bounded-values";
+import { copyJsonArray } from "../json-value";
 import { isDynamicRecord, isNumber } from "../runtime-values";
+import { adminRoute, empty, fields, identifier, type OptionalRouteCodec } from "./admin-wire";
 import type { TeamProtocolV8BaseJsonObject, TeamProtocolV8BaseJsonValue } from "./v8-base";
 
 export const AGENT_BACKGROUND_WORK_CAPABILITY = "agent-background-work-v1";
+export const AGENT_BACKGROUND_WORK_STOP_CAPABILITY = "agent-background-work-stop-v1";
+export const AGENT_BACKGROUND_WORK_STOP_ROUTE = "/v1/agent-background-work/stop";
+
+export const AGENT_BACKGROUND_WORK_STOP_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new Map([
+  [AGENT_BACKGROUND_WORK_STOP_ROUTE, adminRoute(fields({ agentId: identifier }), empty)],
+]);
 
 const ENTRY_KEYS = ["botId", "taskId", "since"] as const;
 
@@ -22,7 +30,7 @@ function isV1Entry(entry: TeamProtocolV8BaseJsonValue): boolean {
 
 function v1Entries(entries: unknown, sending: boolean): TeamProtocolV8BaseJsonValue {
   if (!Array.isArray(entries)) throw new Error("Invalid background work.");
-  const json: TeamProtocolV8BaseJsonValue[] = JSON.parse(JSON.stringify(entries));
+  const json: TeamProtocolV8BaseJsonValue[] = copyJsonArray(entries);
   const projected = json.map((entry) => {
     if (!isJsonObject(entry)) return entry;
     const picked: TeamProtocolV8BaseJsonObject = {};

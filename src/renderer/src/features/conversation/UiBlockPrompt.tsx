@@ -12,7 +12,7 @@ import {
   uiBlockOutcomeText,
   uiConfirmAnswersWithPreview,
 } from "@openbot/contracts/ui-blocks";
-import type { AgentProfile } from "@openbot/ui/data";
+import { localizeGmailSendCard } from "@openbot/i18n/source";
 import { HealthRequestCard } from "@openbot/ui/features/conversation/HealthRequestCard";
 import { MarkdownMessageText } from "@openbot/ui/features/conversation/MarkdownMessageText";
 import { UiBlockingBlock } from "@openbot/ui/features/conversation/ui-blocks/UiBlockingBlock";
@@ -20,17 +20,19 @@ import type { VaultRequestScope } from "@openbot/ui/features/vault/VaultPanel";
 import { VaultRequestCard } from "@openbot/ui/features/vault/VaultRequestCard";
 import { useText } from "@openbot/ui/text";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
-import type { PromptAnswerOptions } from "./conversation-types";
+import type { ConversationProps, PromptAnswer } from "./conversation-types";
 
-export interface UiBlockPromptProps {
+export interface UiBlockPromptProps extends Pick<ConversationProps, "agents"> {
   block: ConversationUiBlock;
-  agents: AgentProfile[];
   agentId?: string | undefined;
   onSelectAgent: (agentId: string) => void;
   onOpenLink: (url: string) => void;
-  onAnswer?: ((answers: Record<string, string[]>, options?: PromptAnswerOptions) => Promise<boolean>) | undefined;
+  onAnswer?: PromptAnswer | undefined;
   canEditPreview?: boolean | undefined;
+  answersAsMember?: boolean | undefined;
   onUnsentPreviewChange?: ((text: string | undefined) => void) | undefined;
+  confirmingActionId?: string | undefined;
+  onConfirmingChange?: ((actionId: string | undefined) => void) | undefined;
   onUnsavedKeyChange?: ((save: (() => Promise<boolean>) | undefined) => void) | undefined;
   onAnswered?: (() => void) | undefined;
   elementRef?: ((element: HTMLElement | undefined) => void) | undefined;
@@ -82,46 +84,71 @@ function apiKeyRequestOf(block: ConversationUiBlock): ApiKeyRequest | undefined 
   };
 }
 
-export function UiBlockPrompt(props: UiBlockPromptProps) {
-  const { t, format, errorMessage, sourceText } = useText();
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string>();
-  const [sent, setSent] = createSignal<UiBlockState>();
-  onCleanup(() => props.elementRef?.(undefined));
-  const stored = (): UiBlockState =>
-    props.block.state.status === "pending" ? (sent() ?? props.block.state) : props.block.state;
-  const state = (): UiBlockState => {
-    const current = stored();
-    if (current.status === "closed" && current.outcome) return { ...current, outcome: sourceText(current.outcome) };
-    if (current.status !== "answered" || !current.response) return current;
-    const outcome = uiBlockOutcomeText(props.block.spec, current.response, format.list);
-    return outcome.trim() ? { ...current, outcome } : current;
-  };
+type Submission = { phase: "sending" } | { phase: "failed"; message: string } | { phase: "sent"; state: UiBlockState };
 
-  async function send(answers: Record<string, string[]>, frozen: UiBlockState): Promise<void> {
-    const answer = props.onAnswer;
-    if (!answer || busy() || state().status !== "pending") return;
-    setBusy(true);
-    setError(undefined);
-    let failure: string | undefined;
-    const fail = (cause: unknown) => {
-      failure = errorMessage(cause, t("uiBlock.error.answerFailed"));
-    };
-    let completed = false;
+function createSubmission(props: UiBlockPromptProps) {
+  const { t, errorMessage } = useText();
+  const [submission, change] = createSignal<Submission>();
+  const current = () => {
+    const host = props.block.state;
+    const local = submission();
+    return host.status === "pending" && local?.phase === "sent" ? local.state : host;
+  };
+  const error = () => {
+    const result = submission();
+    return result?.phase === "failed" ? result.message : undefined;
+  };
+  const busy = () => submission()?.phase === "sending";
+  let sending = false;
+  async function send(answers: Parameters<PromptAnswer>[0], state: UiBlockState, vault = false) {
+    if (sending || !props.onAnswer || current().status !== "pending") return;
+    sending = true;
+    change({ phase: "sending" });
+    let failure: unknown;
+    let accepted = false;
     try {
-      completed = await answer(answers, { onError: fail });
+      accepted = await props.onAnswer(answers, {
+        onError(cause) {
+          failure = cause;
+        },
+      });
     } catch (cause) {
-      fail(cause);
+      failure = cause;
+    } finally {
+      sending = false;
     }
-    setBusy(false);
-    if (!completed) {
-      setError(failure ?? t("uiBlock.error.answerFailed"));
+    if (accepted) {
+      change({ phase: "sent", state });
+      props.onAnswered?.();
       return;
     }
-    setSent(frozen);
-    props.onAnswered?.();
+    const fallback = t("uiBlock.error.answerFailed");
+    if (vault) {
+      change(undefined);
+      throw failure ?? new Error(fallback);
+    }
+    change({ phase: "failed", message: failure === undefined ? fallback : errorMessage(failure, fallback) });
   }
+  return { current, busy, error, send };
+}
 
+export function UiBlockPrompt(props: UiBlockPromptProps) {
+  const { format, sourceText, locale } = useText();
+  const shownSpec = createMemo(() =>
+    props.block.spec.type === "confirm" ? localizeGmailSendCard(props.block.spec, locale()) : props.block.spec,
+  );
+  const { current, busy, error, send } = createSubmission(props);
+  const register = (element: HTMLElement | undefined) => props.elementRef?.(element);
+  onCleanup(() => register(undefined));
+  const state = createMemo(() => {
+    const snapshot = current();
+    if (snapshot.status === "answered" && snapshot.response) {
+      const outcome = uiBlockOutcomeText(shownSpec(), snapshot.response, format.list);
+      if (outcome.trim()) return { ...snapshot, outcome };
+    }
+    if (snapshot.status === "closed" && snapshot.outcome) return { ...snapshot, outcome: sourceText(snapshot.outcome) };
+    return snapshot;
+  });
   let previewDraft: string | undefined;
   const unsentPreview = () => {
     const spec = props.block.spec;
@@ -133,24 +160,19 @@ export function UiBlockPrompt(props: UiBlockPromptProps) {
     props.onUnsentPreviewChange?.(unsentPreview());
   }
 
-  function respond(response: UiBlockResponse, preview?: string): void {
-    const spec = props.block.spec;
-    const outcome = uiBlockOutcomeText(spec, response);
+  async function respond(response: UiBlockResponse, preview?: string) {
+    const answers = uiConfirmAnswersWithPreview(props.block.spec, response, preview);
     props.onUnsentPreviewChange?.(undefined);
-    void send(uiConfirmAnswersWithPreview(spec, response, preview), {
-      status: "answered",
-      response,
-      ...(outcome.trim() ? { outcome } : {}),
-    }).then(() => {
-      if (state().status === "pending") props.onUnsentPreviewChange?.(unsentPreview());
-    });
+    await send(answers, { response, status: "answered" });
+    if (current().status === "pending") props.onUnsentPreviewChange?.(unsentPreview());
   }
 
-  function skip(): void {
-    const answers = Object.fromEntries(uiBlockFallbackQuestions(props.block.spec).map((question) => [question.id, []]));
-    void send(answers, { status: "closed" });
+  function skip() {
+    const cancelled: Parameters<PromptAnswer>[0] = {};
+    for (const { id } of uiBlockFallbackQuestions(props.block.spec)) cancelled[id] = [];
+    void send(cancelled, { status: "closed" });
   }
-
+  const decline = () => (props.onAnswer ? skip : undefined);
   const apiKeyRequest = createMemo(() => apiKeyRequestOf(props.block));
 
   const prefill = () => {
@@ -180,23 +202,15 @@ export function UiBlockPrompt(props: UiBlockPromptProps) {
     const values = Object.fromEntries(Object.entries(answerValues).filter(([, value]) => value !== ""));
     const response: UiBlockResponse = { actionId: UI_BLOCK_SUBMIT_ACTION_ID, values };
     const kept = Object.fromEntries(Object.entries(values).filter(([id]) => !secrets.includes(id)));
-    let failure: unknown;
-    setBusy(true);
-    setError(undefined);
-    const completed = await answer(uiBlockAnswersFromResponse(props.block.spec, response), {
-      onError: (cause) => {
-        failure = cause;
+    await send(
+      uiBlockAnswersFromResponse(props.block.spec, response),
+      {
+        status: "answered",
+        response: { actionId: response.actionId, values: kept },
       },
-    }).catch((cause: unknown) => {
-      failure = cause;
-      return false;
-    });
-    setBusy(false);
-    if (!completed) throw failure ?? new Error(t("uiBlock.error.answerFailed"));
-    setSent({ status: "answered", response: { actionId: UI_BLOCK_SUBMIT_ACTION_ID, values: kept } });
-    props.onAnswered?.();
+      true,
+    );
   }
-
   const vaultRequest = (): VaultItemKind | undefined =>
     props.block.vault?.kind ?? (apiKeyRequest() ? "apiKey" : undefined);
 
@@ -210,8 +224,8 @@ export function UiBlockPrompt(props: UiBlockPromptProps) {
           outcome={state().outcome}
           busy={busy()}
           error={error()}
-          onDecline={props.onAnswer ? skip : undefined}
-          elementRef={(element) => props.elementRef?.(element)}
+          onDecline={decline()}
+          elementRef={register}
         />
       )}
     </Show>
@@ -236,39 +250,51 @@ export function UiBlockPrompt(props: UiBlockPromptProps) {
             error={error()}
             busy={busy()}
             onSave={props.onAnswer ? saveVaultItem : undefined}
-            onSkip={props.onAnswer ? skip : undefined}
+            onSkip={decline()}
             onUnsavedKeyChange={props.onUnsavedKeyChange}
-            elementRef={(element) => props.elementRef?.(element)}
+            elementRef={register}
           />
         )}
       </Show>
     );
   }
 
+  function renderPreview(body: string) {
+    const links = {
+      get agents() {
+        return props.agents;
+      },
+      get onSelectAgent() {
+        return props.onSelectAgent;
+      },
+      get onOpenLink() {
+        return props.onOpenLink;
+      },
+    };
+    return (
+      <div class="message-markdown">
+        <MarkdownMessageText {...links} imagesAsLinks body={body} />
+      </div>
+    );
+  }
+
   function uiBlockCard() {
     return (
       <UiBlockingBlock
-        spec={props.block.spec}
+        spec={shownSpec()}
         state={state()}
         busy={busy()}
         error={error()}
         disabled={!props.onAnswer}
         onRespond={respond}
         canEditPreview={props.canEditPreview}
+        refusedActionIds={props.answersAsMember ? props.block.adminActionIds : undefined}
         onPreviewDraftChange={changePreviewDraft}
-        onSkip={props.onAnswer ? skip : undefined}
-        elementRef={(element) => props.elementRef?.(element)}
-        renderPreview={(markdown) => (
-          <div class="message-markdown">
-            <MarkdownMessageText
-              imagesAsLinks
-              body={markdown}
-              agents={props.agents}
-              onSelectAgent={props.onSelectAgent}
-              onOpenLink={props.onOpenLink}
-            />
-          </div>
-        )}
+        confirmingActionId={props.confirmingActionId}
+        onConfirmingChange={props.onConfirmingChange}
+        onSkip={decline()}
+        elementRef={register}
+        renderPreview={renderPreview}
       />
     );
   }

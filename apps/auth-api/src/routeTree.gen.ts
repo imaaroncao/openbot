@@ -23,6 +23,7 @@ import { Route as CommercialLicenseRouteImport } from './routes/commercial-licen
 import { Route as CommerciallicenseRouteImport } from './routes/commerciallicense'
 import { Route as CreditsRouteImport } from './routes/credits'
 import { Route as DpaRouteImport } from './routes/dpa'
+import { Route as HumanCheckRouteImport } from './routes/human-check'
 import { Route as JoinRouteImport } from './routes/join'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -32,6 +33,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known/apple-app-site-association'
 import { Route as DotwellKnownJwksDotjsonRouteImport } from './routes/[.]well-known/jwks[.]json'
+import { Route as DotwellKnownMicrosoftIdentityAssociationDotjsonRouteImport } from './routes/[.]well-known/microsoft-identity-association[.]json'
 import { Route as ContactContactRouteImport } from './routes/_contact/contact'
 import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as HomeArRouteImport } from './routes/_home/ar'
@@ -39,6 +41,7 @@ import { Route as HomeDeRouteImport } from './routes/_home/de'
 import { Route as HomeEsRouteImport } from './routes/_home/es'
 import { Route as HomeFrRouteImport } from './routes/_home/fr'
 import { Route as HomeHeRouteImport } from './routes/_home/he'
+import { Route as HomeIdRouteImport } from './routes/_home/id'
 import { Route as HomeItRouteImport } from './routes/_home/it'
 import { Route as HomeJaRouteImport } from './routes/_home/ja'
 import { Route as HomeKoRouteImport } from './routes/_home/ko'
@@ -52,6 +55,7 @@ import { Route as HomeZhRouteImport } from './routes/_home/zh'
 import { Route as PricingPricingRouteImport } from './routes/_pricing/pricing'
 import { Route as TeamsTeamsRouteImport } from './routes/_teams/teams'
 import { Route as AgentsTemplateIdRouteImport } from './routes/agents/$templateId'
+import { Route as ArtifactsLabelRouteImport } from './routes/artifacts/$label'
 import { Route as BillingReturnRouteImport } from './routes/billing/return'
 import { Route as BrandIndexRouteImport } from './routes/brand/index'
 import { Route as BrandFileRouteImport } from './routes/brand/$file'
@@ -69,6 +73,9 @@ import { Route as HealthLiveRouteImport } from './routes/health/live'
 import { Route as HealthReadyRouteImport } from './routes/health/ready'
 import { Route as MarketplaceIndexRouteImport } from './routes/marketplace/index'
 import { Route as MarketplaceAppsRouteImport } from './routes/marketplace/apps'
+import { Route as McpSignInAppRouteImport } from './routes/mcp-sign-in/app'
+import { Route as McpSignInWebRouteImport } from './routes/mcp-sign-in/web'
+import { Route as McpInstallRouteImport } from './routes/mcp/install'
 import { Route as NearSignRouteImport } from './routes/near/sign'
 import { Route as NearSignedRouteImport } from './routes/near/signed'
 import { Route as NewsIndexRouteImport } from './routes/news/index'
@@ -91,6 +98,7 @@ import { Route as ContactDeContactRouteImport } from './routes/_contact/de/conta
 import { Route as ContactEsContactRouteImport } from './routes/_contact/es/contact'
 import { Route as ContactFrContactRouteImport } from './routes/_contact/fr/contact'
 import { Route as ContactHeContactRouteImport } from './routes/_contact/he/contact'
+import { Route as ContactIdContactRouteImport } from './routes/_contact/id/contact'
 import { Route as ContactItContactRouteImport } from './routes/_contact/it/contact'
 import { Route as ContactJaContactRouteImport } from './routes/_contact/ja/contact'
 import { Route as ContactKoContactRouteImport } from './routes/_contact/ko/contact'
@@ -106,6 +114,7 @@ import { Route as PricingDePricingRouteImport } from './routes/_pricing/de/prici
 import { Route as PricingEsPricingRouteImport } from './routes/_pricing/es/pricing'
 import { Route as PricingFrPricingRouteImport } from './routes/_pricing/fr/pricing'
 import { Route as PricingHePricingRouteImport } from './routes/_pricing/he/pricing'
+import { Route as PricingIdPricingRouteImport } from './routes/_pricing/id/pricing'
 import { Route as PricingItPricingRouteImport } from './routes/_pricing/it/pricing'
 import { Route as PricingJaPricingRouteImport } from './routes/_pricing/ja/pricing'
 import { Route as PricingKoPricingRouteImport } from './routes/_pricing/ko/pricing'
@@ -121,6 +130,7 @@ import { Route as TeamsDeTeamsRouteImport } from './routes/_teams/de/teams'
 import { Route as TeamsEsTeamsRouteImport } from './routes/_teams/es/teams'
 import { Route as TeamsFrTeamsRouteImport } from './routes/_teams/fr/teams'
 import { Route as TeamsHeTeamsRouteImport } from './routes/_teams/he/teams'
+import { Route as TeamsIdTeamsRouteImport } from './routes/_teams/id/teams'
 import { Route as TeamsItTeamsRouteImport } from './routes/_teams/it/teams'
 import { Route as TeamsJaTeamsRouteImport } from './routes/_teams/ja/teams'
 import { Route as TeamsKoTeamsRouteImport } from './routes/_teams/ko/teams'
@@ -143,12 +153,14 @@ import { Route as V1AgentTemplatesTemplateIdRouteImport } from './routes/v1/agen
 import { Route as V1AgentTemplatesMineRouteImport } from './routes/v1/agent-templates/mine'
 import { Route as V1AppMinimumVersionRouteImport } from './routes/v1/app/minimum-version'
 import { Route as V1AuthAccessTokenRouteImport } from './routes/v1/auth/access-token'
+import { Route as V1AuthHumanCheckRouteImport } from './routes/v1/auth/human-check'
 import { Route as V1AuthLogoutRouteImport } from './routes/v1/auth/logout'
 import { Route as V1AvatarsUserIdRouteImport } from './routes/v1/avatars/$userId'
 import { Route as V1BrowserExtensionXRulesRouteImport } from './routes/v1/browser-extension/x-rules'
 import { Route as V1ExtensionSignInPollRouteImport } from './routes/v1/extension-sign-in/poll'
 import { Route as V1ExtensionSignInSnoozeRouteImport } from './routes/v1/extension-sign-in/snooze'
 import { Route as V1ExtensionSignInStartRouteImport } from './routes/v1/extension-sign-in/start'
+import { Route as V1FeedbackFollowUpRouteImport } from './routes/v1/feedback/follow-up'
 import { Route as V1FeedbackSimilarRouteImport } from './routes/v1/feedback/similar'
 import { Route as V1FeedbackWithdrawRouteImport } from './routes/v1/feedback/withdraw'
 import { Route as V1GithubInstallationTokensRouteImport } from './routes/v1/github/installation-tokens'
@@ -159,6 +171,7 @@ import { Route as V1MeAnalyticsRouteImport } from './routes/v1/me/analytics'
 import { Route as V1MeAvatarRouteImport } from './routes/v1/me/avatar'
 import { Route as V1MeChatColorRouteImport } from './routes/v1/me/chat-color'
 import { Route as V1MeDeletionRouteImport } from './routes/v1/me/deletion'
+import { Route as V1MeFollowUpsRouteImport } from './routes/v1/me/follow-ups'
 import { Route as V1MeProfileRouteImport } from './routes/v1/me/profile'
 import { Route as V1MeReferralsRouteImport } from './routes/v1/me/referrals'
 import { Route as V1MeServerUsageRouteImport } from './routes/v1/me/server-usage'
@@ -207,6 +220,7 @@ import { Route as V1AuthCompanyStartRouteImport } from './routes/v1/auth/company
 import { Route as V1AuthEmailStartRouteImport } from './routes/v1/auth/email/start'
 import { Route as V1AuthEmailVerifyRouteImport } from './routes/v1/auth/email/verify'
 import { Route as V1EmailResendWebhookRouteImport } from './routes/v1/email/resend/webhook'
+import { Route as V1EmailSesWebhookRouteImport } from './routes/v1/email/ses/webhook'
 import { Route as V1ExtensionSignInRequestsIndexRouteImport } from './routes/v1/extension-sign-in/requests/index'
 import { Route as V1MarketplaceAgentsIndexRouteImport } from './routes/v1/marketplace/agents/index'
 import { Route as V1MarketplaceAgentsAgentIdRouteImport } from './routes/v1/marketplace/agents/$agentId'
@@ -223,6 +237,7 @@ import { Route as V1MeCreditsTransferRouteImport } from './routes/v1/me/credits/
 import { Route as V1MeLicenseIndexRouteImport } from './routes/v1/me/license/index'
 import { Route as V1MeLicenseCheckoutRouteImport } from './routes/v1/me/license/checkout'
 import { Route as V1MeLicensePlanRouteImport } from './routes/v1/me/license/plan'
+import { Route as V1MeLicenseReminderRouteImport } from './routes/v1/me/license/reminder'
 import { Route as V1MeLicenseRenewalRouteImport } from './routes/v1/me/license/renewal'
 import { Route as V1MeLicenseUsersRouteImport } from './routes/v1/me/license/users'
 import { Route as V1MediaJobsIndexRouteImport } from './routes/v1/media/jobs/index'
@@ -301,6 +316,7 @@ import { Route as V2RemoteHostsHostIdLogoRouteImport } from './routes/v2/remote/
 import { Route as V2RemoteHostsHostIdNotificationRouteImport } from './routes/v2/remote/hosts/$hostId/notification'
 import { Route as V2RemoteHostsHostIdOwnerSessionRouteImport } from './routes/v2/remote/hosts/$hostId/owner-session'
 import { Route as V2RemoteHostsHostIdOwnerTransferRouteImport } from './routes/v2/remote/hosts/$hostId/owner-transfer'
+import { Route as V2RemoteHostsHostIdPeerTicketRouteImport } from './routes/v2/remote/hosts/$hostId/peer-ticket'
 import { Route as V2RemoteHostsHostIdRevokeCredentialRouteImport } from './routes/v2/remote/hosts/$hostId/revoke-credential'
 import { Route as V2RemoteHostsHostIdSignalHomesRouteImport } from './routes/v2/remote/hosts/$hostId/signal-homes'
 import { Route as V2RemoteHostsHostIdSlackDisconnectRouteImport } from './routes/v2/remote/hosts/$hostId/slack-disconnect'
@@ -397,6 +413,11 @@ const DpaRoute = DpaRouteImport.update({
   path: '/dpa',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HumanCheckRoute = HumanCheckRouteImport.update({
+  id: '/human-check',
+  path: '/human-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const JoinRoute = JoinRouteImport.update({
   id: '/join',
   path: '/join',
@@ -443,6 +464,12 @@ const DotwellKnownJwksDotjsonRoute = DotwellKnownJwksDotjsonRouteImport.update({
   path: '/.well-known/jwks.json',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownMicrosoftIdentityAssociationDotjsonRoute =
+  DotwellKnownMicrosoftIdentityAssociationDotjsonRouteImport.update({
+    id: '/.well-known/microsoft-identity-association.json',
+    path: '/.well-known/microsoft-identity-association.json',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ContactContactRoute = ContactContactRouteImport.update({
   id: '/contact',
   path: '/contact',
@@ -476,6 +503,11 @@ const HomeFrRoute = HomeFrRouteImport.update({
 const HomeHeRoute = HomeHeRouteImport.update({
   id: '/he',
   path: '/he',
+  getParentRoute: () => HomeRoute,
+} as any)
+const HomeIdRoute = HomeIdRouteImport.update({
+  id: '/id',
+  path: '/id',
   getParentRoute: () => HomeRoute,
 } as any)
 const HomeItRoute = HomeItRouteImport.update({
@@ -541,6 +573,11 @@ const TeamsTeamsRoute = TeamsTeamsRouteImport.update({
 const AgentsTemplateIdRoute = AgentsTemplateIdRouteImport.update({
   id: '/agents/$templateId',
   path: '/agents/$templateId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArtifactsLabelRoute = ArtifactsLabelRouteImport.update({
+  id: '/artifacts/$label',
+  path: '/artifacts/$label',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BillingReturnRoute = BillingReturnRouteImport.update({
@@ -626,6 +663,21 @@ const MarketplaceIndexRoute = MarketplaceIndexRouteImport.update({
 const MarketplaceAppsRoute = MarketplaceAppsRouteImport.update({
   id: '/marketplace/apps',
   path: '/marketplace/apps',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpSignInAppRoute = McpSignInAppRouteImport.update({
+  id: '/mcp-sign-in/app',
+  path: '/mcp-sign-in/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpSignInWebRoute = McpSignInWebRouteImport.update({
+  id: '/mcp-sign-in/web',
+  path: '/mcp-sign-in/web',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpInstallRoute = McpInstallRouteImport.update({
+  id: '/mcp/install',
+  path: '/mcp/install',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NearSignRoute = NearSignRouteImport.update({
@@ -738,6 +790,11 @@ const ContactHeContactRoute = ContactHeContactRouteImport.update({
   path: '/he/contact',
   getParentRoute: () => ContactRoute,
 } as any)
+const ContactIdContactRoute = ContactIdContactRouteImport.update({
+  id: '/id/contact',
+  path: '/id/contact',
+  getParentRoute: () => ContactRoute,
+} as any)
 const ContactItContactRoute = ContactItContactRouteImport.update({
   id: '/it/contact',
   path: '/it/contact',
@@ -813,6 +870,11 @@ const PricingHePricingRoute = PricingHePricingRouteImport.update({
   path: '/he/pricing',
   getParentRoute: () => PricingRoute,
 } as any)
+const PricingIdPricingRoute = PricingIdPricingRouteImport.update({
+  id: '/id/pricing',
+  path: '/id/pricing',
+  getParentRoute: () => PricingRoute,
+} as any)
 const PricingItPricingRoute = PricingItPricingRouteImport.update({
   id: '/it/pricing',
   path: '/it/pricing',
@@ -886,6 +948,11 @@ const TeamsFrTeamsRoute = TeamsFrTeamsRouteImport.update({
 const TeamsHeTeamsRoute = TeamsHeTeamsRouteImport.update({
   id: '/he/teams',
   path: '/he/teams',
+  getParentRoute: () => TeamsRoute,
+} as any)
+const TeamsIdTeamsRoute = TeamsIdTeamsRouteImport.update({
+  id: '/id/teams',
+  path: '/id/teams',
   getParentRoute: () => TeamsRoute,
 } as any)
 const TeamsItTeamsRoute = TeamsItTeamsRouteImport.update({
@@ -1001,6 +1068,11 @@ const V1AuthAccessTokenRoute = V1AuthAccessTokenRouteImport.update({
   path: '/v1/auth/access-token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const V1AuthHumanCheckRoute = V1AuthHumanCheckRouteImport.update({
+  id: '/v1/auth/human-check',
+  path: '/v1/auth/human-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const V1AuthLogoutRoute = V1AuthLogoutRouteImport.update({
   id: '/v1/auth/logout',
   path: '/v1/auth/logout',
@@ -1031,6 +1103,11 @@ const V1ExtensionSignInStartRoute = V1ExtensionSignInStartRouteImport.update({
   id: '/v1/extension-sign-in/start',
   path: '/v1/extension-sign-in/start',
   getParentRoute: () => rootRouteImport,
+} as any)
+const V1FeedbackFollowUpRoute = V1FeedbackFollowUpRouteImport.update({
+  id: '/follow-up',
+  path: '/follow-up',
+  getParentRoute: () => V1FeedbackRoute,
 } as any)
 const V1FeedbackSimilarRoute = V1FeedbackSimilarRouteImport.update({
   id: '/similar',
@@ -1082,6 +1159,11 @@ const V1MeChatColorRoute = V1MeChatColorRouteImport.update({
 const V1MeDeletionRoute = V1MeDeletionRouteImport.update({
   id: '/deletion',
   path: '/deletion',
+  getParentRoute: () => V1MeRoute,
+} as any)
+const V1MeFollowUpsRoute = V1MeFollowUpsRouteImport.update({
+  id: '/follow-ups',
+  path: '/follow-ups',
   getParentRoute: () => V1MeRoute,
 } as any)
 const V1MeProfileRoute = V1MeProfileRouteImport.update({
@@ -1326,6 +1408,11 @@ const V1EmailResendWebhookRoute = V1EmailResendWebhookRouteImport.update({
   path: '/v1/email/resend/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const V1EmailSesWebhookRoute = V1EmailSesWebhookRouteImport.update({
+  id: '/v1/email/ses/webhook',
+  path: '/v1/email/ses/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const V1ExtensionSignInRequestsIndexRoute =
   V1ExtensionSignInRequestsIndexRouteImport.update({
     id: '/v1/extension-sign-in/requests/',
@@ -1407,6 +1494,11 @@ const V1MeLicenseCheckoutRoute = V1MeLicenseCheckoutRouteImport.update({
 const V1MeLicensePlanRoute = V1MeLicensePlanRouteImport.update({
   id: '/license/plan',
   path: '/license/plan',
+  getParentRoute: () => V1MeRoute,
+} as any)
+const V1MeLicenseReminderRoute = V1MeLicenseReminderRouteImport.update({
+  id: '/license/reminder',
+  path: '/license/reminder',
   getParentRoute: () => V1MeRoute,
 } as any)
 const V1MeLicenseRenewalRoute = V1MeLicenseRenewalRouteImport.update({
@@ -1850,6 +1942,12 @@ const V2RemoteHostsHostIdOwnerTransferRoute =
     path: '/v2/remote/hosts/$hostId/owner-transfer',
     getParentRoute: () => rootRouteImport,
   } as any)
+const V2RemoteHostsHostIdPeerTicketRoute =
+  V2RemoteHostsHostIdPeerTicketRouteImport.update({
+    id: '/v2/remote/hosts/$hostId/peer-ticket',
+    path: '/v2/remote/hosts/$hostId/peer-ticket',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const V2RemoteHostsHostIdRevokeCredentialRoute =
   V2RemoteHostsHostIdRevokeCredentialRouteImport.update({
     id: '/v2/remote/hosts/$hostId/revoke-credential',
@@ -2037,6 +2135,7 @@ export interface FileRoutesByFullPath {
   '/commerciallicense': typeof CommerciallicenseRoute
   '/credits': typeof CreditsRoute
   '/dpa': typeof DpaRoute
+  '/human-check': typeof HumanCheckRoute
   '/join': typeof JoinRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/privacy': typeof PrivacyRoute
@@ -2046,12 +2145,14 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/jwks.json': typeof DotwellKnownJwksDotjsonRoute
+  '/.well-known/microsoft-identity-association.json': typeof DotwellKnownMicrosoftIdentityAssociationDotjsonRoute
   '/contact': typeof ContactContactRoute
   '/ar': typeof HomeArRoute
   '/de': typeof HomeDeRoute
   '/es': typeof HomeEsRoute
   '/fr': typeof HomeFrRoute
   '/he': typeof HomeHeRoute
+  '/id': typeof HomeIdRoute
   '/it': typeof HomeItRoute
   '/ja': typeof HomeJaRoute
   '/ko': typeof HomeKoRoute
@@ -2065,6 +2166,7 @@ export interface FileRoutesByFullPath {
   '/pricing': typeof PricingPricingRoute
   '/teams': typeof TeamsTeamsRoute
   '/agents/$templateId': typeof AgentsTemplateIdRoute
+  '/artifacts/$label': typeof ArtifactsLabelRoute
   '/billing/return': typeof BillingReturnRoute
   '/brand/$file': typeof BrandFileRoute
   '/compare/$slug': typeof CompareSlugRoute
@@ -2077,6 +2179,9 @@ export interface FileRoutesByFullPath {
   '/health/live': typeof HealthLiveRoute
   '/health/ready': typeof HealthReadyRoute
   '/marketplace/apps': typeof MarketplaceAppsRoute
+  '/mcp-sign-in/app': typeof McpSignInAppRoute
+  '/mcp-sign-in/web': typeof McpSignInWebRoute
+  '/mcp/install': typeof McpInstallRoute
   '/near/sign': typeof NearSignRoute
   '/near/signed': typeof NearSignedRoute
   '/news/$slug': typeof NewsSlugRoute
@@ -2104,6 +2209,7 @@ export interface FileRoutesByFullPath {
   '/es/contact': typeof ContactEsContactRoute
   '/fr/contact': typeof ContactFrContactRoute
   '/he/contact': typeof ContactHeContactRoute
+  '/id/contact': typeof ContactIdContactRoute
   '/it/contact': typeof ContactItContactRoute
   '/ja/contact': typeof ContactJaContactRoute
   '/ko/contact': typeof ContactKoContactRoute
@@ -2119,6 +2225,7 @@ export interface FileRoutesByFullPath {
   '/es/pricing': typeof PricingEsPricingRoute
   '/fr/pricing': typeof PricingFrPricingRoute
   '/he/pricing': typeof PricingHePricingRoute
+  '/id/pricing': typeof PricingIdPricingRoute
   '/it/pricing': typeof PricingItPricingRoute
   '/ja/pricing': typeof PricingJaPricingRoute
   '/ko/pricing': typeof PricingKoPricingRoute
@@ -2134,6 +2241,7 @@ export interface FileRoutesByFullPath {
   '/es/teams': typeof TeamsEsTeamsRoute
   '/fr/teams': typeof TeamsFrTeamsRoute
   '/he/teams': typeof TeamsHeTeamsRoute
+  '/id/teams': typeof TeamsIdTeamsRoute
   '/it/teams': typeof TeamsItTeamsRoute
   '/ja/teams': typeof TeamsJaTeamsRoute
   '/ko/teams': typeof TeamsKoTeamsRoute
@@ -2154,12 +2262,14 @@ export interface FileRoutesByFullPath {
   '/v1/agent-templates/mine': typeof V1AgentTemplatesMineRoute
   '/v1/app/minimum-version': typeof V1AppMinimumVersionRoute
   '/v1/auth/access-token': typeof V1AuthAccessTokenRoute
+  '/v1/auth/human-check': typeof V1AuthHumanCheckRoute
   '/v1/auth/logout': typeof V1AuthLogoutRoute
   '/v1/avatars/$userId': typeof V1AvatarsUserIdRoute
   '/v1/browser-extension/x-rules': typeof V1BrowserExtensionXRulesRoute
   '/v1/extension-sign-in/poll': typeof V1ExtensionSignInPollRoute
   '/v1/extension-sign-in/snooze': typeof V1ExtensionSignInSnoozeRoute
   '/v1/extension-sign-in/start': typeof V1ExtensionSignInStartRoute
+  '/v1/feedback/follow-up': typeof V1FeedbackFollowUpRoute
   '/v1/feedback/similar': typeof V1FeedbackSimilarRoute
   '/v1/feedback/withdraw': typeof V1FeedbackWithdrawRoute
   '/v1/github/installation-tokens': typeof V1GithubInstallationTokensRoute
@@ -2170,6 +2280,7 @@ export interface FileRoutesByFullPath {
   '/v1/me/avatar': typeof V1MeAvatarRoute
   '/v1/me/chat-color': typeof V1MeChatColorRoute
   '/v1/me/deletion': typeof V1MeDeletionRoute
+  '/v1/me/follow-ups': typeof V1MeFollowUpsRoute
   '/v1/me/profile': typeof V1MeProfileRoute
   '/v1/me/referrals': typeof V1MeReferralsRoute
   '/v1/me/server-usage': typeof V1MeServerUsageRoute
@@ -2219,6 +2330,7 @@ export interface FileRoutesByFullPath {
   '/v1/auth/email/start': typeof V1AuthEmailStartRoute
   '/v1/auth/email/verify': typeof V1AuthEmailVerifyRoute
   '/v1/email/resend/webhook': typeof V1EmailResendWebhookRoute
+  '/v1/email/ses/webhook': typeof V1EmailSesWebhookRoute
   '/v1/marketplace/agents/$agentId': typeof V1MarketplaceAgentsAgentIdRouteWithChildren
   '/v1/marketplace/agents/mine': typeof V1MarketplaceAgentsMineRoute
   '/v1/me/billing/details': typeof V1MeBillingDetailsRoute
@@ -2230,6 +2342,7 @@ export interface FileRoutesByFullPath {
   '/v1/me/credits/transfer': typeof V1MeCreditsTransferRoute
   '/v1/me/license/checkout': typeof V1MeLicenseCheckoutRoute
   '/v1/me/license/plan': typeof V1MeLicensePlanRoute
+  '/v1/me/license/reminder': typeof V1MeLicenseReminderRoute
   '/v1/me/license/renewal': typeof V1MeLicenseRenewalRoute
   '/v1/me/license/users': typeof V1MeLicenseUsersRoute
   '/v1/mobile-auth/company/exchange': typeof V1MobileAuthCompanyExchangeRoute
@@ -2310,6 +2423,7 @@ export interface FileRoutesByFullPath {
   '/v2/remote/hosts/$hostId/notification': typeof V2RemoteHostsHostIdNotificationRoute
   '/v2/remote/hosts/$hostId/owner-session': typeof V2RemoteHostsHostIdOwnerSessionRoute
   '/v2/remote/hosts/$hostId/owner-transfer': typeof V2RemoteHostsHostIdOwnerTransferRoute
+  '/v2/remote/hosts/$hostId/peer-ticket': typeof V2RemoteHostsHostIdPeerTicketRoute
   '/v2/remote/hosts/$hostId/revoke-credential': typeof V2RemoteHostsHostIdRevokeCredentialRoute
   '/v2/remote/hosts/$hostId/signal-homes': typeof V2RemoteHostsHostIdSignalHomesRoute
   '/v2/remote/hosts/$hostId/slack-disconnect': typeof V2RemoteHostsHostIdSlackDisconnectRoute
@@ -2356,6 +2470,7 @@ export interface FileRoutesByTo {
   '/commerciallicense': typeof CommerciallicenseRoute
   '/credits': typeof CreditsRoute
   '/dpa': typeof DpaRoute
+  '/human-check': typeof HumanCheckRoute
   '/join': typeof JoinRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/privacy': typeof PrivacyRoute
@@ -2365,12 +2480,14 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/jwks.json': typeof DotwellKnownJwksDotjsonRoute
+  '/.well-known/microsoft-identity-association.json': typeof DotwellKnownMicrosoftIdentityAssociationDotjsonRoute
   '/contact': typeof ContactContactRoute
   '/ar': typeof HomeArRoute
   '/de': typeof HomeDeRoute
   '/es': typeof HomeEsRoute
   '/fr': typeof HomeFrRoute
   '/he': typeof HomeHeRoute
+  '/id': typeof HomeIdRoute
   '/it': typeof HomeItRoute
   '/ja': typeof HomeJaRoute
   '/ko': typeof HomeKoRoute
@@ -2384,6 +2501,7 @@ export interface FileRoutesByTo {
   '/pricing': typeof PricingPricingRoute
   '/teams': typeof TeamsTeamsRoute
   '/agents/$templateId': typeof AgentsTemplateIdRoute
+  '/artifacts/$label': typeof ArtifactsLabelRoute
   '/billing/return': typeof BillingReturnRoute
   '/brand/$file': typeof BrandFileRoute
   '/compare/$slug': typeof CompareSlugRoute
@@ -2396,6 +2514,9 @@ export interface FileRoutesByTo {
   '/health/live': typeof HealthLiveRoute
   '/health/ready': typeof HealthReadyRoute
   '/marketplace/apps': typeof MarketplaceAppsRoute
+  '/mcp-sign-in/app': typeof McpSignInAppRoute
+  '/mcp-sign-in/web': typeof McpSignInWebRoute
+  '/mcp/install': typeof McpInstallRoute
   '/near/sign': typeof NearSignRoute
   '/near/signed': typeof NearSignedRoute
   '/news/$slug': typeof NewsSlugRoute
@@ -2423,6 +2544,7 @@ export interface FileRoutesByTo {
   '/es/contact': typeof ContactEsContactRoute
   '/fr/contact': typeof ContactFrContactRoute
   '/he/contact': typeof ContactHeContactRoute
+  '/id/contact': typeof ContactIdContactRoute
   '/it/contact': typeof ContactItContactRoute
   '/ja/contact': typeof ContactJaContactRoute
   '/ko/contact': typeof ContactKoContactRoute
@@ -2438,6 +2560,7 @@ export interface FileRoutesByTo {
   '/es/pricing': typeof PricingEsPricingRoute
   '/fr/pricing': typeof PricingFrPricingRoute
   '/he/pricing': typeof PricingHePricingRoute
+  '/id/pricing': typeof PricingIdPricingRoute
   '/it/pricing': typeof PricingItPricingRoute
   '/ja/pricing': typeof PricingJaPricingRoute
   '/ko/pricing': typeof PricingKoPricingRoute
@@ -2453,6 +2576,7 @@ export interface FileRoutesByTo {
   '/es/teams': typeof TeamsEsTeamsRoute
   '/fr/teams': typeof TeamsFrTeamsRoute
   '/he/teams': typeof TeamsHeTeamsRoute
+  '/id/teams': typeof TeamsIdTeamsRoute
   '/it/teams': typeof TeamsItTeamsRoute
   '/ja/teams': typeof TeamsJaTeamsRoute
   '/ko/teams': typeof TeamsKoTeamsRoute
@@ -2473,12 +2597,14 @@ export interface FileRoutesByTo {
   '/v1/agent-templates/mine': typeof V1AgentTemplatesMineRoute
   '/v1/app/minimum-version': typeof V1AppMinimumVersionRoute
   '/v1/auth/access-token': typeof V1AuthAccessTokenRoute
+  '/v1/auth/human-check': typeof V1AuthHumanCheckRoute
   '/v1/auth/logout': typeof V1AuthLogoutRoute
   '/v1/avatars/$userId': typeof V1AvatarsUserIdRoute
   '/v1/browser-extension/x-rules': typeof V1BrowserExtensionXRulesRoute
   '/v1/extension-sign-in/poll': typeof V1ExtensionSignInPollRoute
   '/v1/extension-sign-in/snooze': typeof V1ExtensionSignInSnoozeRoute
   '/v1/extension-sign-in/start': typeof V1ExtensionSignInStartRoute
+  '/v1/feedback/follow-up': typeof V1FeedbackFollowUpRoute
   '/v1/feedback/similar': typeof V1FeedbackSimilarRoute
   '/v1/feedback/withdraw': typeof V1FeedbackWithdrawRoute
   '/v1/github/installation-tokens': typeof V1GithubInstallationTokensRoute
@@ -2489,6 +2615,7 @@ export interface FileRoutesByTo {
   '/v1/me/avatar': typeof V1MeAvatarRoute
   '/v1/me/chat-color': typeof V1MeChatColorRoute
   '/v1/me/deletion': typeof V1MeDeletionRoute
+  '/v1/me/follow-ups': typeof V1MeFollowUpsRoute
   '/v1/me/profile': typeof V1MeProfileRoute
   '/v1/me/referrals': typeof V1MeReferralsRoute
   '/v1/me/server-usage': typeof V1MeServerUsageRoute
@@ -2538,6 +2665,7 @@ export interface FileRoutesByTo {
   '/v1/auth/email/start': typeof V1AuthEmailStartRoute
   '/v1/auth/email/verify': typeof V1AuthEmailVerifyRoute
   '/v1/email/resend/webhook': typeof V1EmailResendWebhookRoute
+  '/v1/email/ses/webhook': typeof V1EmailSesWebhookRoute
   '/v1/marketplace/agents/$agentId': typeof V1MarketplaceAgentsAgentIdRouteWithChildren
   '/v1/marketplace/agents/mine': typeof V1MarketplaceAgentsMineRoute
   '/v1/me/billing/details': typeof V1MeBillingDetailsRoute
@@ -2549,6 +2677,7 @@ export interface FileRoutesByTo {
   '/v1/me/credits/transfer': typeof V1MeCreditsTransferRoute
   '/v1/me/license/checkout': typeof V1MeLicenseCheckoutRoute
   '/v1/me/license/plan': typeof V1MeLicensePlanRoute
+  '/v1/me/license/reminder': typeof V1MeLicenseReminderRoute
   '/v1/me/license/renewal': typeof V1MeLicenseRenewalRoute
   '/v1/me/license/users': typeof V1MeLicenseUsersRoute
   '/v1/mobile-auth/company/exchange': typeof V1MobileAuthCompanyExchangeRoute
@@ -2629,6 +2758,7 @@ export interface FileRoutesByTo {
   '/v2/remote/hosts/$hostId/notification': typeof V2RemoteHostsHostIdNotificationRoute
   '/v2/remote/hosts/$hostId/owner-session': typeof V2RemoteHostsHostIdOwnerSessionRoute
   '/v2/remote/hosts/$hostId/owner-transfer': typeof V2RemoteHostsHostIdOwnerTransferRoute
+  '/v2/remote/hosts/$hostId/peer-ticket': typeof V2RemoteHostsHostIdPeerTicketRoute
   '/v2/remote/hosts/$hostId/revoke-credential': typeof V2RemoteHostsHostIdRevokeCredentialRoute
   '/v2/remote/hosts/$hostId/signal-homes': typeof V2RemoteHostsHostIdSignalHomesRoute
   '/v2/remote/hosts/$hostId/slack-disconnect': typeof V2RemoteHostsHostIdSlackDisconnectRoute
@@ -2679,6 +2809,7 @@ export interface FileRoutesById {
   '/commerciallicense': typeof CommerciallicenseRoute
   '/credits': typeof CreditsRoute
   '/dpa': typeof DpaRoute
+  '/human-check': typeof HumanCheckRoute
   '/join': typeof JoinRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/privacy': typeof PrivacyRoute
@@ -2688,12 +2819,14 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/jwks.json': typeof DotwellKnownJwksDotjsonRoute
+  '/.well-known/microsoft-identity-association.json': typeof DotwellKnownMicrosoftIdentityAssociationDotjsonRoute
   '/_contact/contact': typeof ContactContactRoute
   '/_home/ar': typeof HomeArRoute
   '/_home/de': typeof HomeDeRoute
   '/_home/es': typeof HomeEsRoute
   '/_home/fr': typeof HomeFrRoute
   '/_home/he': typeof HomeHeRoute
+  '/_home/id': typeof HomeIdRoute
   '/_home/it': typeof HomeItRoute
   '/_home/ja': typeof HomeJaRoute
   '/_home/ko': typeof HomeKoRoute
@@ -2707,6 +2840,7 @@ export interface FileRoutesById {
   '/_pricing/pricing': typeof PricingPricingRoute
   '/_teams/teams': typeof TeamsTeamsRoute
   '/agents/$templateId': typeof AgentsTemplateIdRoute
+  '/artifacts/$label': typeof ArtifactsLabelRoute
   '/billing/return': typeof BillingReturnRoute
   '/brand/$file': typeof BrandFileRoute
   '/compare/$slug': typeof CompareSlugRoute
@@ -2719,6 +2853,9 @@ export interface FileRoutesById {
   '/health/live': typeof HealthLiveRoute
   '/health/ready': typeof HealthReadyRoute
   '/marketplace/apps': typeof MarketplaceAppsRoute
+  '/mcp-sign-in/app': typeof McpSignInAppRoute
+  '/mcp-sign-in/web': typeof McpSignInWebRoute
+  '/mcp/install': typeof McpInstallRoute
   '/near/sign': typeof NearSignRoute
   '/near/signed': typeof NearSignedRoute
   '/news/$slug': typeof NewsSlugRoute
@@ -2747,6 +2884,7 @@ export interface FileRoutesById {
   '/_contact/es/contact': typeof ContactEsContactRoute
   '/_contact/fr/contact': typeof ContactFrContactRoute
   '/_contact/he/contact': typeof ContactHeContactRoute
+  '/_contact/id/contact': typeof ContactIdContactRoute
   '/_contact/it/contact': typeof ContactItContactRoute
   '/_contact/ja/contact': typeof ContactJaContactRoute
   '/_contact/ko/contact': typeof ContactKoContactRoute
@@ -2762,6 +2900,7 @@ export interface FileRoutesById {
   '/_pricing/es/pricing': typeof PricingEsPricingRoute
   '/_pricing/fr/pricing': typeof PricingFrPricingRoute
   '/_pricing/he/pricing': typeof PricingHePricingRoute
+  '/_pricing/id/pricing': typeof PricingIdPricingRoute
   '/_pricing/it/pricing': typeof PricingItPricingRoute
   '/_pricing/ja/pricing': typeof PricingJaPricingRoute
   '/_pricing/ko/pricing': typeof PricingKoPricingRoute
@@ -2777,6 +2916,7 @@ export interface FileRoutesById {
   '/_teams/es/teams': typeof TeamsEsTeamsRoute
   '/_teams/fr/teams': typeof TeamsFrTeamsRoute
   '/_teams/he/teams': typeof TeamsHeTeamsRoute
+  '/_teams/id/teams': typeof TeamsIdTeamsRoute
   '/_teams/it/teams': typeof TeamsItTeamsRoute
   '/_teams/ja/teams': typeof TeamsJaTeamsRoute
   '/_teams/ko/teams': typeof TeamsKoTeamsRoute
@@ -2797,12 +2937,14 @@ export interface FileRoutesById {
   '/v1/agent-templates/mine': typeof V1AgentTemplatesMineRoute
   '/v1/app/minimum-version': typeof V1AppMinimumVersionRoute
   '/v1/auth/access-token': typeof V1AuthAccessTokenRoute
+  '/v1/auth/human-check': typeof V1AuthHumanCheckRoute
   '/v1/auth/logout': typeof V1AuthLogoutRoute
   '/v1/avatars/$userId': typeof V1AvatarsUserIdRoute
   '/v1/browser-extension/x-rules': typeof V1BrowserExtensionXRulesRoute
   '/v1/extension-sign-in/poll': typeof V1ExtensionSignInPollRoute
   '/v1/extension-sign-in/snooze': typeof V1ExtensionSignInSnoozeRoute
   '/v1/extension-sign-in/start': typeof V1ExtensionSignInStartRoute
+  '/v1/feedback/follow-up': typeof V1FeedbackFollowUpRoute
   '/v1/feedback/similar': typeof V1FeedbackSimilarRoute
   '/v1/feedback/withdraw': typeof V1FeedbackWithdrawRoute
   '/v1/github/installation-tokens': typeof V1GithubInstallationTokensRoute
@@ -2813,6 +2955,7 @@ export interface FileRoutesById {
   '/v1/me/avatar': typeof V1MeAvatarRoute
   '/v1/me/chat-color': typeof V1MeChatColorRoute
   '/v1/me/deletion': typeof V1MeDeletionRoute
+  '/v1/me/follow-ups': typeof V1MeFollowUpsRoute
   '/v1/me/profile': typeof V1MeProfileRoute
   '/v1/me/referrals': typeof V1MeReferralsRoute
   '/v1/me/server-usage': typeof V1MeServerUsageRoute
@@ -2862,6 +3005,7 @@ export interface FileRoutesById {
   '/v1/auth/email/start': typeof V1AuthEmailStartRoute
   '/v1/auth/email/verify': typeof V1AuthEmailVerifyRoute
   '/v1/email/resend/webhook': typeof V1EmailResendWebhookRoute
+  '/v1/email/ses/webhook': typeof V1EmailSesWebhookRoute
   '/v1/marketplace/agents/$agentId': typeof V1MarketplaceAgentsAgentIdRouteWithChildren
   '/v1/marketplace/agents/mine': typeof V1MarketplaceAgentsMineRoute
   '/v1/me/billing/details': typeof V1MeBillingDetailsRoute
@@ -2873,6 +3017,7 @@ export interface FileRoutesById {
   '/v1/me/credits/transfer': typeof V1MeCreditsTransferRoute
   '/v1/me/license/checkout': typeof V1MeLicenseCheckoutRoute
   '/v1/me/license/plan': typeof V1MeLicensePlanRoute
+  '/v1/me/license/reminder': typeof V1MeLicenseReminderRoute
   '/v1/me/license/renewal': typeof V1MeLicenseRenewalRoute
   '/v1/me/license/users': typeof V1MeLicenseUsersRoute
   '/v1/mobile-auth/company/exchange': typeof V1MobileAuthCompanyExchangeRoute
@@ -2953,6 +3098,7 @@ export interface FileRoutesById {
   '/v2/remote/hosts/$hostId/notification': typeof V2RemoteHostsHostIdNotificationRoute
   '/v2/remote/hosts/$hostId/owner-session': typeof V2RemoteHostsHostIdOwnerSessionRoute
   '/v2/remote/hosts/$hostId/owner-transfer': typeof V2RemoteHostsHostIdOwnerTransferRoute
+  '/v2/remote/hosts/$hostId/peer-ticket': typeof V2RemoteHostsHostIdPeerTicketRoute
   '/v2/remote/hosts/$hostId/revoke-credential': typeof V2RemoteHostsHostIdRevokeCredentialRoute
   '/v2/remote/hosts/$hostId/signal-homes': typeof V2RemoteHostsHostIdSignalHomesRoute
   '/v2/remote/hosts/$hostId/slack-disconnect': typeof V2RemoteHostsHostIdSlackDisconnectRoute
@@ -3001,6 +3147,7 @@ export interface FileRouteTypes {
     | '/commerciallicense'
     | '/credits'
     | '/dpa'
+    | '/human-check'
     | '/join'
     | '/llms.txt'
     | '/privacy'
@@ -3010,12 +3157,14 @@ export interface FileRouteTypes {
     | '/terms'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/jwks.json'
+    | '/.well-known/microsoft-identity-association.json'
     | '/contact'
     | '/ar'
     | '/de'
     | '/es'
     | '/fr'
     | '/he'
+    | '/id'
     | '/it'
     | '/ja'
     | '/ko'
@@ -3029,6 +3178,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/teams'
     | '/agents/$templateId'
+    | '/artifacts/$label'
     | '/billing/return'
     | '/brand/$file'
     | '/compare/$slug'
@@ -3041,6 +3191,9 @@ export interface FileRouteTypes {
     | '/health/live'
     | '/health/ready'
     | '/marketplace/apps'
+    | '/mcp-sign-in/app'
+    | '/mcp-sign-in/web'
+    | '/mcp/install'
     | '/near/sign'
     | '/near/signed'
     | '/news/$slug'
@@ -3068,6 +3221,7 @@ export interface FileRouteTypes {
     | '/es/contact'
     | '/fr/contact'
     | '/he/contact'
+    | '/id/contact'
     | '/it/contact'
     | '/ja/contact'
     | '/ko/contact'
@@ -3083,6 +3237,7 @@ export interface FileRouteTypes {
     | '/es/pricing'
     | '/fr/pricing'
     | '/he/pricing'
+    | '/id/pricing'
     | '/it/pricing'
     | '/ja/pricing'
     | '/ko/pricing'
@@ -3098,6 +3253,7 @@ export interface FileRouteTypes {
     | '/es/teams'
     | '/fr/teams'
     | '/he/teams'
+    | '/id/teams'
     | '/it/teams'
     | '/ja/teams'
     | '/ko/teams'
@@ -3118,12 +3274,14 @@ export interface FileRouteTypes {
     | '/v1/agent-templates/mine'
     | '/v1/app/minimum-version'
     | '/v1/auth/access-token'
+    | '/v1/auth/human-check'
     | '/v1/auth/logout'
     | '/v1/avatars/$userId'
     | '/v1/browser-extension/x-rules'
     | '/v1/extension-sign-in/poll'
     | '/v1/extension-sign-in/snooze'
     | '/v1/extension-sign-in/start'
+    | '/v1/feedback/follow-up'
     | '/v1/feedback/similar'
     | '/v1/feedback/withdraw'
     | '/v1/github/installation-tokens'
@@ -3134,6 +3292,7 @@ export interface FileRouteTypes {
     | '/v1/me/avatar'
     | '/v1/me/chat-color'
     | '/v1/me/deletion'
+    | '/v1/me/follow-ups'
     | '/v1/me/profile'
     | '/v1/me/referrals'
     | '/v1/me/server-usage'
@@ -3183,6 +3342,7 @@ export interface FileRouteTypes {
     | '/v1/auth/email/start'
     | '/v1/auth/email/verify'
     | '/v1/email/resend/webhook'
+    | '/v1/email/ses/webhook'
     | '/v1/marketplace/agents/$agentId'
     | '/v1/marketplace/agents/mine'
     | '/v1/me/billing/details'
@@ -3194,6 +3354,7 @@ export interface FileRouteTypes {
     | '/v1/me/credits/transfer'
     | '/v1/me/license/checkout'
     | '/v1/me/license/plan'
+    | '/v1/me/license/reminder'
     | '/v1/me/license/renewal'
     | '/v1/me/license/users'
     | '/v1/mobile-auth/company/exchange'
@@ -3274,6 +3435,7 @@ export interface FileRouteTypes {
     | '/v2/remote/hosts/$hostId/notification'
     | '/v2/remote/hosts/$hostId/owner-session'
     | '/v2/remote/hosts/$hostId/owner-transfer'
+    | '/v2/remote/hosts/$hostId/peer-ticket'
     | '/v2/remote/hosts/$hostId/revoke-credential'
     | '/v2/remote/hosts/$hostId/signal-homes'
     | '/v2/remote/hosts/$hostId/slack-disconnect'
@@ -3320,6 +3482,7 @@ export interface FileRouteTypes {
     | '/commerciallicense'
     | '/credits'
     | '/dpa'
+    | '/human-check'
     | '/join'
     | '/llms.txt'
     | '/privacy'
@@ -3329,12 +3492,14 @@ export interface FileRouteTypes {
     | '/terms'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/jwks.json'
+    | '/.well-known/microsoft-identity-association.json'
     | '/contact'
     | '/ar'
     | '/de'
     | '/es'
     | '/fr'
     | '/he'
+    | '/id'
     | '/it'
     | '/ja'
     | '/ko'
@@ -3348,6 +3513,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/teams'
     | '/agents/$templateId'
+    | '/artifacts/$label'
     | '/billing/return'
     | '/brand/$file'
     | '/compare/$slug'
@@ -3360,6 +3526,9 @@ export interface FileRouteTypes {
     | '/health/live'
     | '/health/ready'
     | '/marketplace/apps'
+    | '/mcp-sign-in/app'
+    | '/mcp-sign-in/web'
+    | '/mcp/install'
     | '/near/sign'
     | '/near/signed'
     | '/news/$slug'
@@ -3387,6 +3556,7 @@ export interface FileRouteTypes {
     | '/es/contact'
     | '/fr/contact'
     | '/he/contact'
+    | '/id/contact'
     | '/it/contact'
     | '/ja/contact'
     | '/ko/contact'
@@ -3402,6 +3572,7 @@ export interface FileRouteTypes {
     | '/es/pricing'
     | '/fr/pricing'
     | '/he/pricing'
+    | '/id/pricing'
     | '/it/pricing'
     | '/ja/pricing'
     | '/ko/pricing'
@@ -3417,6 +3588,7 @@ export interface FileRouteTypes {
     | '/es/teams'
     | '/fr/teams'
     | '/he/teams'
+    | '/id/teams'
     | '/it/teams'
     | '/ja/teams'
     | '/ko/teams'
@@ -3437,12 +3609,14 @@ export interface FileRouteTypes {
     | '/v1/agent-templates/mine'
     | '/v1/app/minimum-version'
     | '/v1/auth/access-token'
+    | '/v1/auth/human-check'
     | '/v1/auth/logout'
     | '/v1/avatars/$userId'
     | '/v1/browser-extension/x-rules'
     | '/v1/extension-sign-in/poll'
     | '/v1/extension-sign-in/snooze'
     | '/v1/extension-sign-in/start'
+    | '/v1/feedback/follow-up'
     | '/v1/feedback/similar'
     | '/v1/feedback/withdraw'
     | '/v1/github/installation-tokens'
@@ -3453,6 +3627,7 @@ export interface FileRouteTypes {
     | '/v1/me/avatar'
     | '/v1/me/chat-color'
     | '/v1/me/deletion'
+    | '/v1/me/follow-ups'
     | '/v1/me/profile'
     | '/v1/me/referrals'
     | '/v1/me/server-usage'
@@ -3502,6 +3677,7 @@ export interface FileRouteTypes {
     | '/v1/auth/email/start'
     | '/v1/auth/email/verify'
     | '/v1/email/resend/webhook'
+    | '/v1/email/ses/webhook'
     | '/v1/marketplace/agents/$agentId'
     | '/v1/marketplace/agents/mine'
     | '/v1/me/billing/details'
@@ -3513,6 +3689,7 @@ export interface FileRouteTypes {
     | '/v1/me/credits/transfer'
     | '/v1/me/license/checkout'
     | '/v1/me/license/plan'
+    | '/v1/me/license/reminder'
     | '/v1/me/license/renewal'
     | '/v1/me/license/users'
     | '/v1/mobile-auth/company/exchange'
@@ -3593,6 +3770,7 @@ export interface FileRouteTypes {
     | '/v2/remote/hosts/$hostId/notification'
     | '/v2/remote/hosts/$hostId/owner-session'
     | '/v2/remote/hosts/$hostId/owner-transfer'
+    | '/v2/remote/hosts/$hostId/peer-ticket'
     | '/v2/remote/hosts/$hostId/revoke-credential'
     | '/v2/remote/hosts/$hostId/signal-homes'
     | '/v2/remote/hosts/$hostId/slack-disconnect'
@@ -3642,6 +3820,7 @@ export interface FileRouteTypes {
     | '/commerciallicense'
     | '/credits'
     | '/dpa'
+    | '/human-check'
     | '/join'
     | '/llms.txt'
     | '/privacy'
@@ -3651,12 +3830,14 @@ export interface FileRouteTypes {
     | '/terms'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/jwks.json'
+    | '/.well-known/microsoft-identity-association.json'
     | '/_contact/contact'
     | '/_home/ar'
     | '/_home/de'
     | '/_home/es'
     | '/_home/fr'
     | '/_home/he'
+    | '/_home/id'
     | '/_home/it'
     | '/_home/ja'
     | '/_home/ko'
@@ -3670,6 +3851,7 @@ export interface FileRouteTypes {
     | '/_pricing/pricing'
     | '/_teams/teams'
     | '/agents/$templateId'
+    | '/artifacts/$label'
     | '/billing/return'
     | '/brand/$file'
     | '/compare/$slug'
@@ -3682,6 +3864,9 @@ export interface FileRouteTypes {
     | '/health/live'
     | '/health/ready'
     | '/marketplace/apps'
+    | '/mcp-sign-in/app'
+    | '/mcp-sign-in/web'
+    | '/mcp/install'
     | '/near/sign'
     | '/near/signed'
     | '/news/$slug'
@@ -3710,6 +3895,7 @@ export interface FileRouteTypes {
     | '/_contact/es/contact'
     | '/_contact/fr/contact'
     | '/_contact/he/contact'
+    | '/_contact/id/contact'
     | '/_contact/it/contact'
     | '/_contact/ja/contact'
     | '/_contact/ko/contact'
@@ -3725,6 +3911,7 @@ export interface FileRouteTypes {
     | '/_pricing/es/pricing'
     | '/_pricing/fr/pricing'
     | '/_pricing/he/pricing'
+    | '/_pricing/id/pricing'
     | '/_pricing/it/pricing'
     | '/_pricing/ja/pricing'
     | '/_pricing/ko/pricing'
@@ -3740,6 +3927,7 @@ export interface FileRouteTypes {
     | '/_teams/es/teams'
     | '/_teams/fr/teams'
     | '/_teams/he/teams'
+    | '/_teams/id/teams'
     | '/_teams/it/teams'
     | '/_teams/ja/teams'
     | '/_teams/ko/teams'
@@ -3760,12 +3948,14 @@ export interface FileRouteTypes {
     | '/v1/agent-templates/mine'
     | '/v1/app/minimum-version'
     | '/v1/auth/access-token'
+    | '/v1/auth/human-check'
     | '/v1/auth/logout'
     | '/v1/avatars/$userId'
     | '/v1/browser-extension/x-rules'
     | '/v1/extension-sign-in/poll'
     | '/v1/extension-sign-in/snooze'
     | '/v1/extension-sign-in/start'
+    | '/v1/feedback/follow-up'
     | '/v1/feedback/similar'
     | '/v1/feedback/withdraw'
     | '/v1/github/installation-tokens'
@@ -3776,6 +3966,7 @@ export interface FileRouteTypes {
     | '/v1/me/avatar'
     | '/v1/me/chat-color'
     | '/v1/me/deletion'
+    | '/v1/me/follow-ups'
     | '/v1/me/profile'
     | '/v1/me/referrals'
     | '/v1/me/server-usage'
@@ -3825,6 +4016,7 @@ export interface FileRouteTypes {
     | '/v1/auth/email/start'
     | '/v1/auth/email/verify'
     | '/v1/email/resend/webhook'
+    | '/v1/email/ses/webhook'
     | '/v1/marketplace/agents/$agentId'
     | '/v1/marketplace/agents/mine'
     | '/v1/me/billing/details'
@@ -3836,6 +4028,7 @@ export interface FileRouteTypes {
     | '/v1/me/credits/transfer'
     | '/v1/me/license/checkout'
     | '/v1/me/license/plan'
+    | '/v1/me/license/reminder'
     | '/v1/me/license/renewal'
     | '/v1/me/license/users'
     | '/v1/mobile-auth/company/exchange'
@@ -3916,6 +4109,7 @@ export interface FileRouteTypes {
     | '/v2/remote/hosts/$hostId/notification'
     | '/v2/remote/hosts/$hostId/owner-session'
     | '/v2/remote/hosts/$hostId/owner-transfer'
+    | '/v2/remote/hosts/$hostId/peer-ticket'
     | '/v2/remote/hosts/$hostId/revoke-credential'
     | '/v2/remote/hosts/$hostId/signal-homes'
     | '/v2/remote/hosts/$hostId/slack-disconnect'
@@ -3966,6 +4160,7 @@ export interface RootRouteChildren {
   CommerciallicenseRoute: typeof CommerciallicenseRoute
   CreditsRoute: typeof CreditsRoute
   DpaRoute: typeof DpaRoute
+  HumanCheckRoute: typeof HumanCheckRoute
   JoinRoute: typeof JoinRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -3975,7 +4170,9 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   DotwellKnownJwksDotjsonRoute: typeof DotwellKnownJwksDotjsonRoute
+  DotwellKnownMicrosoftIdentityAssociationDotjsonRoute: typeof DotwellKnownMicrosoftIdentityAssociationDotjsonRoute
   AgentsTemplateIdRoute: typeof AgentsTemplateIdRoute
+  ArtifactsLabelRoute: typeof ArtifactsLabelRoute
   BillingReturnRoute: typeof BillingReturnRoute
   BrandFileRoute: typeof BrandFileRoute
   CompareSlugRoute: typeof CompareSlugRoute
@@ -3988,6 +4185,9 @@ export interface RootRouteChildren {
   HealthLiveRoute: typeof HealthLiveRoute
   HealthReadyRoute: typeof HealthReadyRoute
   MarketplaceAppsRoute: typeof MarketplaceAppsRoute
+  McpSignInAppRoute: typeof McpSignInAppRoute
+  McpSignInWebRoute: typeof McpSignInWebRoute
+  McpInstallRoute: typeof McpInstallRoute
   NearSignRoute: typeof NearSignRoute
   NearSignedRoute: typeof NearSignedRoute
   NewsSlugRoute: typeof NewsSlugRoute
@@ -4020,6 +4220,7 @@ export interface RootRouteChildren {
   V1AgentTemplatesMineRoute: typeof V1AgentTemplatesMineRoute
   V1AppMinimumVersionRoute: typeof V1AppMinimumVersionRoute
   V1AuthAccessTokenRoute: typeof V1AuthAccessTokenRoute
+  V1AuthHumanCheckRoute: typeof V1AuthHumanCheckRoute
   V1AuthLogoutRoute: typeof V1AuthLogoutRoute
   V1AvatarsUserIdRoute: typeof V1AvatarsUserIdRoute
   V1BrowserExtensionXRulesRoute: typeof V1BrowserExtensionXRulesRoute
@@ -4073,6 +4274,7 @@ export interface RootRouteChildren {
   V1AuthEmailStartRoute: typeof V1AuthEmailStartRoute
   V1AuthEmailVerifyRoute: typeof V1AuthEmailVerifyRoute
   V1EmailResendWebhookRoute: typeof V1EmailResendWebhookRoute
+  V1EmailSesWebhookRoute: typeof V1EmailSesWebhookRoute
   V1MarketplaceAgentsAgentIdRoute: typeof V1MarketplaceAgentsAgentIdRouteWithChildren
   V1MarketplaceAgentsMineRoute: typeof V1MarketplaceAgentsMineRoute
   V1MobileAuthCompanyExchangeRoute: typeof V1MobileAuthCompanyExchangeRoute
@@ -4137,6 +4339,7 @@ export interface RootRouteChildren {
   V2RemoteHostsHostIdNotificationRoute: typeof V2RemoteHostsHostIdNotificationRoute
   V2RemoteHostsHostIdOwnerSessionRoute: typeof V2RemoteHostsHostIdOwnerSessionRoute
   V2RemoteHostsHostIdOwnerTransferRoute: typeof V2RemoteHostsHostIdOwnerTransferRoute
+  V2RemoteHostsHostIdPeerTicketRoute: typeof V2RemoteHostsHostIdPeerTicketRoute
   V2RemoteHostsHostIdRevokeCredentialRoute: typeof V2RemoteHostsHostIdRevokeCredentialRoute
   V2RemoteHostsHostIdSignalHomesRoute: typeof V2RemoteHostsHostIdSignalHomesRoute
   V2RemoteHostsHostIdSlackDisconnectRoute: typeof V2RemoteHostsHostIdSlackDisconnectRoute
@@ -4269,6 +4472,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof DpaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/human-check': {
+      id: '/human-check'
+      path: '/human-check'
+      fullPath: '/human-check'
+      preLoaderRoute: typeof HumanCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/join': {
       id: '/join'
       path: '/join'
@@ -4332,6 +4542,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof DotwellKnownJwksDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/microsoft-identity-association.json': {
+      id: '/.well-known/microsoft-identity-association.json'
+      path: '/.well-known/microsoft-identity-association.json'
+      fullPath: '/.well-known/microsoft-identity-association.json'
+      preLoaderRoute: typeof DotwellKnownMicrosoftIdentityAssociationDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_contact/contact': {
       id: '/_contact/contact'
       path: '/contact'
@@ -4379,6 +4596,13 @@ declare module '@tanstack/solid-router' {
       path: '/he'
       fullPath: '/he'
       preLoaderRoute: typeof HomeHeRouteImport
+      parentRoute: typeof HomeRoute
+    }
+    '/_home/id': {
+      id: '/_home/id'
+      path: '/id'
+      fullPath: '/id'
+      preLoaderRoute: typeof HomeIdRouteImport
       parentRoute: typeof HomeRoute
     }
     '/_home/it': {
@@ -4470,6 +4694,13 @@ declare module '@tanstack/solid-router' {
       path: '/agents/$templateId'
       fullPath: '/agents/$templateId'
       preLoaderRoute: typeof AgentsTemplateIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/artifacts/$label': {
+      id: '/artifacts/$label'
+      path: '/artifacts/$label'
+      fullPath: '/artifacts/$label'
+      preLoaderRoute: typeof ArtifactsLabelRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/billing/return': {
@@ -4589,6 +4820,27 @@ declare module '@tanstack/solid-router' {
       path: '/marketplace/apps'
       fullPath: '/marketplace/apps'
       preLoaderRoute: typeof MarketplaceAppsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp-sign-in/app': {
+      id: '/mcp-sign-in/app'
+      path: '/mcp-sign-in/app'
+      fullPath: '/mcp-sign-in/app'
+      preLoaderRoute: typeof McpSignInAppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp-sign-in/web': {
+      id: '/mcp-sign-in/web'
+      path: '/mcp-sign-in/web'
+      fullPath: '/mcp-sign-in/web'
+      preLoaderRoute: typeof McpSignInWebRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp/install': {
+      id: '/mcp/install'
+      path: '/mcp/install'
+      fullPath: '/mcp/install'
+      preLoaderRoute: typeof McpInstallRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/near/sign': {
@@ -4745,6 +4997,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ContactHeContactRouteImport
       parentRoute: typeof ContactRoute
     }
+    '/_contact/id/contact': {
+      id: '/_contact/id/contact'
+      path: '/id/contact'
+      fullPath: '/id/contact'
+      preLoaderRoute: typeof ContactIdContactRouteImport
+      parentRoute: typeof ContactRoute
+    }
     '/_contact/it/contact': {
       id: '/_contact/it/contact'
       path: '/it/contact'
@@ -4850,6 +5109,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof PricingHePricingRouteImport
       parentRoute: typeof PricingRoute
     }
+    '/_pricing/id/pricing': {
+      id: '/_pricing/id/pricing'
+      path: '/id/pricing'
+      fullPath: '/id/pricing'
+      preLoaderRoute: typeof PricingIdPricingRouteImport
+      parentRoute: typeof PricingRoute
+    }
     '/_pricing/it/pricing': {
       id: '/_pricing/it/pricing'
       path: '/it/pricing'
@@ -4953,6 +5219,13 @@ declare module '@tanstack/solid-router' {
       path: '/he/teams'
       fullPath: '/he/teams'
       preLoaderRoute: typeof TeamsHeTeamsRouteImport
+      parentRoute: typeof TeamsRoute
+    }
+    '/_teams/id/teams': {
+      id: '/_teams/id/teams'
+      path: '/id/teams'
+      fullPath: '/id/teams'
+      preLoaderRoute: typeof TeamsIdTeamsRouteImport
       parentRoute: typeof TeamsRoute
     }
     '/_teams/it/teams': {
@@ -5109,6 +5382,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof V1AuthAccessTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/auth/human-check': {
+      id: '/v1/auth/human-check'
+      path: '/v1/auth/human-check'
+      fullPath: '/v1/auth/human-check'
+      preLoaderRoute: typeof V1AuthHumanCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v1/auth/logout': {
       id: '/v1/auth/logout'
       path: '/v1/auth/logout'
@@ -5150,6 +5430,13 @@ declare module '@tanstack/solid-router' {
       fullPath: '/v1/extension-sign-in/start'
       preLoaderRoute: typeof V1ExtensionSignInStartRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/v1/feedback/follow-up': {
+      id: '/v1/feedback/follow-up'
+      path: '/follow-up'
+      fullPath: '/v1/feedback/follow-up'
+      preLoaderRoute: typeof V1FeedbackFollowUpRouteImport
+      parentRoute: typeof V1FeedbackRoute
     }
     '/v1/feedback/similar': {
       id: '/v1/feedback/similar'
@@ -5219,6 +5506,13 @@ declare module '@tanstack/solid-router' {
       path: '/deletion'
       fullPath: '/v1/me/deletion'
       preLoaderRoute: typeof V1MeDeletionRouteImport
+      parentRoute: typeof V1MeRoute
+    }
+    '/v1/me/follow-ups': {
+      id: '/v1/me/follow-ups'
+      path: '/follow-ups'
+      fullPath: '/v1/me/follow-ups'
+      preLoaderRoute: typeof V1MeFollowUpsRouteImport
       parentRoute: typeof V1MeRoute
     }
     '/v1/me/profile': {
@@ -5557,6 +5851,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof V1EmailResendWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/email/ses/webhook': {
+      id: '/v1/email/ses/webhook'
+      path: '/v1/email/ses/webhook'
+      fullPath: '/v1/email/ses/webhook'
+      preLoaderRoute: typeof V1EmailSesWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v1/extension-sign-in/requests/': {
       id: '/v1/extension-sign-in/requests/'
       path: '/v1/extension-sign-in/requests'
@@ -5667,6 +5968,13 @@ declare module '@tanstack/solid-router' {
       path: '/license/plan'
       fullPath: '/v1/me/license/plan'
       preLoaderRoute: typeof V1MeLicensePlanRouteImport
+      parentRoute: typeof V1MeRoute
+    }
+    '/v1/me/license/reminder': {
+      id: '/v1/me/license/reminder'
+      path: '/license/reminder'
+      fullPath: '/v1/me/license/reminder'
+      preLoaderRoute: typeof V1MeLicenseReminderRouteImport
       parentRoute: typeof V1MeRoute
     }
     '/v1/me/license/renewal': {
@@ -6215,6 +6523,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof V2RemoteHostsHostIdOwnerTransferRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v2/remote/hosts/$hostId/peer-ticket': {
+      id: '/v2/remote/hosts/$hostId/peer-ticket'
+      path: '/v2/remote/hosts/$hostId/peer-ticket'
+      fullPath: '/v2/remote/hosts/$hostId/peer-ticket'
+      preLoaderRoute: typeof V2RemoteHostsHostIdPeerTicketRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v2/remote/hosts/$hostId/revoke-credential': {
       id: '/v2/remote/hosts/$hostId/revoke-credential'
       path: '/v2/remote/hosts/$hostId/revoke-credential'
@@ -6428,6 +6743,7 @@ interface ContactRouteChildren {
   ContactEsContactRoute: typeof ContactEsContactRoute
   ContactFrContactRoute: typeof ContactFrContactRoute
   ContactHeContactRoute: typeof ContactHeContactRoute
+  ContactIdContactRoute: typeof ContactIdContactRoute
   ContactItContactRoute: typeof ContactItContactRoute
   ContactJaContactRoute: typeof ContactJaContactRoute
   ContactKoContactRoute: typeof ContactKoContactRoute
@@ -6447,6 +6763,7 @@ const ContactRouteChildren: ContactRouteChildren = {
   ContactEsContactRoute: ContactEsContactRoute,
   ContactFrContactRoute: ContactFrContactRoute,
   ContactHeContactRoute: ContactHeContactRoute,
+  ContactIdContactRoute: ContactIdContactRoute,
   ContactItContactRoute: ContactItContactRoute,
   ContactJaContactRoute: ContactJaContactRoute,
   ContactKoContactRoute: ContactKoContactRoute,
@@ -6468,6 +6785,7 @@ interface HomeRouteChildren {
   HomeEsRoute: typeof HomeEsRoute
   HomeFrRoute: typeof HomeFrRoute
   HomeHeRoute: typeof HomeHeRoute
+  HomeIdRoute: typeof HomeIdRoute
   HomeItRoute: typeof HomeItRoute
   HomeJaRoute: typeof HomeJaRoute
   HomeKoRoute: typeof HomeKoRoute
@@ -6487,6 +6805,7 @@ const HomeRouteChildren: HomeRouteChildren = {
   HomeEsRoute: HomeEsRoute,
   HomeFrRoute: HomeFrRoute,
   HomeHeRoute: HomeHeRoute,
+  HomeIdRoute: HomeIdRoute,
   HomeItRoute: HomeItRoute,
   HomeJaRoute: HomeJaRoute,
   HomeKoRoute: HomeKoRoute,
@@ -6509,6 +6828,7 @@ interface PricingRouteChildren {
   PricingEsPricingRoute: typeof PricingEsPricingRoute
   PricingFrPricingRoute: typeof PricingFrPricingRoute
   PricingHePricingRoute: typeof PricingHePricingRoute
+  PricingIdPricingRoute: typeof PricingIdPricingRoute
   PricingItPricingRoute: typeof PricingItPricingRoute
   PricingJaPricingRoute: typeof PricingJaPricingRoute
   PricingKoPricingRoute: typeof PricingKoPricingRoute
@@ -6528,6 +6848,7 @@ const PricingRouteChildren: PricingRouteChildren = {
   PricingEsPricingRoute: PricingEsPricingRoute,
   PricingFrPricingRoute: PricingFrPricingRoute,
   PricingHePricingRoute: PricingHePricingRoute,
+  PricingIdPricingRoute: PricingIdPricingRoute,
   PricingItPricingRoute: PricingItPricingRoute,
   PricingJaPricingRoute: PricingJaPricingRoute,
   PricingKoPricingRoute: PricingKoPricingRoute,
@@ -6550,6 +6871,7 @@ interface TeamsRouteChildren {
   TeamsEsTeamsRoute: typeof TeamsEsTeamsRoute
   TeamsFrTeamsRoute: typeof TeamsFrTeamsRoute
   TeamsHeTeamsRoute: typeof TeamsHeTeamsRoute
+  TeamsIdTeamsRoute: typeof TeamsIdTeamsRoute
   TeamsItTeamsRoute: typeof TeamsItTeamsRoute
   TeamsJaTeamsRoute: typeof TeamsJaTeamsRoute
   TeamsKoTeamsRoute: typeof TeamsKoTeamsRoute
@@ -6569,6 +6891,7 @@ const TeamsRouteChildren: TeamsRouteChildren = {
   TeamsEsTeamsRoute: TeamsEsTeamsRoute,
   TeamsFrTeamsRoute: TeamsFrTeamsRoute,
   TeamsHeTeamsRoute: TeamsHeTeamsRoute,
+  TeamsIdTeamsRoute: TeamsIdTeamsRoute,
   TeamsItTeamsRoute: TeamsItTeamsRoute,
   TeamsJaTeamsRoute: TeamsJaTeamsRoute,
   TeamsKoTeamsRoute: TeamsKoTeamsRoute,
@@ -6584,11 +6907,13 @@ const TeamsRouteChildren: TeamsRouteChildren = {
 const TeamsRouteWithChildren = TeamsRoute._addFileChildren(TeamsRouteChildren)
 
 interface V1FeedbackRouteChildren {
+  V1FeedbackFollowUpRoute: typeof V1FeedbackFollowUpRoute
   V1FeedbackSimilarRoute: typeof V1FeedbackSimilarRoute
   V1FeedbackWithdrawRoute: typeof V1FeedbackWithdrawRoute
 }
 
 const V1FeedbackRouteChildren: V1FeedbackRouteChildren = {
+  V1FeedbackFollowUpRoute: V1FeedbackFollowUpRoute,
   V1FeedbackSimilarRoute: V1FeedbackSimilarRoute,
   V1FeedbackWithdrawRoute: V1FeedbackWithdrawRoute,
 }
@@ -6603,6 +6928,7 @@ interface V1MeRouteChildren {
   V1MeAvatarRoute: typeof V1MeAvatarRoute
   V1MeChatColorRoute: typeof V1MeChatColorRoute
   V1MeDeletionRoute: typeof V1MeDeletionRoute
+  V1MeFollowUpsRoute: typeof V1MeFollowUpsRoute
   V1MeProfileRoute: typeof V1MeProfileRoute
   V1MeReferralsRoute: typeof V1MeReferralsRoute
   V1MeServerUsageRoute: typeof V1MeServerUsageRoute
@@ -6615,6 +6941,7 @@ interface V1MeRouteChildren {
   V1MeCreditsTransferRoute: typeof V1MeCreditsTransferRoute
   V1MeLicenseCheckoutRoute: typeof V1MeLicenseCheckoutRoute
   V1MeLicensePlanRoute: typeof V1MeLicensePlanRoute
+  V1MeLicenseReminderRoute: typeof V1MeLicenseReminderRoute
   V1MeLicenseRenewalRoute: typeof V1MeLicenseRenewalRoute
   V1MeLicenseUsersRoute: typeof V1MeLicenseUsersRoute
   V1MeBillingIndexRoute: typeof V1MeBillingIndexRoute
@@ -6631,6 +6958,7 @@ const V1MeRouteChildren: V1MeRouteChildren = {
   V1MeAvatarRoute: V1MeAvatarRoute,
   V1MeChatColorRoute: V1MeChatColorRoute,
   V1MeDeletionRoute: V1MeDeletionRoute,
+  V1MeFollowUpsRoute: V1MeFollowUpsRoute,
   V1MeProfileRoute: V1MeProfileRoute,
   V1MeReferralsRoute: V1MeReferralsRoute,
   V1MeServerUsageRoute: V1MeServerUsageRoute,
@@ -6643,6 +6971,7 @@ const V1MeRouteChildren: V1MeRouteChildren = {
   V1MeCreditsTransferRoute: V1MeCreditsTransferRoute,
   V1MeLicenseCheckoutRoute: V1MeLicenseCheckoutRoute,
   V1MeLicensePlanRoute: V1MeLicensePlanRoute,
+  V1MeLicenseReminderRoute: V1MeLicenseReminderRoute,
   V1MeLicenseRenewalRoute: V1MeLicenseRenewalRoute,
   V1MeLicenseUsersRoute: V1MeLicenseUsersRoute,
   V1MeBillingIndexRoute: V1MeBillingIndexRoute,
@@ -6787,6 +7116,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommerciallicenseRoute: CommerciallicenseRoute,
   CreditsRoute: CreditsRoute,
   DpaRoute: DpaRoute,
+  HumanCheckRoute: HumanCheckRoute,
   JoinRoute: JoinRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   PrivacyRoute: PrivacyRoute,
@@ -6797,7 +7127,10 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAppleAppSiteAssociationRoute:
     DotwellKnownAppleAppSiteAssociationRoute,
   DotwellKnownJwksDotjsonRoute: DotwellKnownJwksDotjsonRoute,
+  DotwellKnownMicrosoftIdentityAssociationDotjsonRoute:
+    DotwellKnownMicrosoftIdentityAssociationDotjsonRoute,
   AgentsTemplateIdRoute: AgentsTemplateIdRoute,
+  ArtifactsLabelRoute: ArtifactsLabelRoute,
   BillingReturnRoute: BillingReturnRoute,
   BrandFileRoute: BrandFileRoute,
   CompareSlugRoute: CompareSlugRoute,
@@ -6810,6 +7143,9 @@ const rootRouteChildren: RootRouteChildren = {
   HealthLiveRoute: HealthLiveRoute,
   HealthReadyRoute: HealthReadyRoute,
   MarketplaceAppsRoute: MarketplaceAppsRoute,
+  McpSignInAppRoute: McpSignInAppRoute,
+  McpSignInWebRoute: McpSignInWebRoute,
+  McpInstallRoute: McpInstallRoute,
   NearSignRoute: NearSignRoute,
   NearSignedRoute: NearSignedRoute,
   NewsSlugRoute: NewsSlugRoute,
@@ -6842,6 +7178,7 @@ const rootRouteChildren: RootRouteChildren = {
   V1AgentTemplatesMineRoute: V1AgentTemplatesMineRoute,
   V1AppMinimumVersionRoute: V1AppMinimumVersionRoute,
   V1AuthAccessTokenRoute: V1AuthAccessTokenRoute,
+  V1AuthHumanCheckRoute: V1AuthHumanCheckRoute,
   V1AuthLogoutRoute: V1AuthLogoutRoute,
   V1AvatarsUserIdRoute: V1AvatarsUserIdRoute,
   V1BrowserExtensionXRulesRoute: V1BrowserExtensionXRulesRoute,
@@ -6895,6 +7232,7 @@ const rootRouteChildren: RootRouteChildren = {
   V1AuthEmailStartRoute: V1AuthEmailStartRoute,
   V1AuthEmailVerifyRoute: V1AuthEmailVerifyRoute,
   V1EmailResendWebhookRoute: V1EmailResendWebhookRoute,
+  V1EmailSesWebhookRoute: V1EmailSesWebhookRoute,
   V1MarketplaceAgentsAgentIdRoute: V1MarketplaceAgentsAgentIdRouteWithChildren,
   V1MarketplaceAgentsMineRoute: V1MarketplaceAgentsMineRoute,
   V1MobileAuthCompanyExchangeRoute: V1MobileAuthCompanyExchangeRoute,
@@ -6967,6 +7305,7 @@ const rootRouteChildren: RootRouteChildren = {
   V2RemoteHostsHostIdNotificationRoute: V2RemoteHostsHostIdNotificationRoute,
   V2RemoteHostsHostIdOwnerSessionRoute: V2RemoteHostsHostIdOwnerSessionRoute,
   V2RemoteHostsHostIdOwnerTransferRoute: V2RemoteHostsHostIdOwnerTransferRoute,
+  V2RemoteHostsHostIdPeerTicketRoute: V2RemoteHostsHostIdPeerTicketRoute,
   V2RemoteHostsHostIdRevokeCredentialRoute:
     V2RemoteHostsHostIdRevokeCredentialRoute,
   V2RemoteHostsHostIdSignalHomesRoute: V2RemoteHostsHostIdSignalHomesRoute,

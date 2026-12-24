@@ -67,6 +67,20 @@ export const messages = {
   "connector.github.disconnectEffectKeptHost": "チャット、ファイル、エージェントのメモリーは {host} に残ります。",
   "connector.github.keepConnected": "接続を維持",
   "connector.github.close": "閉じる",
+  "connector.github.accountsTitle": "アカウント",
+  "connector.github.accountsDescription":
+    "エージェントは各リポジトリにアクセスできるアカウントを使います。最初のアカウントが既定です。",
+  "connector.github.addAccount": "アカウントを追加",
+  "connector.github.addAccountHint":
+    "ブラウザで GitHub が開きました。追加するアカウントでサインインしてから、コードを入力してください。",
+  "connector.github.removeAccount": "削除",
+  "connector.github.removeAccountLabel": "@{login} を削除",
+  "connector.github.removeAccountConfirmTitle": "@{login} を削除しますか？",
+  "connector.github.removeAccountConfirmDescription":
+    "エージェントは @{login} だけがアクセスできるリポジトリを使えなくなります。ほかの GitHub アカウントは接続したままです。",
+  "connector.github.disconnectAllDescription":
+    "切断すると、このコンピューターからすべての GitHub アカウントが削除されます。",
+  "connector.github.disconnectAllDescriptionHost": "切断すると、{host} からすべての GitHub アカウントが削除されます。",
   "connector.dangerZone": "危険な操作",
   "connector.statusUnknown": "不明",
   "connector.readFailed": "OpenBot はこの接続の状態を読み取れませんでした。",
@@ -331,12 +345,14 @@ export const messages = {
     "WhatsApp の番号をこのサーバーにリンクします。WhatsApp Orchestrator が適切なエージェントに依頼して回答します。",
   "connector.whatsapp.statusConnected": "接続済み",
   "connector.whatsapp.statusAttention": "対応が必要",
+  "connector.whatsapp.statusReconnecting": "再接続中",
   "connector.whatsapp.summaryConnected": {
     other: "番号 {count} 件 · WhatsApp Orchestrator が回答します",
   },
   "connector.whatsapp.summaryNoAgent": {
     other: "番号 {count} 件 · 回答するエージェントはまだいません",
   },
+  "connector.whatsapp.summaryReconnecting": "OpenBot が WhatsApp に再接続しています",
   "connector.whatsapp.attentionTitle": {
     other: "{count} 件の番号に対応が必要です",
   },
@@ -355,6 +371,8 @@ export const messages = {
     "WhatsApp がこのサーバーをリンク済みデバイスから削除しました。番号をもう一度リンクしてください。",
   "connector.whatsapp.helpError":
     "OpenBot はこの番号で WhatsApp に接続できません。再接続するか、番号を切断してください。",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot は WhatsApp との接続が切れたため、自動で再接続しています。エージェントの投稿は数分間待機します。",
   "connector.whatsapp.helpKeysUnreadable":
     "OpenBot はこの番号の保存済みキーを読み取れません。番号をもう一度リンクしてください。",
   "connector.whatsapp.retryAt": "WhatsApp から待機するよう求められました。{time} に再試行します。",
@@ -378,6 +396,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "ステータスのリアクション",
   "connector.whatsapp.statusReactionsDescription":
     "メッセージが届くと OpenBot が 👀 で、回答の準備ができると ✅ でリアクションします。リアクションを送信しないにはオフにしてください。",
+  "connector.whatsapp.privateGroupFailures": "グループでの失敗を自分だけに通知",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot は通知、グループ名、時刻を「自分にメッセージ」に送信します。グループには通知も ❌ のリアクションも送りません。",
+  "connector.whatsapp.failureLanguage": "通知の言語",
   "connector.whatsapp.orchestratorTitle": "WhatsApp Orchestrator",
   "connector.whatsapp.orchestratorDescription":
     "このエージェントは、リンクしたすべての番号から OpenBot 宛てのメッセージを受け取ります。短いものには自分で回答し、その他の作業は適切なエージェントに任せて、WhatsApp で回答します。",
@@ -476,11 +498,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "追加済み",
   "connector.whatsapp.requestsTitle": "{number} へのリクエスト",
   "connector.whatsapp.requestsDescription":
-    "これらの人はこの番号に書き込み、コードを受け取りました。同じコードをあなたに伝えた人だけを承認してください。",
+    "これらの人はこの番号に書き込み、コードを受け取りました。同じコードをあなたに伝えた人だけを承認してください。リクエストを拒否しても、その人はもう一度書き込んで新しいコードを受け取れます。",
   "connector.whatsapp.requestsEmpty": "リクエストはありません。",
   "connector.whatsapp.requestDetail": "コード {code} · {number}",
   "connector.whatsapp.approve": "承認",
   "connector.whatsapp.deny": "拒否",
+  "connector.whatsapp.deniedToast": "{name} のリクエストを拒否しました",
+  "connector.whatsapp.deniedToastDetail": "この人がもう一度書き込むと、ここに新しいリクエストが表示されます。",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "専用の 1Password 保管庫をサービスアカウント経由で OpenBot と共有すると、エージェントが OpenBot のブラウザーでサイトにサインインできます。",

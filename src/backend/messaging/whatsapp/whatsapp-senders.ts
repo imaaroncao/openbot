@@ -1,10 +1,11 @@
 import { randomInt } from "node:crypto";
-import { MESSAGING_LIMITS, type WhatsAppPairingRequest } from "@openbot/contracts/ipc";
+import { MESSAGING_LIMITS, type MessagingStatusTexts, type WhatsAppPairingRequest } from "@openbot/contracts/ipc";
 
 const PAIRING_REQUEST_TTL_MS = 60 * 60 * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export interface WhatsAppSenderRules {
+  statusTexts?: MessagingStatusTexts | undefined;
   ownNumber: boolean;
   contacts: ReadonlyMap<string, string>;
   groups: ReadonlySet<string>;
@@ -70,6 +71,14 @@ export function lacksCountryCode(number: string): boolean {
 
 export function allowsContact(rules: WhatsAppSenderRules, number: string): boolean {
   return whatsAppNumberForms(number).some((form) => rules.contacts.has(form));
+}
+
+export function contactName(rules: WhatsAppSenderRules, number: string): string | null {
+  for (const form of whatsAppNumberForms(number)) {
+    const name = rules.contacts.get(form);
+    if (name) return name;
+  }
+  return null;
 }
 
 export class WhatsAppPairingRequests {

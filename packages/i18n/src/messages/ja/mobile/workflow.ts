@@ -83,6 +83,8 @@ export const messages = {
   "mobile.workflow.trigger.discordHint": "Discord サーバーで誰かが OpenBot をメンションすると実行されます。",
   "mobile.workflow.trigger.slack": "Slack",
   "mobile.workflow.trigger.slackHint": "Slack チャンネルで誰かが OpenBot をメンションすると実行されます。",
+  "mobile.workflow.trigger.email": "新着メール",
+  "mobile.workflow.trigger.emailHint": "サーバーのメールボックスに新しいメールが届くと実行されます。",
   "mobile.workflow.trigger.telegram": "Telegram",
   "mobile.workflow.trigger.telegramHint":
     "リンク済みの Telegram グループで誰かが OpenBot をメンションすると実行されます。",
@@ -99,6 +101,7 @@ export const messages = {
   "mobile.workflow.webhook.newSecret": "新しいシークレットを作成",
   "mobile.workflow.webhook.secretTitle": "Webhook のシークレット",
   "mobile.workflow.webhook.copySecret": "コピー",
+  "mobile.workflow.webhook.copySecretUrl": "URL をコピー",
   "mobile.workflow.webhook.secretFailed": "シークレットを作成できませんでした",
   "mobile.workflow.output.notify": "通知",
   "mobile.workflow.output.channel": "メッセージの送信先",
@@ -263,6 +266,7 @@ export const messages = {
   "mobile.workflow.output.githubHint": "コメントやラベルなど、GitHub で 1 つの変更を行います。",
   "mobile.workflow.output.discord": "Discord",
   "mobile.workflow.output.slack": "Slack",
+  "mobile.workflow.output.email": "メール",
   "mobile.workflow.output.telegram": "Telegram",
   "mobile.workflow.output.telegramHint": "リンクされた Telegram チャットで返信、投稿、またはリアクションを追加します。",
   "mobile.workflow.output.slackHint": "Slack チャンネルで返信、投稿、またはリアクションを追加します。",
@@ -420,6 +424,10 @@ export const messages = {
   "mobile.workflow.telegram.event.mention": "OpenBot へのメンション",
   "mobile.workflow.telegram.text": "テキストを含む",
   "mobile.workflow.telegram.anyText": "すべてのテキスト",
+  "mobile.workflow.telegram.directChatText":
+    "ボットとの個別チャットでは、このテキストを含むメッセージでワークフローが開始します。",
+  "mobile.workflow.telegram.directChatNoText":
+    "ボットとの個別チャットからワークフローを開始するには、上にテキストを追加してください。",
   "mobile.workflow.telegram.on": "対象",
   "mobile.workflow.telegram.sameMessage": "同じメッセージ",
   "mobile.workflow.telegram.action": "アクション",

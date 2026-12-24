@@ -1,20 +1,27 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  type AgentEvent,
   type ChannelSummary,
   type ConversationMessage,
   type ConversationPage,
   decodeChannelSummaries,
   isQueueSnapshot,
+  type TeamRealtimeEvent,
 } from "@openbot/contracts/ipc";
-import { isString } from "@openbot/contracts/runtime-values";
+import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
+import { CAPABILITIES_REQUIRED_CODE } from "@openbot/contracts/team-protocol/capability-session-v1";
 import { CHANNEL_ROUTES } from "@openbot/contracts/team-protocol/channels-v1";
+import { CLIENT_BROWSER_CAPABILITY, CLIENT_BROWSER_ROUTES } from "@openbot/contracts/team-protocol/client-browser-v1";
+import { CLIENT_COMPUTER_ROUTES } from "@openbot/contracts/team-protocol/client-computer-v1";
 import { INLINE_FILE_BODY_MAX_BYTES } from "@openbot/contracts/team-protocol/inline-file-bodies-v1";
 import { CHANNELS_SYNC_COLLECTION } from "@openbot/contracts/team-protocol/sync-collections";
 import { AGENT_MESSAGES_SYNC_LOG } from "@openbot/contracts/team-protocol/sync-logs";
@@ -28,8 +35,12 @@ import {
   decodeTeamProtocolV2EventFrame,
   type TeamProtocolV2EventFrame,
 } from "@openbot/contracts/team-protocol/webrtc-framing";
+import { reconcilePendingRequests } from "@openbot/team-client/runtime-attention";
+import { encodeTeamWebRtcPayload, TeamWebRtcPayloadDecoder } from "@openbot/team-client/webrtc-framing";
 import { plugin } from "bun";
 import { Effect } from "effect";
+import type Ws from "ws";
+import { runClientBrowserTool, withClientTabs } from "../src/backend/agent/client-browser-tools";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { AgentService } from "../src/backend/agent-service";
 import { AgentStore } from "../src/backend/agent-store";
@@ -37,6 +48,8 @@ import { runCauseEffect } from "../src/backend/effect-boundary";
 import { MailboxStore } from "../src/backend/mailbox-store";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
 import { SidebarLayoutStore } from "../src/backend/sidebar-layout-store";
+import { ClientBrowserHub } from "../src/main/client-browser-hub";
+import { ClientComputerHub } from "../src/main/client-computer-hub";
 import type { TeamApiBrowser } from "../src/main/team-api/dependencies";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/remote-server-sync-webrtc-e2e");
@@ -197,6 +210,93 @@ interface LinkCounts {
   eventResets: number;
   droppedSyncEvents: number;
   filesFrames: number;
+  hostWireBytes: number;
+  clientWireBytes: number;
+  hostPlainBytes: number;
+  clientPlainBytes: number;
+  hostDeflateFrames: number;
+  clientDeflateFrames: number;
+  requestsWithCapabilities: number;
+  requestsWithoutCapabilities: number;
+}
+
+type Direction = "host" | "client";
+
+const LOOPBACK_MAX_MESSAGE_BYTES = 64 * 1024;
+const DEFLATE_FRAME_TYPE = 3;
+const FRAME_TYPE_OFFSET = 16;
+
+function payloadBytes(data: string | ArrayBuffer): number {
+  return isString(data) ? Buffer.byteLength(data, "utf8") : data.byteLength;
+}
+
+function isDeflateFrame(frame: string | ArrayBuffer): boolean {
+  return (
+    !isString(frame) &&
+    frame.byteLength > FRAME_TYPE_OFFSET &&
+    new Uint8Array(frame)[FRAME_TYPE_OFFSET] === DEFLATE_FRAME_TYPE
+  );
+}
+
+interface RpcRequest {
+  requestId: string;
+  carriesCapabilities: boolean;
+  withoutCapabilities: (requestId: string) => string;
+}
+
+function rpcRequest(data: string | ArrayBuffer): RpcRequest | null {
+  if (!isString(data)) return null;
+  const frame = JSON.parse(data);
+  if (!isDynamicRecord(frame) || frame.type !== "request" || !isString(frame.requestId)) return null;
+  const payload = frame.payload;
+  if (!isDynamicRecord(payload)) return null;
+  return {
+    requestId: frame.requestId,
+    carriesCapabilities: Array.isArray(payload.capabilities),
+    withoutCapabilities: (requestId) =>
+      JSON.stringify({
+        ...frame,
+        requestId,
+        payload: Object.fromEntries(
+          Object.entries(payload).filter(([key]) => key !== "capabilities" && key !== "absent"),
+        ),
+      }),
+  };
+}
+
+interface RpcRefusal {
+  code: string | null;
+  status: number | null;
+}
+
+function rpcResponse(data: string | ArrayBuffer): { requestId: string; refusal: RpcRefusal | null } | null {
+  if (!isString(data)) return null;
+  const frame = JSON.parse(data);
+  if (!isDynamicRecord(frame) || frame.type !== "response" || !isString(frame.requestId)) return null;
+  const error = frame.error;
+  return {
+    requestId: frame.requestId,
+    refusal: isDynamicRecord(error)
+      ? { code: isString(error.code) ? error.code : null, status: isNumber(error.status) ? error.status : null }
+      : null,
+  };
+}
+
+interface InjectedRefusal {
+  code: string;
+  status: number;
+}
+
+const CAPABILITIES_REQUIRED: InjectedRefusal = { code: CAPABILITIES_REQUIRED_CODE, status: 428 };
+const CLIENT_UPDATE_REQUIRED: InjectedRefusal = { code: "client_update_required", status: 426 };
+
+function capabilityListRefusal(requestId: string, refusal: InjectedRefusal): string {
+  return JSON.stringify({
+    version: 2,
+    type: "response",
+    requestId,
+    error: { code: refusal.code, message: "Send the capability list again.", retryable: false, status: refusal.status },
+  });
 }
 
 function linkClosed() {
@@ -208,8 +308,8 @@ class HostLoopbackBridge extends TeamWebRtcBridge {
     super();
   }
 
-  override readonly send = (peerId: string, channel: Channel, data: string | ArrayBuffer) =>
-    this.link.fromHost(peerId, channel, data);
+  override readonly send = (peerId: string, channel: Channel, data: string | ArrayBuffer, deflate = false) =>
+    this.link.fromHost(peerId, channel, data, deflate);
 
   override readonly disconnectPeer = (peerId: string) => Effect.sync(() => this.link.hostDisconnect(peerId));
 }
@@ -228,8 +328,20 @@ class ClientLoopbackBridge extends TeamWebRtcBridge {
 
   override readonly disconnect = (hostId: string) => Effect.sync(() => this.link.clientDisconnect(hostId));
 
-  override readonly send = (hostId: string, channel: Channel, data: string | ArrayBuffer) =>
-    this.link.fromClient(hostId, channel, data);
+  override readonly send = (hostId: string, channel: Channel, data: string | ArrayBuffer, deflate = false) =>
+    this.link.fromClient(hostId, channel, data, deflate);
+}
+
+function stripInlineAuthComplete(data: string | ArrayBuffer): string | ArrayBuffer {
+  if (!isString(data)) return data;
+  try {
+    const parsed = JSON.parse(data);
+    if (!isDynamicRecord(parsed) || parsed.type !== "auth-complete" || !("compatibilityRequest" in parsed)) return data;
+    const { compatibilityRequest: _, sync: __, ...legacy } = parsed;
+    return JSON.stringify(legacy);
+  } catch {
+    return data;
+  }
 }
 
 class LoopbackLink {
@@ -240,7 +352,25 @@ class LoopbackLink {
     eventResets: 0,
     droppedSyncEvents: 0,
     filesFrames: 0,
+    hostWireBytes: 0,
+    clientWireBytes: 0,
+    hostPlainBytes: 0,
+    clientPlainBytes: 0,
+    hostDeflateFrames: 0,
+    clientDeflateFrames: 0,
+    requestsWithCapabilities: 0,
+    requestsWithoutCapabilities: 0,
   };
+  readonly #decoders = new Map<string, TeamWebRtcPayloadDecoder>();
+  probeHostWithoutCapabilities = false;
+  refuseOmittedCapabilities: InjectedRefusal | null = null;
+  hostProbe: RpcRefusal | null = null;
+  injectedCapabilitiesRequired = 0;
+  #probe: { requestId: string; peerId: string; held: string | ArrayBuffer } | null = null;
+  readonly hostEvents: TeamProtocolV2EventFrame[] = [];
+  recordHostEvents = false;
+  eventGate: Promise<void> | null = null;
+  resetReceipt: Promise<void> | null = null;
   readonly tickets = new Map<string, TicketClaims>();
   readonly peers = new Map<string, HostPeer>();
   readonly host = new HostLoopbackBridge(this);
@@ -255,9 +385,42 @@ class LoopbackLink {
     readonly makePeer: (link: LoopbackLink, peerId: string) => HostPeer,
   ) {}
 
-  fromHost(peerId: string, channel: Channel, data: string | ArrayBuffer) {
+  #carry(direction: Direction, channel: Channel, data: string | ArrayBuffer, deflate: boolean): string | ArrayBuffer {
+    const frames = encodeTeamWebRtcPayload(data, LOOPBACK_MAX_MESSAGE_BYTES, undefined, { deflate });
+    const wire = frames.reduce((total, frame) => total + payloadBytes(frame), 0);
+    const compressed = frames.filter(isDeflateFrame).length;
+    if (direction === "host") {
+      this.counts.hostWireBytes += wire;
+      this.counts.hostPlainBytes += payloadBytes(data);
+      this.counts.hostDeflateFrames += compressed;
+    } else {
+      this.counts.clientWireBytes += wire;
+      this.counts.clientPlainBytes += payloadBytes(data);
+      this.counts.clientDeflateFrames += compressed;
+    }
+    const key = `${direction}:${channel}`;
+    const decoder = this.#decoders.get(key) ?? new TeamWebRtcPayloadDecoder();
+    this.#decoders.set(key, decoder);
+    const delivered = frames.map((frame) => decoder.push(frame)).find((value) => value !== undefined);
+    assert.ok(delivered !== undefined, "The loopback decoder did not assemble the payload.");
+    assert.ok(
+      isString(data) ? delivered === data : !isString(delivered) && Buffer.from(delivered).equals(Buffer.from(data)),
+      "The loopback payload changed on the wire.",
+    );
+    return delivered;
+  }
+
+  fromHost(peerId: string, channel: Channel, sent: string | ArrayBuffer, deflate = false) {
     if (this.down || peerId !== this.peerId) return linkClosed();
+    const data = this.#carry("host", channel, sent, deflate);
+    const probe = this.#probe;
+    if (channel === "rpc" && probe && rpcResponse(data)?.requestId === probe.requestId) {
+      this.#probe = null;
+      this.hostProbe = rpcResponse(data)?.refusal ?? null;
+      return Effect.sync(() => queueMicrotask(() => this.host.emit("data", probe.peerId, "rpc", probe.held)));
+    }
     const frame = channel === "events" ? eventFrame(data) : null;
+    if (frame && this.recordHostEvents) this.hostEvents.push(frame);
     const message = syncEvent(frame);
     if (message && this.dropSyncEvent?.(message)) {
       this.dropSyncEvent = null;
@@ -267,12 +430,39 @@ class LoopbackLink {
     if (message) this.counts.syncEvents[message.type] = (this.counts.syncEvents[message.type] ?? 0) + 1;
     if (frame?.type === "event-reset") this.counts.eventResets += 1;
     if (channel === "files") this.counts.filesFrames += 1;
-    return Effect.sync(() => queueMicrotask(() => this.client.emit("data", this.hostId, channel, data)));
+    const deliver = Effect.sync(() => queueMicrotask(() => this.client.emit("data", this.hostId, channel, data)));
+    const receipt = this.resetReceipt;
+    if (frame?.type === "event-reset" && receipt) return deliver.pipe(Effect.andThen(Effect.promise(() => receipt)));
+    const gate = channel === "events" ? this.eventGate : null;
+    return gate ? Effect.promise(() => gate).pipe(Effect.andThen(deliver)) : deliver;
   }
 
-  fromClient(hostId: string, channel: Channel, data: string | ArrayBuffer) {
+  fromClient(hostId: string, channel: Channel, sent: string | ArrayBuffer, deflate = false) {
     const peerId = this.peerId;
     if (this.down || hostId !== this.hostId || !peerId) return linkClosed();
+    const data = this.#carry("client", channel, sent, deflate);
+    const request = channel === "rpc" ? rpcRequest(data) : null;
+    if (request?.carriesCapabilities === true) this.counts.requestsWithCapabilities += 1;
+    if (request?.carriesCapabilities === false) this.counts.requestsWithoutCapabilities += 1;
+    const injected = this.refuseOmittedCapabilities;
+    if (request?.carriesCapabilities === false && injected) {
+      this.refuseOmittedCapabilities = null;
+      this.injectedCapabilitiesRequired += 1;
+      const refusal = capabilityListRefusal(request.requestId, injected);
+      return Effect.sync(() => queueMicrotask(() => this.client.emit("data", this.hostId, "rpc", refusal)));
+    }
+    if (channel === "rpc" && this.probeHostWithoutCapabilities) {
+      const legacyAuth = stripInlineAuthComplete(data);
+      if (legacyAuth !== data)
+        return Effect.sync(() => queueMicrotask(() => this.host.emit("data", peerId, channel, legacyAuth)));
+    }
+    if (request?.carriesCapabilities === true && this.probeHostWithoutCapabilities) {
+      this.probeHostWithoutCapabilities = false;
+      const requestId = `probe-${randomUUID()}`;
+      this.#probe = { requestId, peerId, held: data };
+      const stripped = request.withoutCapabilities(requestId);
+      return Effect.sync(() => queueMicrotask(() => this.host.emit("data", peerId, "rpc", stripped)));
+    }
     const type = channel === "events" ? syncControlType(eventFrame(data)) : null;
     if (channel === "files") this.counts.filesFrames += 1;
     if (type) this.counts.syncControls[type] = (this.counts.syncControls[type] ?? 0) + 1;
@@ -337,7 +527,7 @@ class LoopbackLink {
     this.host.emit("disconnected", peerId);
     const peer = this.peers.get(peerId);
     this.peers.delete(peerId);
-    if (peer) void Effect.runPromise(peer.dispose()).catch(() => undefined);
+    if (peer) void Effect.runPromise(peer.drop()).catch(() => undefined);
   }
 
   cut(): void {
@@ -479,12 +669,62 @@ const agentStore = new AgentStore(userData, join(root, "home"), database);
 const mailbox = new MailboxStore(userData, agentStore.sharedRoot, agentStore.database);
 const sidebar = new SidebarLayoutStore(join(userData, "sidebar-layout.json"));
 const team = new TeamStore(join(userData, "openbot-team-server-v2.json"));
+interface ExtensionLinkModule {
+  createClientBrowserLink(options: {
+    capabilities: readonly string[];
+    request: <T>(
+      method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+      path: string,
+      decode: (value: unknown) => T,
+      body?: unknown,
+    ) => Promise<T>;
+  }): { stop(): Promise<void> };
+}
+const EXTENSION_LINK_MODULE: string = resolve(
+  import.meta.dirname,
+  "../apps/browser-extension/src/client-browser-link.ts",
+);
+class ObservedChromeHub extends ClientBrowserHub {
+  lost = 0;
+  readonly ends: string[] = [];
+  override connectionLost(sessionId: string): void {
+    if (this.shares(sessionId)) this.lost += 1;
+    super.connectionLost(sessionId);
+  }
+  override sessionEnded(sessionId: string, end?: Parameters<ClientBrowserHub["sessionEnded"]>[1]): void {
+    if (this.shares(sessionId)) this.ends.push(end ?? "ended");
+    super.sessionEnded(sessionId, end);
+  }
+}
+const chromeHub = new ObservedChromeHub({ commandMs: 8_000, presenceMs: 60_000, reconnectMs: 1_500 });
+const computerHub = new ClientComputerHub({ presenceMs: 60_000, reconnectMs: 1_500, waitMs: () => 8_000 });
 let manager: Manager | undefined;
 let link: LoopbackLink | undefined;
 let clientTransport: InstanceType<typeof TeamWebRtcClientTransport> | undefined;
 let agents: AgentService | undefined;
 let server: InstanceType<typeof TeamApiServer> | undefined;
 let hostAgentCount = 1;
+
+const requireModule = createRequire(import.meta.url);
+const sockets: { WebSocket: typeof Ws } = requireModule(
+  join(dirname(requireModule.resolve("ws/package.json")), "index.js"),
+);
+const originalSocket = sockets.WebSocket;
+let eventsSocket: Ws | undefined;
+sockets.WebSocket = new Proxy(originalSocket, {
+  construct(target, args) {
+    const socket: Ws = Reflect.construct(target, args);
+    if (new URL(socket.url).pathname === TEAM_API_ROUTES.events) eventsSocket = socket;
+    return socket;
+  },
+});
+
+async function waitForQueuedEvents(): Promise<void> {
+  assert.ok(eventsSocket && eventsSocket.readyState === originalSocket.OPEN);
+  const pong = once(eventsSocket, "pong", { signal: AbortSignal.timeout(STEP_DEADLINE_MS) });
+  eventsSocket.ping();
+  await pong;
+}
 
 try {
   const setup = await step(
@@ -533,6 +773,8 @@ try {
         appVersion: APP_VERSION,
         channels: service.channels,
         agentCount: () => hostAgentCount,
+        clientBrowser: chromeHub,
+        clientComputer: computerHub,
       });
       const hostPort = await Effect.runPromise(server.start());
       const serverId = identity.serverId;
@@ -554,6 +796,7 @@ try {
         );
       });
       link = loopback;
+      loopback.probeHostWithoutCapabilities = true;
       const accountUserId = `account-${ownerId}`;
       const transport = new TeamWebRtcClientTransport({
         bridge: loopback.client,
@@ -905,6 +1148,68 @@ try {
   });
 
   await step(
+    "The client sends its capability list once for each connection, and large frames use deflate in both directions",
+    async () => {
+      assert.deepEqual(
+        loopback.hostProbe,
+        CLIENT_UPDATE_REQUIRED,
+        "A request with no capability list on a new connection did not get the released 426 answer.",
+      );
+      const read = async () => {
+        const answer = await runCauseEffect(transport.requestResponse(serverId, TEAM_API_ROUTES.agents.all));
+        assert.equal(answer.status, 200, "The host did not answer the agent list.");
+      };
+      await read();
+      const before = { ...loopback.counts };
+      for (let index = 0; index < 3; index += 1) await read();
+      const omitted = loopback.counts.requestsWithoutCapabilities - before.requestsWithoutCapabilities;
+      const repeated = loopback.counts.requestsWithCapabilities - before.requestsWithCapabilities;
+      assert.ok(omitted >= 3, "The client sent its capability list again on the same connection.");
+      assert.equal(repeated, 0, "The client sent its capability list again on the same connection.");
+      for (const refusal of [CAPABILITIES_REQUIRED, CLIENT_UPDATE_REQUIRED]) {
+        const injectedBefore = loopback.injectedCapabilitiesRequired;
+        const sentBefore = loopback.counts.requestsWithCapabilities;
+        loopback.refuseOmittedCapabilities = refusal;
+        await read();
+        assert.equal(
+          loopback.injectedCapabilitiesRequired,
+          injectedBefore + 1,
+          `The ${refusal.status} refusal was not sent.`,
+        );
+        assert.ok(
+          loopback.counts.requestsWithCapabilities > sentBefore,
+          `The client did not send its capability list again after the ${refusal.status} refusal.`,
+        );
+        const omittedBefore = loopback.counts.requestsWithoutCapabilities;
+        await read();
+        assert.ok(
+          loopback.counts.requestsWithoutCapabilities > omittedBefore,
+          `The client did not omit its capability list after the ${refusal.status} retry.`,
+        );
+      }
+      const counts = loopback.counts;
+      assert.ok(counts.hostDeflateFrames > 0, "The host sent no deflate frame.");
+      assert.ok(counts.clientDeflateFrames > 0, "The client sent no deflate frame.");
+      assert.ok(counts.hostWireBytes < counts.hostPlainBytes, "The host wire bytes did not decrease.");
+      return {
+        hostProbe: loopback.hostProbe,
+        omitted,
+        retriedRefusals: loopback.injectedCapabilitiesRequired,
+        requestsWithCapabilities: counts.requestsWithCapabilities,
+        requestsWithoutCapabilities: counts.requestsWithoutCapabilities,
+        hostDeflateFrames: counts.hostDeflateFrames,
+        clientDeflateFrames: counts.clientDeflateFrames,
+        hostPlainBytes: counts.hostPlainBytes,
+        hostWireBytes: counts.hostWireBytes,
+        clientPlainBytes: counts.clientPlainBytes,
+        clientWireBytes: counts.clientWireBytes,
+        hostReduction: 1 - counts.hostWireBytes / counts.hostPlainBytes,
+        clientReduction: 1 - counts.clientWireBytes / counts.clientPlainBytes,
+      };
+    },
+  );
+
+  await step(
     "A small attachment comes back in the rpc answer, and a large one still uses the files channel",
     async () => {
       assert.ok(agents, "The host agent service is not running.");
@@ -943,8 +1248,349 @@ try {
     },
   );
 
+  await step(
+    "A slow events channel gets only the newest agent list and runtime snapshot, with no sequence gap",
+    async () => {
+      loopback.recordHostEvents = true;
+      const resetsBefore = resets();
+      const sent = () => loopback.hostEvents;
+      const payloadType = (frame: TeamProtocolV2EventFrame) =>
+        frame.type === "event" && isDynamicRecord(frame.payload) && isString(frame.payload.type)
+          ? frame.payload.type
+          : null;
+      const agentList = (name: string) => hostService.listAgents().map((agent) => ({ ...agent, name }));
+      const emitSnapshots = (count: number) => {
+        for (let index = 0; index < count; index += 1)
+          hostService.emit("event", { type: "runtime-snapshot", snapshot: hostService.getRuntimeSnapshot() });
+      };
+      let release = () => {};
+      loopback.eventGate = new Promise<void>((resolveGate) => {
+        release = resolveGate;
+      });
+      try {
+        hostService.emit("event", { type: "agents-changed", agents: agentList("In flight list") });
+        await until(client, () => (sent().length > 0 ? true : null));
+        hostService.emit("event", { type: "agents-changed", agents: agentList("Older list") });
+        emitSnapshots(20);
+        hostService.emit("event", { type: "browser-user-control-changed", tabIds: [] });
+        hostService.emit("event", { type: "agents-changed", agents: agentList("Newest list") });
+        emitSnapshots(5);
+        await waitForQueuedEvents();
+        const answer = await runCauseEffect(transport.requestResponse(serverId, TEAM_API_ROUTES.compatibility));
+        assert.equal(answer.status, 200, "An rpc read did not answer while the events channel was held.");
+      } finally {
+        loopback.eventGate = null;
+        release();
+      }
+      const hasNewestList = () => sent().some((frame) => JSON.stringify(frame).includes("Newest list"));
+      const frames = await until(client, () => {
+        const types = sent().map(payloadType);
+        const marker = types.indexOf("browser-user-control-changed");
+        return marker !== -1 && types.lastIndexOf("runtime-snapshot") > marker && hasNewestList() ? [...sent()] : null;
+      });
+      loopback.recordHostEvents = false;
+      const types = frames.map(payloadType);
+      const sequences = frames.flatMap((frame) => (frame.type === "event" ? [frame.sequence] : []));
+      assert.equal(sequences.length, frames.length, "The host sent event-reset on a slow events channel.");
+      assert.ok(
+        sequences.slice(1).every((sequence, index) => sequence === (sequences[index] ?? 0) + 1),
+        `The event sequence has a gap: ${sequences.join(", ")}.`,
+      );
+      assert.equal(resets(), resetsBefore, "The client reported event-reset.");
+      const snapshots = types.filter((type) => type === "runtime-snapshot").length;
+      assert.ok(snapshots <= 2, `The host sent ${snapshots} of 25 runtime snapshots that newer ones replaced.`);
+      const lists = frames.map((frame, index) =>
+        types[index] === "agents-changed" || types[index] === "bots-changed" ? JSON.stringify(frame) : "",
+      );
+      assert.ok(!lists.some((list) => list.includes("Older list")), "The host sent an agent list that was replaced.");
+      const newest = lists.findIndex((list) => list.includes("Newest list"));
+      const marker = types.indexOf("browser-user-control-changed");
+      assert.ok(
+        newest > marker,
+        `The newest agent list came before an event that the host sent earlier: ${types.join(", ")}.`,
+      );
+      return {
+        emittedSnapshots: 25,
+        sentSnapshots: snapshots,
+        sentTypes: types,
+        sequences: { first: sequences[0], last: sequences.at(-1) },
+      };
+    },
+  );
+
+  await step("A partial runtime snapshot keeps an approval in an earlier unsent snapshot", async () => {
+    const gate = Promise.withResolvers<void>();
+    const snapshot = hostService.getRuntimeSnapshot();
+    const requestId = randomUUID();
+    const partial = Promise.withResolvers<void>();
+    let approvals = snapshot.pendingApprovals;
+    const receive = (id: string, event: AgentEvent | TeamRealtimeEvent) => {
+      if (id !== serverId || event.type !== "runtime-snapshot") return;
+      approvals = reconcilePendingRequests(
+        approvals,
+        event.snapshot.pendingApprovals,
+        event.snapshot.attentionComplete,
+      );
+      if (!event.snapshot.attentionComplete) partial.resolve();
+    };
+    transport.on("event", receive);
+    const frames = loopback.hostEvents;
+    frames.length = 0;
+    loopback.recordHostEvents = true;
+    loopback.eventGate = gate.promise;
+    try {
+      hostService.emit("event", { type: "browser-user-control-changed", tabIds: [] });
+      await until(client, () => (frames.length > 0 ? true : null));
+      hostService.emit("event", {
+        type: "runtime-snapshot",
+        snapshot: {
+          ...snapshot,
+          pendingApprovals: [
+            {
+              requestId,
+              agentId,
+              threadId: agentId,
+              turnId: randomUUID(),
+              kind: "command",
+              command: "pwd",
+              cwd: null,
+              reason: null,
+              grantRoot: null,
+              permissions: null,
+              truncated: false,
+            },
+          ],
+        },
+      });
+      hostService.emit("event", { type: "runtime-snapshot", snapshot: { ...snapshot, attentionComplete: false } });
+      await waitForQueuedEvents();
+    } finally {
+      loopback.eventGate = null;
+      gate.resolve();
+    }
+    await partial.promise;
+    transport.off("event", receive);
+    loopback.recordHostEvents = false;
+    assert.ok(
+      approvals.some((approval) => approval.requestId === requestId),
+      "A partial snapshot removed an approval that the client did not receive.",
+    );
+    return { approvalReceived: true };
+  });
+
+  await step("A queue overflow during event reset triggers another sync", async () => {
+    const receipt = Promise.withResolvers<void>();
+    const before = resets();
+    const lost = randomUUID();
+    const drops = loopback.counts.droppedSyncEvents;
+    const subscriptions = loopback.counts.syncControls["sync-subscribe"] ?? 0;
+    loopback.resetReceipt = receipt.promise;
+    try {
+      loopback.dropSyncEvent = (message) =>
+        message.type === "sync-changes" &&
+        message.collection === CHANNELS &&
+        message.upserts.some((u) => u.key === lost);
+      await createChannel("First dropped room", lost);
+      await until(client, () => (loopback.counts.droppedSyncEvents > drops ? true : null));
+      await createChannel("Trigger recovery");
+      await until(client, () =>
+        resets() > before && (loopback.counts.syncControls["sync-subscribe"] ?? 0) > subscriptions ? true : null,
+      );
+      await createChannel("Room during recovery");
+      for (let batch = 0; batch < 22; batch += 1) {
+        for (let event = 0; event < 100; event += 1)
+          hostService.emit("event", { type: "browser-user-control-changed", tabIds: [] });
+        await runCauseEffect(transport.requestResponse(serverId, TEAM_API_ROUTES.compatibility));
+      }
+    } finally {
+      loopback.resetReceipt = null;
+      receipt.resolve();
+    }
+    await createChannel("Room after recovery");
+    const expected = ids(await hostList());
+    const synced = await until(client, () => {
+      const values = client.sync.channels.values(serverId);
+      return values && isDeepStrictEqual(ids(values), expected) ? values : null;
+    });
+    assert.ok(resets() - before >= 2, "The host forgot the second reset while it sent the first.");
+    return { resets: resets() - before, channels: synced.length };
+  });
+
+  await step(
+    "A WebRTC drop keeps the shared Chrome tabs, a long drop tells the agent that the connection dropped, and a revoke ends them at once",
+    async () => {
+      const ownerId = team.getOwnerMemberId();
+      assert.ok(ownerId, "The host has no owner.");
+      const tab = { id: "41", url: "https://example.com/", title: "Example", active: true };
+      const share = () =>
+        runCauseEffect(
+          transport.requestResponse(serverId, CLIENT_BROWSER_ROUTES.presence, {
+            method: "POST",
+            body: { sharing: true, tabs: [tab] },
+          }),
+        );
+      const sent: { sessionId: string; id: string }[] = [];
+      const stopRecording = chromeHub.subscribe((_memberId, sessionId, event) => {
+        sent.push({ sessionId, id: event.id });
+        return false;
+      });
+      const runTool = (tool: string, args: unknown) =>
+        Effect.runPromise(runClientBrowserTool(chromeHub, [ownerId], { id: agentId, name: "Agent" }, tool, args));
+      const textOf = (result: { contentItems: readonly { type: string; text?: string }[] }) =>
+        result.contentItems.map((item) => item.text ?? "").join("\n");
+      try {
+        await share();
+        const listed = withClientTabs({ success: true, contentItems: [] }, chromeHub, [ownerId]).contentItems[0];
+        const tabId = JSON.parse(listed?.type === "inputText" ? listed.text : "{}").chromeTabs?.[0]?.id;
+        assert.ok(typeof tabId === "string", "The shared tab is not listed.");
+
+        const lostBefore = chromeHub.lost;
+        const endsBefore = chromeHub.ends.length;
+        loopback.cut();
+        await until(client, () => (chromeHub.lost > lostBefore ? true : null));
+        assert.ok(chromeHub.tabs(ownerId) !== null, "A WebRTC drop ended the shared tabs at once.");
+        assert.equal(chromeHub.ends.length, endsBefore, "A WebRTC drop ended the shared tabs at once.");
+        const sentBefore = sent.length;
+        const held = runTool("snapshot", { tabId });
+        await until(client, () => sent[sentBefore] ?? null);
+        loopback.restore();
+        await runCauseEffect(client.wake());
+        const tries = await until(client, () => {
+          const id = sent[sentBefore]?.id;
+          const attempts = sent.filter((attempt) => attempt.id === id);
+          return attempts.length >= 2 ? attempts : null;
+        });
+        const delivered = tries[tries.length - 1];
+        assert.ok(delivered);
+        const answered = chromeHub.resolve(ownerId, delivered.sessionId, {
+          id: delivered.id,
+          ok: true,
+          result: { text: "after the drop", image: null, tab: null },
+        });
+        const afterDrop = await held;
+        assert.ok(
+          answered && afterDrop.success,
+          `The held command did not run after the reconnect: ${textOf(afterDrop)}`,
+        );
+
+        loopback.cut();
+        await until(client, () => (chromeHub.tabs(ownerId) === null ? true : null));
+        const longDrop = await runTool("snapshot", { tabId });
+        assert.equal(chromeHub.ends.at(-1), "dropped", "A long WebRTC drop did not end as a drop.");
+        assert.ok(
+          !longDrop.success && textOf(longDrop).startsWith("The connection to the person's Chrome dropped"),
+          `A long WebRTC drop gave: ${textOf(longDrop)}`,
+        );
+        loopback.restore();
+        await runCauseEffect(client.wake());
+        await share();
+        assert.ok(chromeHub.tabs(ownerId) !== null, "The tabs did not come back after the long drop.");
+
+        const scriptFrom = sent.length;
+        const script = runTool("run_script", {
+          tabId,
+          script: 'await snapshot();\nawait sleep(4000);\nawait snapshot();\nreturn "done";',
+          finalSnapshot: false,
+        });
+        const firstStep = await until(client, () => sent[scriptFrom] ?? null);
+        chromeHub.resolve(ownerId, firstStep.sessionId, {
+          id: firstStep.id,
+          ok: true,
+          result: { text: "[e1] heading", image: null, tab: null },
+        });
+        loopback.cut();
+        const scriptResult = await script;
+        assert.ok(
+          !scriptResult.success &&
+            textOf(scriptResult).includes("The connection to the person's Chrome dropped") &&
+            !textOf(scriptResult).includes("Share browser tabs"),
+          `A script step after a drop gave: ${textOf(scriptResult)}`,
+        );
+        loopback.restore();
+        await runCauseEffect(client.wake());
+        await share();
+        await runCauseEffect(
+          transport.requestResponse(serverId, CLIENT_COMPUTER_ROUTES.presence, {
+            method: "POST",
+            body: {
+              sharing: true,
+              computer: {
+                id: "machine-owner",
+                name: "owner-pc",
+                platform: "linux",
+                home: "/home/owner",
+                shell: "/bin/bash",
+                access: "ask",
+              },
+            },
+          }),
+        );
+        assert.ok(computerHub.computers(ownerId).length === 1, "The shared computer is not listed.");
+        const lostBeforeComputer = chromeHub.lost;
+        loopback.cut();
+        await until(client, () => (chromeHub.lost > lostBeforeComputer ? true : null));
+        assert.equal(
+          computerHub.computers(ownerId).length,
+          0,
+          "A WebRTC drop kept the shared computer; only shared Chrome tabs wait for a reconnect.",
+        );
+        loopback.restore();
+        await runCauseEffect(client.wake());
+        await share();
+
+        const listeners = new Set<unknown>();
+        const presenceStored = Promise.withResolvers<void>();
+        Reflect.set(globalThis, "chrome", {
+          runtime: {
+            sendMessage: async () => ({ sharing: true, tabs: [tab] }),
+            onMessage: {
+              addListener: (listener: unknown) => listeners.add(listener),
+              removeListener: (listener: unknown) => listeners.delete(listener),
+            },
+          },
+          storage: { local: { set: async () => presenceStored.resolve() } },
+        });
+        const { createClientBrowserLink }: ExtensionLinkModule = await import(EXTENSION_LINK_MODULE);
+        const extension = createClientBrowserLink({
+          capabilities: [CLIENT_BROWSER_CAPABILITY],
+          request: async (method, path, decode, body) =>
+            decode((await runCauseEffect(transport.requestResponse(serverId, path, { method, body }))).body),
+        });
+        await presenceStored.promise;
+        await extension.stop();
+        const endedBySignOut = chromeHub.tabs(ownerId) === null && chromeHub.ends.at(-1) === "ended";
+        loopback.cut();
+        const afterSignOut = await runTool("snapshot", { tabId });
+        assert.ok(
+          endedBySignOut && listeners.size === 0 && textOf(afterSignOut).includes("Share browser tabs"),
+          `A sign-out in the extension kept the shared tabs: ${textOf(afterSignOut)}`,
+        );
+        loopback.restore();
+        await runCauseEffect(client.wake());
+        await share();
+
+        const lostBeforeRevoke = chromeHub.lost;
+        loopback.cut();
+        await until(client, () => (chromeHub.lost > lostBeforeRevoke ? true : null));
+        await runCauseEffect(team.revokeSession(delivered.sessionId));
+        server?.refreshPresence();
+        const endedAtOnce = chromeHub.tabs(ownerId) === null && chromeHub.ends.at(-1) === "ended";
+        const afterRevoke = await runTool("snapshot", { tabId });
+        assert.ok(endedAtOnce, "A revoke during the wait did not end the shared tabs at once.");
+        assert.ok(
+          textOf(afterRevoke).includes("Share browser tabs"),
+          `A revoke during the wait gave: ${textOf(afterRevoke)}`,
+        );
+        return { heldAndSent: true, longDrop: "dropped", revokeEnded: true, sessionId: delivered.sessionId };
+      } finally {
+        stopRecording();
+      }
+    },
+  );
+
   report.passed = true;
 } finally {
+  sockets.WebSocket = originalSocket;
   for (const stop of [...openWaits]) stop();
   globalThis.fetch = realFetch;
   if (manager) await runCauseEffect(manager.stop()).catch(() => undefined);

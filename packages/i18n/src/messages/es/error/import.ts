@@ -63,6 +63,10 @@ export const messages = {
   "error.import.transferEmpty": "El archivo no contiene agentes ni ajustes.",
   "error.import.transferTooLarge":
     "Un archivo de transferencia debe ocupar menos de 2 GB y tener menos de 50.000 archivos. Desactiva los archivos del espacio de trabajo o exporta menos agentes.",
+  "error.import.transferOverLimit":
+    "Un archivo de transferencia debe ocupar menos de 64 GB y tener menos de 500.000 archivos. Desactiva los archivos del espacio de trabajo o exporta menos agentes.",
+  "error.import.transferHostUpdate":
+    "Este servidor acepta archivos de transferencia de menos de 2 GB y 50.000 archivos. Actualiza el servidor para enviar un archivo más grande.",
   "error.import.transferAgentInvalid": "El agente {number} del archivo no es válido, así que se omite.",
   "error.import.transferSettingsInvalid": "Los ajustes de la app del archivo no son válidos, así que no se importan.",
   "error.import.transferModelMissing":
@@ -90,6 +94,14 @@ export const messages = {
     "{name}: solo las primeras {limit} de sus {total} habilidades están en el archivo, porque un agente puede tener {limit} habilidades.",
   "error.import.transferFilesGone":
     "{number} archivos se eliminaron mientras se ejecutaba la exportación, así que no están en el archivo.",
+  "error.import.transferFileBusy":
+    "Otro programa está usando «{item}», así que la exportación no puede leerlo. Cierra ese programa y vuelve a intentarlo.",
+  "error.import.transferFileNoAccess":
+    "OpenBot no tiene permiso para leer «{item}». Cambia los permisos y vuelve a intentarlo.",
+  "error.import.transferFilePathLong":
+    "La ruta de «{item}» es demasiado larga, así que la exportación no puede leerlo. Muévelo o cámbiale el nombre para acortar la ruta y vuelve a intentarlo.",
+  "error.import.transferFileUnreadable":
+    "La exportación no puede leer «{item}». Cierra los programas que lo usan o sácalo de esta carpeta y vuelve a intentarlo.",
   "error.import.transferProviderKey": "{name}: vuelve a introducir su clave de API en Ajustes.",
   "error.import.transferAgentEnv": "{name}: vuelve a introducir los valores de {names} en Ajustes.",
   "error.import.transferMcpValues":
@@ -102,4 +114,6 @@ export const messages = {
     "{number} archivos de la carpeta compartida ya están aquí, así que se conservan tal como están.",
   "error.import.transferPartSkipped":
     "Algunas partes del archivo no se pudieron importar. Las demás partes están en este servidor, así que no vuelvas a importar el archivo.",
+  "error.import.transferStalled":
+    "La subida se detuvo porque el servidor no respondió. Revisa la conexión e inténtalo de nuevo.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -15,6 +15,8 @@ export interface MessagingPromptInput {
   fromOwner: boolean;
   postsAsOwner: boolean;
   place: string;
+  connectionId: string;
+  placeId: string;
   authorName: string;
   authorId: string;
   mentioned: boolean;
@@ -101,7 +103,12 @@ export function messagingPromptText(input: MessagingPromptInput): string {
     lines.push(
       `Every message of this group reaches you, also when it does not mention you or reply to you. Answer only when the message asks you or the group for something that you can help with. When it is not for you, or needs no answer, such as people talking to each other, a greeting or thanks, answer only ${QUIET_ANSWER}: nothing is posted.`,
     );
-  if (input.mentioned) lines.push(`This message mentions you: answer it. Do not answer ${QUIET_ANSWER}.`);
+  if (input.mentioned)
+    lines.push(
+      input.platform === "whatsapp" && !input.everyMessage
+        ? "This message mentions the linked WhatsApp number directly."
+        : `This message mentions you: answer it. Do not answer ${QUIET_ANSWER}.`,
+    );
   lines.push("--- message ---", input.text || "(The message has no text.)");
   if (input.skippedFiles.length) lines.push(`Files that were not given to you: ${input.skippedFiles.join(", ")}.`);
   return lines.filter((line) => line !== null).join("\n");
@@ -126,6 +133,10 @@ function guidanceLines(input: MessagingPromptInput, words: (typeof PLATFORM_WORD
   if (!input.isDirect)
     lines.push(
       `When a person gives a lasting fact or default of this ${words.workspace}, such as the repository or account to use or a person's role, save it with openbot.messaging_remember in the same turn. A new conversation, and a restart, keep only the saved facts.`,
+    );
+  if (input.platform === "discord" && !input.isDirect)
+    lines.push(
+      `When a person asks, openbot.messaging_change_post renames, locks, unlocks, closes, reopens, pins, unpins, tags or deletes a forum post or thread of this Discord server. This place is connection ${input.connectionId}, place ${input.placeId}. The tool checks that the person has Manage Threads there.`,
     );
   if (input.platform === "slack" && !input.isDirect)
     lines.push(

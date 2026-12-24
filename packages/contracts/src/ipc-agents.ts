@@ -69,7 +69,7 @@ export const MAX_AUTOMATION_RUNS_PER_HOUR = 10_000;
 
 export const DEFAULT_AGENT_DEFAULTS: AgentDefaults = {
   allowAutomation: false,
-  allowNewChat: false,
+  allowNewChat: true,
   quickAcknowledgement: false,
   planStartAfterMs: DEFAULT_PLAN_START_AFTER_MS,
   automationRunsPerHour: DEFAULT_AUTOMATION_RUNS_PER_HOUR,
@@ -177,14 +177,16 @@ export interface AgentPendingRuntime extends AgentModelChoice {
 }
 
 export function isAgentPendingRuntime(value: unknown): value is AgentPendingRuntime {
-  return isDynamicRecord(value) && isAgentModelChoice(value) && isReasoningEffort(value.reasoningEffort);
+  if (!isDynamicRecord(value) || !isAgentModelChoice(value)) return false;
+  return isReasoningEffort(value.reasoningEffort);
 }
 
 export function agentNextProviderAccountId(agent: {
   providerAccountId?: string | undefined;
   pendingRuntime?: AgentPendingRuntime | undefined;
 }): string | undefined {
-  return agent.pendingRuntime ? agent.pendingRuntime.providerAccountId : agent.providerAccountId;
+  const next = agent.pendingRuntime ?? agent;
+  return next.providerAccountId;
 }
 
 export function isAgentBackupModels(value: unknown): value is AgentBackupModels {
@@ -231,6 +233,7 @@ export function isAgentMarketplaceSource(value: unknown): value is NonNullable<A
 
 export interface AgentSummary {
   id: string;
+  setupGuide?: true;
   name: string;
   title: string;
   description: string;
@@ -294,6 +297,7 @@ export function isClientAgentSummary(value: unknown): value is ClientAgentSummar
 function hasAgentSummaryFields(value: DynamicRecord): boolean {
   return (
     isIdentifier(value.id) &&
+    (value.setupGuide === undefined || value.setupGuide === true) &&
     isBoundedString(value.name, INPUT_LIMITS.agentName) &&
     isBoundedString(value.title, INPUT_LIMITS.agentTitle) &&
     isBoundedString(value.description, INPUT_LIMITS.agentDescription) &&
@@ -338,6 +342,8 @@ function hasAgentSummaryFields(value: DynamicRecord): boolean {
 }
 
 export interface CreateAgentInput {
+  setupGuide?: true;
+  quietStart?: true;
   name: string;
   description: string;
   avatarSeed: string;

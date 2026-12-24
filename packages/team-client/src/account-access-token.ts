@@ -1,6 +1,8 @@
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { Effect } from "effect";
 import { accountBookmarkHeaders, rememberAccountBookmark } from "./account-bookmark";
+import { accountRetryAfterMs } from "./account-retry-after";
+import { clientRuntime } from "./client-runtime";
 
 export const ACCOUNT_ACCESS_TOKEN_PATH = "/v1/auth/access-token";
 export const ACCOUNT_ACCESS_TOKEN_EXPIRED = "access_token_expired";
@@ -59,10 +61,11 @@ interface AccessGrant {
 
 interface AccessEntry {
   grant: AccessGrant | null;
-  pending: Promise<AccessGrant | null> | null;
+  pending: Promise<void> | null;
+  retryAt: number;
 }
 
-type IssueResult = AccessGrant | "unsupported" | null;
+type IssueResult = AccessGrant | "unsupported" | "refused" | { retryAfterMs: number } | null;
 
 function accountPathname(path: string): string {
   try {
@@ -77,6 +80,7 @@ export function requiresAccountSessionToken(path: string, method = "GET"): boole
   const upperMethod = method.toUpperCase();
   if (pathname === "/v1/me" && upperMethod === "DELETE") return true;
   if (pathname === "/v2/remote/sessions" && upperMethod === "POST") return true;
+  if (upperMethod === "POST" && /^\/v2\/hosting\/servers\/[^/]+\/activity$/u.test(pathname)) return true;
   return SESSION_TOKEN_PATHS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
@@ -170,36 +174,33 @@ export class AccountAccessTokens {
     const origin = accountOrigin(request.apiUrl);
     const key = this.#key(request);
     if (origin === null || key === null || request.sessionToken.length === 0) return request.sessionToken;
-    if ((this.#unsupportedUntil.get(origin) ?? 0) > this.#now()) return request.sessionToken;
-    const current = this.#entries.get(key)?.grant;
-    if (current && this.#now() < current.refreshAt) return current.token;
-    const grant = await this.#refresh(key, origin, request);
-    if (grant) return grant.token;
-    const kept = this.#entries.get(key)?.grant;
-    return kept && this.#now() < kept.expiresAt ? kept.token : request.sessionToken;
+    const now = this.#now();
+    if ((this.#unsupportedUntil.get(origin) ?? 0) > now) return request.sessionToken;
+    const entry: AccessEntry = this.#entries.get(key) ?? { grant: null, pending: null, retryAt: 0 };
+    if (entry.grant && now < entry.grant.refreshAt) return entry.grant.token;
+    if (now >= entry.retryAt) {
+      this.#entries.set(key, entry);
+      entry.pending ??= this.#refresh(entry, key, origin, request);
+      await entry.pending;
+    }
+    return this.#entries.get(key) === entry && entry.grant && this.#now() < entry.grant.expiresAt
+      ? entry.grant.token
+      : request.sessionToken;
   }
 
-  #refresh(key: string, origin: string, request: AccountAccessRequest): Promise<AccessGrant | null> {
-    const entry = this.#entries.get(key) ?? { grant: null, pending: null };
-    this.#entries.set(key, entry);
-    if (entry.pending) return entry.pending;
-    const pending = this.#issue(request).then((result) => {
-      entry.pending = null;
-      if (result === "unsupported") {
-        this.#unsupportedUntil.set(origin, this.#now() + UNSUPPORTED_RETRY_MS);
-        return null;
-      }
-      if (this.#entries.get(key) !== entry) return null;
-      if (result) entry.grant = result;
-      return result;
-    });
-    entry.pending = pending;
-    return pending;
+  async #refresh(entry: AccessEntry, key: string, origin: string, request: AccountAccessRequest): Promise<void> {
+    const result = await this.#issue(request);
+    entry.pending = null;
+    if (this.#entries.get(key) !== entry || !result) return;
+    if (result === "unsupported") this.#unsupportedUntil.set(origin, this.#now() + UNSUPPORTED_RETRY_MS);
+    else if (result === "refused") entry.grant = null;
+    else if ("retryAfterMs" in result) entry.retryAt = this.#now() + result.retryAfterMs;
+    else entry.grant = result;
   }
 
   async #issue(request: AccountAccessRequest): Promise<IssueResult> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ISSUE_TIMEOUT_MS);
+    const timer = clientRuntime.setTimeout(() => controller.abort(), ISSUE_TIMEOUT_MS);
     try {
       const url = new URL(ACCOUNT_ACCESS_TOKEN_PATH, request.apiUrl);
       const sentAt = this.#now();
@@ -210,13 +211,17 @@ export class AccountAccessTokens {
       });
       rememberAccountBookmark(url, response);
       if (response.status === 404) return "unsupported";
-      if (!response.ok) return null;
+      if (response.status === 401) return "refused";
+      if (!response.ok) {
+        const retryAfterMs = accountRetryAfterMs(response.status, response.headers.get("Retry-After"));
+        return retryAfterMs > 0 ? { retryAfterMs } : null;
+      }
       const value = await response.json().catch(() => null);
       return grantFrom(value, sentAt, this.#now(), response.headers.get("Date")) ?? "unsupported";
     } catch {
       return null;
     } finally {
-      clearTimeout(timer);
+      clientRuntime.clearTimeout(timer);
     }
   }
 }

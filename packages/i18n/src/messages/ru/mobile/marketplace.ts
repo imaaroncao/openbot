@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "Установлено",
   "mobile.marketplace.row.installed": "{name}, установлено",
   "mobile.marketplace.empty": "Ничего не найдено. Сбросьте фильтр или измените запрос.",
+  "mobile.marketplace.emptySearch": "Ничего не найдено. Измените запрос.",
+  "mobile.marketplace.library.title": "Навыки на этом сервере",
+  "mobile.marketplace.library.loadFailed": "Не удалось загрузить навыки с этого сервера.",
   "mobile.marketplace.loadFailed": "Не удалось загрузить каталог.",
   "mobile.marketplace.loadMore": "Загрузить ещё",
   "mobile.marketplace.installFailed": "Установка не завершилась.",
@@ -113,6 +116,7 @@ export const messages = {
   "mobile.marketplace.app.connected": "Подключено",
   "mobile.marketplace.app.connectedHint":
     "Ваши агенты могут использовать это приложение. Управляйте им в настройках MCP сервера.",
+  "mobile.marketplace.app.connectAgainHint": "Сервер сохраняет вход. Чтобы добавить приложение, повторите тот же шаг.",
   "mobile.marketplace.app.connectFailed": "Не удалось подключить приложение.",
   "mobile.marketplace.app.linkInvalid": "Используйте ссылку https на {hostname}.",
   "mobile.marketplace.app.docs": "Получить ключ",

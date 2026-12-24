@@ -2,7 +2,6 @@ import { canAdministerServer } from "@openbot/contracts/ipc";
 import { router } from "expo-router";
 import { Button, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Check from "lucide-react-native/icons/check";
 import { type ReactNode, useMemo } from "react";
 import { View } from "react-native";
 import { useMobileSession } from "@/features/auth/context/mobile-session-context";
@@ -20,6 +19,7 @@ import { useMobileWorkspaceSelector } from "@/features/workspace/context/mobile-
 import { showsOnline } from "@/features/workspace/model/server-status";
 import { haptics } from "@/shared/lib/haptics";
 import { useText } from "@/shared/lib/text";
+import { Check } from "@/shared/ui/icons";
 
 const BUTTON_SHAPE = "rounded-[8px]";
 const ICON_SIZE = 44;
@@ -154,7 +154,7 @@ function ConnectorSuggestion({
   const { t } = useText();
   const canManage = useMobileWorkspaceSelector((workspace) => workspace.canManageConnectors(serverId));
   const access = useServerAccess(serverId);
-  const rows = useConnectorRowState(serverId);
+  const rows = useConnectorRowState(serverId, connector === "whatsapp" ? "whatsapp" : null);
   const row = rows.rows.find((item) => item.id === connector);
   const loading = rows.loading.includes(connector);
   const name = t(CONNECTOR_TITLE_KEYS[connector]);

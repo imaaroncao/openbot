@@ -62,6 +62,10 @@ export const messages = {
   "error.import.transferEmpty": "Plik nie zawiera agentów ani ustawień.",
   "error.import.transferTooLarge":
     "Plik przeniesienia musi mieć mniej niż 2 GB i 50 000 plików. Wyłącz pliki obszaru roboczego albo wyeksportuj mniej agentów.",
+  "error.import.transferOverLimit":
+    "Plik przeniesienia musi mieć mniej niż 64 GB i 500 000 plików. Wyłącz pliki obszaru roboczego albo wyeksportuj mniej agentów.",
+  "error.import.transferHostUpdate":
+    "Ten serwer przyjmuje pliki przeniesienia mniejsze niż 2 GB i z mniej niż 50 000 plików. Zaktualizuj serwer, aby wysłać większy plik.",
   "error.import.transferAgentInvalid": "Agent nr {number} w pliku jest nieprawidłowy, więc zostaje pominięty.",
   "error.import.transferSettingsInvalid":
     "Ustawienia aplikacji w pliku są nieprawidłowe, więc nie zostaną zaimportowane.",
@@ -91,6 +95,14 @@ export const messages = {
   "error.import.transferSkillLimit":
     "{name}: plik zawiera tylko początkowe umiejętności tego agenta ({limit} z {total}), ponieważ agent może mieć maksymalnie {limit} umiejętności.",
   "error.import.transferFilesGone": "Liczba plików usuniętych podczas eksportu: {number}. Nie ma ich w pliku.",
+  "error.import.transferFileBusy":
+    "Inny program używa „{item}”, więc eksport nie może tego odczytać. Zamknij ten program i spróbuj ponownie.",
+  "error.import.transferFileNoAccess":
+    "OpenBot nie ma uprawnień do odczytu „{item}”. Zmień uprawnienia i spróbuj ponownie.",
+  "error.import.transferFilePathLong":
+    "Ścieżka do „{item}” jest za długa, więc eksport nie może tego odczytać. Przenieś to lub zmień nazwę, aby skrócić ścieżkę, i spróbuj ponownie.",
+  "error.import.transferFileUnreadable":
+    "Eksport nie może odczytać „{item}”. Zamknij programy, które tego używają, albo przenieś to poza ten folder i spróbuj ponownie.",
   "error.import.transferProviderKey": "{name}: wpisz ponownie klucz API w Ustawieniach.",
   "error.import.transferAgentEnv": "{name}: wpisz ponownie wartości {names} w Ustawieniach.",
   "error.import.transferMcpValues":
@@ -103,4 +115,6 @@ export const messages = {
     "Liczba plików z folderu współdzielonego, które już tu są: {number}. Zostają bez zmian.",
   "error.import.transferPartSkipped":
     "Nie udało się zaimportować części pliku. Pozostałe części są na tym serwerze, więc nie importuj pliku ponownie.",
+  "error.import.transferStalled":
+    "Przesyłanie zatrzymało się, bo serwer nie odpowiedział. Sprawdź połączenie i spróbuj ponownie.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -1,15 +1,17 @@
-import { createSignal } from "solid-js";
+import { createSignal, untrack } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import FilePreviewPanel from "../src/features/conversation/FilePreviewPanel";
-import { INLINE_SVG_CHART, publishChatVisualPage } from "./chat-visual-fixtures";
 import {
   AUDIO_PREVIEW,
+  createSignupsPage,
   DOCX_PREVIEW,
   IMAGE_PREVIEW,
   MARKDOWN_PREVIEW,
+  MARKDOWN_REVIEW_PREVIEW,
   MARKDOWN_SHORT_PREVIEW,
   PDF_PREVIEW,
+  SIGNUPS_PREVIEW,
   SOURCE_PREVIEW,
   TEXT_PREVIEW,
   UNSUPPORTED_PREVIEW,
@@ -48,7 +50,7 @@ const meta = {
           maxWidth={() => Math.min(PANEL_MAX, Math.max(PANEL_MIN, stageWidth() - CONVERSATION_MIN))}
           onWidthChange={(next) => {
             setWidth(next);
-            args.onWidthChange(next);
+            untrack(() => args.onWidthChange(next));
           }}
         />
       </div>
@@ -61,6 +63,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Markdown: Story = {};
+
+export const MarkdownReview: Story = {
+  args: { preview: MARKDOWN_REVIEW_PREVIEW },
+};
 
 export const MarkdownShort: Story = {
   name: "Markdown (short)",
@@ -101,26 +107,15 @@ export const WordDocument: Story = {
   args: { preview: DOCX_PREVIEW },
 };
 
-const HTML_BYTES = new TextEncoder().encode(INLINE_SVG_CHART);
-
 export const HtmlPage: Story = {
   name: "HTML page",
-  args: {
-    preview: {
-      name: "weekly-signups.html",
-      size: HTML_BYTES.length,
-      mimeType: "text/html",
-      previewKind: "text",
-      bytes: HTML_BYTES,
-    },
-  },
+  args: { preview: SIGNUPS_PREVIEW },
   render: (args) => {
-    const [pageUrl, setPageUrl] = createSignal<string | null>(null);
-    void publishChatVisualPage(INLINE_SVG_CHART).then(setPageUrl);
+    const pageUrl = createSignupsPage();
     return meta.render({
       ...args,
       get pageUrl() {
-        return pageUrl();
+        return pageUrl() ?? null;
       },
     });
   },

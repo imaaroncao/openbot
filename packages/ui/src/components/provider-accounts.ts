@@ -20,13 +20,14 @@ export interface ProviderAccountActions {
   connectKey?: ((provider: AgentProviderId, accountId: string | null, key: string) => Promise<void>) | undefined;
   connectWithCode?: ((provider: AgentProviderId, accountId: string | null) => Promise<void>) | undefined;
   pasteCodeSignIn?: boolean | undefined;
-  windowsCodeSignIn?: boolean | undefined;
+  antigravityCodeSignIn?: boolean | undefined;
   cancel: (provider: AgentProviderId, accountId: string) => Promise<void>;
   rename: (provider: AgentProviderId, accountId: string, label: string | null) => Promise<void>;
   remove: (provider: AgentProviderId, accountId: string) => Promise<void>;
   usageResets?: ((provider: AgentProviderId) => Promise<readonly ProviderUsageResets[]>) | undefined;
   resetUsage?: ((provider: AgentProviderId, accountId: string) => Promise<ProviderUsageResetOutcome>) | undefined;
   signOut?: ((provider: AgentProviderId) => Promise<void>) | undefined;
+  signOutKeepsAccounts?: boolean | undefined;
   setPool?:
     | ((
         provider: AgentProviderId,
@@ -104,6 +105,14 @@ export function hasKeyAccounts(provider: string): boolean {
   return isAgentProvider(provider) && agentProviderDescriptor(provider).accountSignIn === "key";
 }
 
+export function isPlanlessAccount(accountId: string, provider: string): boolean {
+  return isApiKeyAccount(accountId, provider) && !keyAccountsHavePlan(provider);
+}
+
+function keyAccountsHavePlan(provider: string): boolean {
+  return isAgentProvider(provider) && agentProviderDescriptor(provider).keyAccountsHavePlan === true;
+}
+
 export function accountCodeSignInOffered(provider: string, actions: ProviderAccountActions | undefined): boolean {
   if (!actions?.connectWithCode || !isAgentProvider(provider)) return false;
   const descriptor = agentProviderDescriptor(provider);
@@ -111,7 +120,7 @@ export function accountCodeSignInOffered(provider: string, actions: ProviderAcco
   return (
     codeSignIn === "device" ||
     (codeSignIn === "paste" && actions.pasteCodeSignIn === true) ||
-    (descriptor.windowsCodeSignIn === "paste" && actions.windowsCodeSignIn === true) ||
+    (provider === "antigravity" && actions.antigravityCodeSignIn === true) ||
     (descriptor.localCodeSignIn === "paste" && actions.local === true && actions.pasteCodeSignIn === true)
   );
 }

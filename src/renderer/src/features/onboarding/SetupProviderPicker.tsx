@@ -11,6 +11,7 @@ import {
   DEFAULT_CUSTOM_PROVIDER_HARNESS,
   isCustomProviderHarness,
   isLocalOnlyProvider,
+  type ProviderApiKeyStatus,
   type ProviderRuntimeStatus,
   type SaveCustomProviderInput,
   savedCustomModelId,
@@ -48,12 +49,13 @@ export interface SetupProviderProps {
   agentStatus: AgentStatus;
   hostProviders?: boolean | undefined;
   customProviderHarnessChoice?: boolean | undefined;
+  customProviderModelSettings?: boolean | undefined;
   refreshingProviders?: boolean | undefined;
   providerRuntimeStatuses?: Partial<Record<AgentProviderId, ProviderRuntimeStatus>> | undefined;
   providerAvailableVersions?: Partial<Record<AgentProviderId, string | null>> | undefined;
   onUpdateProvider?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
   onCancelProviderSignIn?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
-  onDownloadProvider?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
+  onDownloadProvider?: ((provider: AgentProviderId, presentation?: "inline") => void | Promise<void>) | undefined;
   onCancelProviderDownload?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
   onInstallProvider?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
   onSignInProvider?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
@@ -101,6 +103,12 @@ const PROVIDER_DESCRIPTION_KEYS: Readonly<Record<string, AppTextKey>> = {
   "Nous Portal plan or your Hermes setup": "onboarding.provider.hermesNous",
 };
 
+function planDescription(provider: (typeof SETUP_PROVIDERS)[number]) {
+  if (provider.id === "codex") return "onboarding.provider.chatGPTPlan";
+  if (provider.id === "claude") return "onboarding.provider.claudePlan";
+  return provider.description ? PROVIDER_DESCRIPTION_KEYS[provider.description] : undefined;
+}
+
 function providerReady(option: ProviderPickerOption): boolean {
   return option.state === "available" || freeModelsReady(option);
 }
@@ -134,8 +142,23 @@ export function createSetupProviders(
     untrack(() => initial?.customModel()) ?? null,
   );
   const [providerSelectedByUser, setProviderSelectedByUser] = createSignal(Boolean(initial?.provider));
+  const [choiceAwaited, setChoiceAwaited] = createSignal(false);
   let choiceChanged = false;
   const [keyProvider, setKeyProvider] = createSignal<KeyDialogProvider | null>(null);
+  const [claudeKeyStatus, setClaudeKeyStatus] = createSignal<ProviderApiKeyStatus | undefined>(undefined);
+  createEffect(
+    () => (props.providerKeys?.readsClaudeKey ? props.providerKeys : undefined),
+    (keys) => {
+      setClaudeKeyStatus(undefined);
+      if (!keys) return;
+      void keys.getProviderApiKeyState("claude").then(
+        (state) => {
+          if (keys === untrack(() => props.providerKeys)) setClaudeKeyStatus(state.status);
+        },
+        () => undefined,
+      );
+    },
+  );
   const [error, setErrorText] = createSignal("");
   const [errorCode, setErrorCode] = createSignal<UserErrorDetails | null>(null);
   const setError = (message: string, cause?: unknown) => {
@@ -165,22 +188,21 @@ export function createSetupProviders(
     ).map((provider) => {
       const status = props.agentStatus.providers?.find((candidate) => candidate.id === provider.id);
       const runtime = props.providerRuntimeStatuses?.[provider.id];
-      const descriptionKey = provider.description ? PROVIDER_DESCRIPTION_KEYS[provider.description] : undefined;
+      const descriptionKey = planDescription(provider);
+      const free = provider.id === FREE_PROVIDER && !status?.email;
       return {
         ...provider,
+        name: free ? t("onboarding.provider.freeName") : provider.name,
         description: descriptionKey ? t(descriptionKey) : provider.description,
         state: status?.state ?? fallbackProviderState(props.agentStatus),
         message: status?.message,
         email: status?.email,
         connectionState: status?.connectionState,
+        keyStatus: provider.id === "claude" ? claudeKeyStatus() : undefined,
         signInPending: status?.signInPending,
         checkError: status?.checkError,
         availableVersion: props.providerAvailableVersions?.[provider.id] ?? null,
-        freeModels: provider.id === "opencode",
-        callout:
-          provider.id === "opencode"
-            ? { title: t("onboarding.provider.tryFree"), detail: t("onboarding.provider.noSignIn") }
-            : null,
+        freeModels: provider.id === FREE_PROVIDER,
         runtimeStatus:
           runtime?.phase === "not-downloaded" && (status?.state === "available" || status?.state === "sign-in-required")
             ? { ...runtime, phase: "ready", version: status.version }
@@ -225,9 +247,11 @@ export function createSetupProviders(
   function chooseProvider(provider: AgentProviderId): void {
     keepProviderRows(provider);
     choiceChanged = true;
+    setChoiceAwaited(false);
     setProviderSelectedByUser(true);
     setSelectedProvider(provider);
     setCustomSelected(false);
+    if (keyProvider() !== provider) setKeyProvider(null);
   }
 
   const harnesses = createMemo((): CustomProviderHarnessChoice[] | undefined =>
@@ -308,6 +332,7 @@ export function createSetupProviders(
   function selectCustomProvider(harness: CustomProviderHarness = customHarness()): void {
     keepProviderRows();
     choiceChanged = true;
+    setChoiceAwaited(false);
     setProviderSelectedByUser(true);
     setSelectedProvider(harness);
     setCustomSelected(true);
@@ -335,8 +360,10 @@ export function createSetupProviders(
       selected: selectedProvider(),
       selectedByUser: providerSelectedByUser(),
       withFree: includeFree(),
+      awaited: choiceAwaited(),
     }),
-    ({ options: allOptions, selected, selectedByUser, withFree }) => {
+    ({ options: allOptions, selected, selectedByUser, withFree, awaited }) => {
+      if (awaited) return;
       if (selectedByUser && selected && allOptions.some((provider) => provider.id === selected)) return;
       const options = withFree ? allOptions : allOptions.filter((provider) => provider.id !== FREE_PROVIDER);
       const signedIn = options.find((provider) => provider.state === "available" && !provider.freeModels);
@@ -344,14 +371,21 @@ export function createSetupProviders(
       if (selectedReady && !(signedIn && selected === FREE_PROVIDER)) return;
       const ready =
         signedIn ??
+        options.find((provider) => providerReady(provider)) ??
         options.find((provider) => provider.state === "sign-in-required" && !provider.freeModels) ??
-        options.find((provider) => providerReady(provider));
+        options.find((provider) => provider.freeModels && provider.runtimeStatus);
       setSelectedProvider(ready?.id ?? null);
     },
   );
 
   createEffect(
-    () => props.agentStatus.providers,
+    () =>
+      props.agentStatus.providers?.map(({ id, connectionState, message, state }) => ({
+        id,
+        connectionState,
+        message,
+        state,
+      })),
     (providers) => {
       for (const provider of SETUP_PROVIDERS) {
         const status = providers?.find((candidate) => candidate.id === provider.id);
@@ -408,9 +442,9 @@ export function createSetupProviders(
     if (focusRefreshTimer) clearTimeout(focusRefreshTimer);
   });
 
-  function providerName(provider: AgentProviderId): string {
+  function providerName(provider: AgentProviderId | null): string {
     return (
-      SETUP_PROVIDERS.find((candidate) => candidate.id === provider)?.name ?? t("onboarding.provider.fallbackName")
+      providerOptions().find((candidate) => candidate.id === provider)?.name ?? t("onboarding.provider.fallbackName")
     );
   }
 
@@ -435,10 +469,14 @@ export function createSetupProviders(
   }
 
   function signInProvider(provider: AgentProviderId): void {
-    if (isKeyDialogProvider(provider) && provider !== "claude" && provider !== "codex" && props.providerKeys) {
+    const keyDialog = provider === "claude" ? claudeKeyStatus() !== undefined : provider !== "codex";
+    if (isKeyDialogProvider(provider) && keyDialog && props.providerKeys) {
+      const option = providerOptions().find((item) => item.id === provider);
+      if (!option || !providerReady(option)) chooseProvider(provider);
       setKeyProvider(provider);
       return;
     }
+    chooseProvider(provider);
     void openProviderGuide(provider, props.onSignInProvider, "sign-in");
   }
 
@@ -446,8 +484,20 @@ export function createSetupProviders(
     return followSignIn(provider, (connection) => connection.connect(provider));
   }
 
-  function connectProviderInMainlandChina(provider: AgentProviderId): Promise<boolean> {
-    return followSignIn(provider, (connection) => connection.connectInMainlandChina?.(provider) ?? Promise.resolve());
+  function prepareSignIn(provider: AgentProviderId): void {
+    setError("");
+    setProviderErrors((current) => ({ ...current, [provider]: undefined }));
+    refreshedConnectionStates.delete(provider);
+    connectionStartingMessages.set(
+      provider,
+      props.agentStatus.providers?.find((candidate) => candidate.id === provider)?.message ?? null,
+    );
+  }
+
+  function alternativeSignIn(provider: AgentProviderId): void {
+    chooseProvider(provider);
+    prepareSignIn(provider);
+    props.connection?.alternative(provider);
   }
 
   async function followSignIn(
@@ -462,14 +512,8 @@ export function createSetupProviders(
       await start(connection);
       return true;
     }
-    setError("");
-    setProviderErrors((current) => ({ ...current, [provider]: undefined }));
+    prepareSignIn(provider);
     providersAwaitingFocusRefresh.add(provider);
-    refreshedConnectionStates.delete(provider);
-    connectionStartingMessages.set(
-      provider,
-      props.agentStatus.providers?.find((candidate) => candidate.id === provider)?.message ?? null,
-    );
     try {
       await start(connection);
       return true;
@@ -485,10 +529,8 @@ export function createSetupProviders(
     keepProviderRows();
     setError("");
     setProviderErrors((current) => ({ ...current, [provider]: undefined }));
-    setProviderSelectedByUser(true);
-    setSelectedProvider(provider);
     try {
-      await props.onDownloadProvider(provider);
+      await props.onDownloadProvider(provider, "inline");
       return true;
     } catch (cause) {
       setError(t("onboarding.error.download", { provider: providerName(provider) }), cause);
@@ -525,6 +567,8 @@ export function createSetupProviders(
   return {
     props,
     options: providerOptions,
+    providerName,
+    alternativeSignIn,
     rows: providerRows,
     customInMore,
     selectedProvider,
@@ -555,10 +599,10 @@ export function createSetupProviders(
     selectCustomProvider,
     signInProvider,
     connectProvider,
-    connectProviderInMainlandChina,
     downloadProvider,
     clearChoice: () => {
       choiceChanged = true;
+      setChoiceAwaited(true);
       setProviderSelectedByUser(false);
       setCustomSelected(false);
       setSelectedProvider(null);
@@ -583,7 +627,6 @@ export interface SetupProviderPickerProps {
 }
 
 export function SetupProviderPicker(props: SetupProviderPickerProps) {
-  const { t } = useText();
   const source = () => props.providers.props;
   const lazyProviderMode = () => Boolean(source().providerRuntimeStatuses || source().onDownloadProvider);
   const connection = createMemo((): ProviderConnection | undefined => {
@@ -592,18 +635,10 @@ export function SetupProviderPicker(props: SetupProviderPickerProps) {
       ? {
           connectKind: api.connectKind,
           alternativeKind: api.alternativeKind,
-          alternative: api.alternative,
+          alternative: props.providers.alternativeSignIn,
           connect: async (provider) => {
             await props.providers.connectProvider(provider);
           },
-          ...(api.mainlandChinaSite && api.connectInMainlandChina
-            ? {
-                mainlandChinaSite: api.mainlandChinaSite,
-                connectInMainlandChina: async (provider) => {
-                  await props.providers.connectProviderInMainlandChina(provider);
-                },
-              }
-            : {}),
         }
       : undefined;
   });
@@ -652,11 +687,7 @@ export function SetupProviderPicker(props: SetupProviderPickerProps) {
         moreProviders={props.providers.rows().hidden}
         customInMore={props.providers.customInMore()}
         customEngine={props.providers.customEngine()}
-        versionInDetail
-        moreCallout={{
-          title: t("onboarding.provider.moreTitle"),
-          detail: t("onboarding.provider.moreDetail"),
-        }}
+        onboarding
         onChooseMoreProvider={props.providers.chooseProvider}
         onChooseMoreCustom={props.providers.chooseMoreCustom}
         detected={
@@ -674,6 +705,8 @@ export function SetupProviderPicker(props: SetupProviderPickerProps) {
                 {(api) => (
                   <DetectedProviders
                     detection={detection()}
+                    onServer={source().hostProviders}
+                    modelSettings={source().customProviderModelSettings}
                     api={api()}
                     takenProviderIds={(source().customProviders ?? []).map((provider) => provider.id)}
                     takenAgentIds={source().takenAgentIds}
@@ -689,7 +722,7 @@ export function SetupProviderPicker(props: SetupProviderPickerProps) {
       <Show when={source().onAddCustomProvider}>
         <CustomProviderDialog
           open={props.providers.host.state.open}
-          contextWindows={!source().hostProviders}
+          contextWindows={!source().hostProviders || Boolean(source().customProviderModelSettings)}
           harnesses={props.providers.harnesses()}
           onDownloadHarness={
             source().onDownloadProvider ? (harness) => void props.providers.downloadHarness(harness) : undefined
@@ -714,6 +747,15 @@ export function SetupProviderPicker(props: SetupProviderPickerProps) {
           onClose={props.providers.host.closeList}
         />
       </Show>
+      <SetupProviderDialogs providers={props.providers} />
+    </>
+  );
+}
+
+export function SetupProviderDialogs(props: { providers: SetupProviders }) {
+  const source = () => props.providers.props;
+  return (
+    <>
       <Show when={props.providers.keyProvider()} keyed>
         {(provider) => (
           <Show when={source().providerKeys}>

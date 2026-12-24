@@ -61,6 +61,19 @@ export const messages = {
   "connector.github.disconnectEffectKeptHost": "채팅, 파일, 에이전트 메모리는 {host}에 그대로 남아요.",
   "connector.github.keepConnected": "연결 유지",
   "connector.github.close": "닫기",
+  "connector.github.accountsTitle": "계정",
+  "connector.github.accountsDescription":
+    "에이전트는 각 저장소에 접근할 수 있는 계정을 사용합니다. 첫 번째 계정이 기본값입니다.",
+  "connector.github.addAccount": "계정 추가",
+  "connector.github.addAccountHint":
+    "브라우저에서 GitHub가 열렸습니다. 추가할 계정으로 로그인한 다음 코드를 입력하세요.",
+  "connector.github.removeAccount": "제거",
+  "connector.github.removeAccountLabel": "@{login} 제거",
+  "connector.github.removeAccountConfirmTitle": "@{login}을(를) 제거할까요?",
+  "connector.github.removeAccountConfirmDescription":
+    "에이전트는 @{login}만 접근할 수 있는 저장소를 잃습니다. 다른 GitHub 계정은 연결된 상태로 유지됩니다.",
+  "connector.github.disconnectAllDescription": "연결을 해제하면 이 컴퓨터에서 모든 GitHub 계정이 제거됩니다.",
+  "connector.github.disconnectAllDescriptionHost": "연결을 해제하면 {host}에서 모든 GitHub 계정이 제거됩니다.",
   "connector.dangerZone": "위험 구역",
   "connector.statusUnknown": "알 수 없음",
   "connector.readFailed": "OpenBot이 이 연결의 상태를 읽지 못했어요.",
@@ -298,8 +311,10 @@ export const messages = {
     "WhatsApp 번호를 이 서버에 연결하세요. WhatsApp 오케스트레이터가 알맞은 에이전트에게 물어보고 답해요.",
   "connector.whatsapp.statusConnected": "연결됨",
   "connector.whatsapp.statusAttention": "확인 필요",
+  "connector.whatsapp.statusReconnecting": "다시 연결 중",
   "connector.whatsapp.summaryConnected": { other: "번호 {count}개 · WhatsApp 오케스트레이터가 답변" },
   "connector.whatsapp.summaryNoAgent": { other: "번호 {count}개 · 아직 답변하는 에이전트 없음" },
+  "connector.whatsapp.summaryReconnecting": "OpenBot이 WhatsApp에 다시 연결하고 있어요",
   "connector.whatsapp.attentionTitle": { other: "번호 {count}개 확인 필요" },
   "connector.whatsapp.attentionDescription": "아래 상태에서 해야 할 일을 확인하세요.",
   "connector.whatsapp.connect": "WhatsApp 연결",
@@ -314,6 +329,8 @@ export const messages = {
   "connector.whatsapp.helpLoggedOutHost": "WhatsApp이 연결된 기기에서 이 서버를 삭제했어요. 번호를 다시 연결해 주세요.",
   "connector.whatsapp.helpError":
     "OpenBot이 이 번호로 WhatsApp에 접근할 수 없어요. 다시 연결하거나 번호 연결을 해제해 주세요.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot이 WhatsApp 연결을 잃어서 자동으로 다시 연결하고 있어요. 에이전트 게시물은 몇 분 동안 기다려요.",
   "connector.whatsapp.helpKeysUnreadable": "OpenBot이 이 번호에 저장된 키를 읽을 수 없어요. 번호를 다시 연결해 주세요.",
   "connector.whatsapp.retryAt": "WhatsApp이 OpenBot에 기다리라고 요청했어요. {time}에 다시 시도해요.",
   "connector.whatsapp.pause": "일시 정지",
@@ -336,6 +353,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "상태 반응",
   "connector.whatsapp.statusReactionsDescription":
     "메시지가 도착하면 OpenBot이 👀로, 답변이 준비되면 ✅로 반응해요. 반응을 보내지 않으려면 끄세요.",
+  "connector.whatsapp.privateGroupFailures": "그룹의 실패 알림을 나에게만 보내기",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot이 알림, 그룹 이름, 시간을 “나에게 메시지 보내기”로 보내요. 그룹에는 알림이나 ❌ 반응을 보내지 않아요.",
+  "connector.whatsapp.failureLanguage": "알림 언어",
   "connector.whatsapp.orchestratorTitle": "WhatsApp 오케스트레이터",
   "connector.whatsapp.orchestratorDescription":
     "이 에이전트가 연결된 모든 번호에서 OpenBot에게 오는 메시지를 받아요. 짧은 요청은 직접 답하고, 나머지는 알맞은 에이전트에게 맡긴 뒤 WhatsApp에서 답해요.",
@@ -430,11 +451,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "추가됨",
   "connector.whatsapp.requestsTitle": "{number}에 온 요청",
   "connector.whatsapp.requestsDescription":
-    "이 사람들은 번호에 메시지를 보내고 코드를 받았어요. 나에게 같은 코드를 알려 준 사람만 승인하세요.",
+    "이 사람들은 번호에 메시지를 보내고 코드를 받았어요. 나에게 같은 코드를 알려 준 사람만 승인하세요. 요청을 거부해도 그 사람은 다시 메시지를 보내 새 코드를 받을 수 있어요.",
   "connector.whatsapp.requestsEmpty": "요청이 없어요.",
   "connector.whatsapp.requestDetail": "코드 {code} · {number}",
   "connector.whatsapp.approve": "승인",
   "connector.whatsapp.deny": "거부",
+  "connector.whatsapp.deniedToast": "{name}의 요청을 거부했어요",
+  "connector.whatsapp.deniedToastDetail": "이 사람이 다시 메시지를 보내면 여기에 새 요청이 표시돼요.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "서비스 계정을 통해 전용 1Password 보관함을 OpenBot과 공유하면, 에이전트가 OpenBot 브라우저에서 사이트에 로그인할 수 있어요.",

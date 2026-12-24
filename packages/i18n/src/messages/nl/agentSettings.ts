@@ -45,6 +45,7 @@ export const messages = {
   "agentSettings.folders.inFolder": "{folder} staat in {parent}, en die map is al toegevoegd",
   "agentSettings.folders.protected":
     "Je kunt {folder} niet toevoegen: de map bevat OpenBot-gegevens of bestanden van andere agents",
+  "agentSettings.folders.wholeDrive": "{folder} is een hele schijf. Voeg een map erin toe",
   "agentSettings.folders.missing": "{folder} is geen map op deze computer",
   "agentSettings.folders.limit": {
     one: "Je kunt maximaal {count} map toevoegen",
@@ -191,11 +192,11 @@ export const messages = {
     "Deze keuze geldt alleen voor jou, op al je apparaten. Is de server gedempt of op ‘Niets’ gezet, dan blijft ook deze agent stil.",
   "agentSettings.newChat.title": "Nieuwe chat",
   "agentSettings.newChat.description":
-    "De agent begint opnieuw en kan deze chat nog doorzoeken als dat nodig is. De instellingen blijven.",
+    "De agent begint opnieuw in de hoofdchat en kan de oude berichten nog doorzoeken als dat nodig is. Zijthreads en de instellingen blijven.",
   "agentSettings.newChat.button": "Starten",
   "agentSettings.newChat.confirmTitle": "Nieuwe chat met {name} starten?",
   "agentSettings.newChat.confirmDescription":
-    "De agent begint opnieuw en kan deze chat nog doorzoeken als dat nodig is. De berichten blijven zichtbaar boven een scheidingslijn. De instructies, het model, de tools, het geheugen, de werkruimte en de browser veranderen niet.",
+    "De agent begint opnieuw in de hoofdchat en kan de oude berichten nog doorzoeken als dat nodig is. De berichten blijven zichtbaar boven een scheidingslijn. De zijthreads, de instructies, het model, de tools, het geheugen, de werkruimte en de browser veranderen niet.",
   "agentSettings.newChat.confirm": "Nieuwe chat starten",
   "agentSettings.newChat.failed": "Kan geen nieuwe chat starten.",
   "agentSettings.newChat.busy": "De agent is bezig. Wacht tot hij klaar is of stop hem om een nieuwe chat te starten.",
@@ -232,6 +233,9 @@ export const messages = {
   "agentSettings.links.files": "Bestanden",
   "agentSettings.links.routines": "Routines",
   "agentSettings.links.routinesCount": { one: "{count} ingesteld", other: "{count} ingesteld" },
+  "agentSettings.checkIn.label": "Meldt zich zelf",
+  "agentSettings.checkIn.routineName": "Check-in",
+  "agentSettings.checkIn.failed": "Kan de check-in niet wijzigen. Probeer het opnieuw.",
   "agentSettings.runtime.workspaceNote":
     "Alleen werkruimte beperkt schrijven tot de werkruimte van deze agent, de gedeelde map en de tijdelijke mappen. Lezen en netwerk blijven beschikbaar.",
   "agentSettings.runtime.workspaceEnforcedCommand": "Een opdracht die buiten moet schrijven, vraagt het je eerst.",
@@ -246,9 +250,13 @@ export const messages = {
     "Laat scripts op de host berichten sturen, routines uitvoeren, vragen beantwoorden en goedkeuringen accepteren of weigeren",
   "agentSettings.agentNewChat.title": "Agent start nieuwe chats",
   "agentSettings.agentNewChat.description":
-    "Laat de agent een nieuwe chat starten als de chat lang wordt. Hij slaat eerst notities op.",
+    "Laat de agent een nieuwe chat starten als de chat lang wordt. Hij slaat eerst notities op. Andere agents kunnen er ook een voor hem starten.",
   "agentSettings.quickAcknowledgement.title": "Plan tonen vóór lange taken",
   "agentSettings.quickAcknowledgement.description": "Vóór een lange taak toont de agent zijn plan.",
+  "agentSettings.emailSendWithoutAsking.title": "E-mail verzenden zonder te vragen",
+  "agentSettings.emailSendWithoutAsking.description":
+    "De agent verzendt e-mail vanuit je accounts zonder bevestigingskaart. Je ziet elke verzonden e-mail in de chat.",
+  "agentSettings.emailSendWithoutAsking.failed": "Kan de e-mailinstelling niet wijzigen. Probeer het opnieuw.",
   "agentSettings.builtinMemory.title": "OpenBot-geheugen",
   "agentSettings.builtinMemory.description":
     "De agent bewaart en leest zijn eigen herinneringen. Zet dit uit om alleen een geheugen-app zoals Mem0 te gebruiken. Bewaarde herinneringen blijven.",
@@ -256,12 +264,30 @@ export const messages = {
   "agentSettings.memorySource.openbot": "OpenBot",
   "agentSettings.memorySource.off": "Uit",
   "agentSettings.memorySource.account": "{name}-account",
+  "agentSettings.memorySource.server": "{name}-server",
   "agentSettings.memorySource.signedIn": "Ingelogd",
+  "agentSettings.memorySource.connected": "Verbonden",
   "agentSettings.memorySource.signIn": "Inloggen",
   "agentSettings.memorySource.signingIn": "Inloggen…",
+  "agentSettings.memorySource.connect": "Verbinden",
+  "agentSettings.memorySource.connecting": "Verbinden…",
+  "agentSettings.memorySource.cloud": "Cloud",
+  "agentSettings.memorySource.localServer": "Lokale server",
   "agentSettings.memorySource.signInTitle": "Inloggen bij {name} voor {agent}",
   "agentSettings.memorySource.signInDescription":
     "{agent} bewaart en vindt zijn herinneringen in je {name}-account. Elke agent gebruikt een eigen login. Herinneringen die OpenBot bewaarde, blijven.",
+  "agentSettings.memorySource.localTitle": "{name} verbinden voor {agent}",
+  "agentSettings.memorySource.localDescription":
+    "{agent} bewaart en vindt zijn herinneringen op je {name}-server. Herinneringen die OpenBot bewaarde, blijven.",
+  "agentSettings.memorySource.serverAddress": "Serveradres",
+  "agentSettings.memorySource.apiKey": "API-sleutel (optioneel)",
+  "agentSettings.memorySource.apiKeyPlaceholder": "Laat leeg indien niet nodig",
+  "agentSettings.memorySource.apiKeySavedPlaceholder": "Opgeslagen — laat leeg om te behouden",
+  "agentSettings.memorySource.removeApiKey": "Opgeslagen API-sleutel verwijderen",
+  "agentSettings.memorySource.bank": "Geheugenbank (optioneel)",
+  "agentSettings.memorySource.bankPlaceholder": "Standaard voor deze agent",
+  "agentSettings.memorySource.urlInvalid": "Voer een http://- of https://-serveradres in.",
+  "agentSettings.memorySource.bankInvalid": "Voer een kortere naam voor de geheugenbank in.",
   "agentSettings.memorySource.readFailed": "Kan de geheugeninstelling niet lezen.",
   "agentSettings.browserProfile.label": "Browserprofiel",
   "agentSettings.browserProfile.shared": "Gedeeld",

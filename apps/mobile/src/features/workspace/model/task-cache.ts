@@ -6,39 +6,43 @@ import type {
   ConversationSnapshot,
   TeamRealtimeEvent,
 } from "@openbot/contracts/ipc";
+import {
+  type AgentThreadBranchLink,
+  withAgentThreadBranches,
+} from "@openbot/contracts/team-protocol/agent-thread-branches-v1";
 import type { QueryClient } from "@tanstack/react-query";
 import { type QueryScope, queryKeys } from "./query-keys";
 
 type TaskDelta = Extract<AgentEvent, { type: "agent-task-conversation-delta" }>;
 
-function withTaskDelta(conversation: ConversationSnapshot, delta: TaskDelta): ConversationSnapshot {
-  if (delta.revision <= conversation.revision) return conversation;
-  const index = conversation.messages.findIndex((message) => message.id === delta.messageId);
-  const messages =
-    index < 0
-      ? [
-          ...conversation.messages,
-          {
-            id: delta.messageId,
-            turnId: delta.turnId,
-            author: "assistant" as const,
-            text: delta.delta,
-            createdAt: delta.createdAt,
-            status: "streaming" as const,
-            ...(delta.itemType === undefined ? {} : { itemType: delta.itemType }),
-          },
-        ]
-      : conversation.messages.map((message, at) =>
-          at === index
-            ? {
-                ...message,
-                text: message.text + delta.delta,
-                status: "streaming" as const,
-                ...(delta.itemType !== undefined && message.itemType === undefined ? { itemType: delta.itemType } : {}),
-              }
-            : message,
-        );
-  return { ...conversation, revision: delta.revision, messages };
+function withTaskDeltas(conversation: ConversationSnapshot, deltas: readonly TaskDelta[]): ConversationSnapshot {
+  let { revision, messages } = conversation;
+  for (const delta of deltas) {
+    if (delta.revision <= revision) continue;
+    revision = delta.revision;
+    if (messages === conversation.messages) messages = messages.slice();
+    const index = messages.findIndex((message) => message.id === delta.messageId);
+    const previous = messages[index];
+    if (previous) {
+      messages[index] = {
+        ...previous,
+        text: previous.text + delta.delta,
+        status: "streaming",
+        ...(delta.itemType !== undefined && previous.itemType === undefined ? { itemType: delta.itemType } : {}),
+      };
+    } else {
+      messages.push({
+        id: delta.messageId,
+        turnId: delta.turnId,
+        author: "assistant",
+        text: delta.delta,
+        createdAt: delta.createdAt,
+        status: "streaming",
+        ...(delta.itemType === undefined ? {} : { itemType: delta.itemType }),
+      });
+    }
+  }
+  return messages === conversation.messages ? conversation : { ...conversation, revision, messages };
 }
 
 interface PendingTaskDeltas {
@@ -55,10 +59,7 @@ function flushTaskDeltas(): void {
   const pending = [...pendingTaskDeltas.values()];
   pendingTaskDeltas.clear();
   for (const { queryClient, queryKey, deltas } of pending) {
-    queryClient.setQueryData<ConversationSnapshot>(
-      queryKey,
-      (stored) => stored && deltas.reduce(withTaskDelta, stored),
-    );
+    queryClient.setQueryData<ConversationSnapshot>(queryKey, (stored) => stored && withTaskDeltas(stored, deltas));
   }
 }
 
@@ -74,6 +75,10 @@ function queueTaskDelta(queryClient: QueryClient, scope: QueryScope, serverId: s
   if (taskDeltaFlushWaits) return;
   taskDeltaFlushWaits = true;
   requestAnimationFrame(flushTaskDeltas);
+}
+
+function hasAddedTasks(before: AgentTasksSnapshot, after: AgentTasksSnapshot): boolean {
+  return after.tasks.some((task) => !before.tasks.some((entry) => entry.id === task.id));
 }
 
 function withStoredBranches(snapshot: AgentTasksSnapshot, stored: AgentTasksSnapshot | undefined): AgentTasksSnapshot {
@@ -139,8 +144,8 @@ export function applyTaskEvent(
     queryClient.setQueryData(key, withStoredBranches(event.snapshot, stored));
     if (!stored || reviewKey(stored) !== reviewKey(event.snapshot))
       void queryClient.invalidateQueries({ queryKey: queryKeys.attentionQueue(scope, serverId), exact: true });
-    if (stored && event.snapshot.tasks.some((task) => !stored.tasks.some((entry) => entry.id === task.id)))
-      void queryClient.invalidateQueries({ queryKey: key, exact: true });
+    if (stored && hasAddedTasks(stored, event.snapshot))
+      void queryClient.invalidateQueries({ queryKey: key, exact: true }, { cancelRefetch: false });
     if (!stored || unreadKey(stored) !== unreadKey(event.snapshot)) {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.agentThreadReads(scope, serverId, event.snapshot.agentId),
@@ -155,6 +160,28 @@ export function applyTaskEvent(
     );
   } else if (event.type === "agent-task-conversation-delta") {
     queueTaskDelta(queryClient, scope, serverId, event);
+  }
+}
+
+export async function loadNewestAgentTasks(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof queryKeys.agentTasks>,
+  load: () => Promise<AgentTasksSnapshot>,
+  loadBranches?: () => Promise<AgentThreadBranchLink[]>,
+): Promise<AgentTasksSnapshot> {
+  const before = queryClient.getQueryState(queryKey)?.dataUpdateCount;
+  const fetched = await load();
+  const latest = () => {
+    const stored = queryClient.getQueryState<AgentTasksSnapshot>(queryKey);
+    return stored?.data && stored.dataUpdateCount !== before ? stored.data : fetched;
+  };
+  if (!loadBranches) return latest();
+  let listed = latest();
+  for (;;) {
+    const links = await loadBranches();
+    const current = latest();
+    if (current === listed || !hasAddedTasks(listed, current)) return withAgentThreadBranches(current, links);
+    listed = current;
   }
 }
 

@@ -9,6 +9,7 @@ export const messages = {
   "routine.kind.monthly": "شهريًا",
   "routine.kind.yearly": "سنويًا",
   "routine.kind.custom": "مخصص",
+  "routine.kind.interval": "فاصل زمني",
 
   "routine.feed.calendarName": "مهام OpenBot الدورية",
   "routine.feed.eventAgent": "الوكيل: {name}",
@@ -130,6 +131,8 @@ export const messages = {
   "routine.picker.cronExpression": "تعبير cron",
   "routine.picker.lateMonthDay": "يُتخطى في الأشهر التي لا تحتوي على اليوم {day}.",
   "routine.picker.cronHint": "خمسة حقول: الدقيقة، الساعة، يوم الشهر، الشهر، يوم الأسبوع.",
+  "routine.picker.intervalFirstRun": "التشغيل الأول: {start}",
+  "routine.picker.intervalStarted": "البداية: {start}",
 
   "routine.history.title": "السجل",
   "routine.history.empty": "لا توجد عمليات تشغيل بعد.",
@@ -163,6 +166,41 @@ export const messages = {
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "تعذّر تحميل طلبات webhook.",
 
+  "routine.card.running": {
+    zero: "لا توجد مهام دورية قيد التشغيل",
+    one: "مهمة دورية واحدة قيد التشغيل",
+    two: "مهمتان دوريتان قيد التشغيل",
+    few: "{count} مهام دورية قيد التشغيل",
+    many: "{count} مهمة دورية قيد التشغيل",
+    other: "{count} مهمة دورية قيد التشغيل",
+  },
+  "routine.card.ran": {
+    zero: "لم تُشغّل أي مهمة دورية",
+    one: "شُغّلت مهمة دورية واحدة",
+    two: "شُغّلت مهمتان دوريتان",
+    few: "شُغّلت {count} مهام دورية",
+    many: "شُغّلت {count} مهمة دورية",
+    other: "شُغّلت {count} مهمة دورية",
+  },
+  "routine.card.settings": "إعدادات المهمة الدورية",
+  "routine.card.stopped": {
+    zero: "لم تتوقف أي مهمة",
+    one: "توقفت مهمة واحدة",
+    two: "توقفت مهمتان",
+    few: "توقفت {count} مهام",
+    many: "توقفت {count} مهمة",
+    other: "توقفت {count} مهمة",
+  },
+  "routine.card.showEarlier": {
+    zero: "إظهار {count} عمليات تشغيل سابقة",
+    one: "إظهار {count} عملية تشغيل سابقة",
+    two: "إظهار {count} عمليتي تشغيل سابقتين",
+    few: "إظهار {count} عمليات تشغيل سابقة",
+    many: "إظهار {count} عملية تشغيل سابقة",
+    other: "إظهار {count} عملية تشغيل سابقة",
+  },
+  "routine.card.progressLabel": "المهام الدورية المنتهية",
+  "routine.card.actions": "إجراءات إضافية لـ {name}",
   "routine.runStatus.queued": "في قائمة الانتظار",
   "routine.runStatus.running": "قيد التشغيل",
   "routine.runStatus.needsAttention": "يحتاج إلى انتباه",
@@ -292,6 +330,9 @@ export const messages = {
   "routine.calendar.loadFailed": "تعذّر تحميل المهام الدورية.",
   "routine.calendar.tomorrowAt": "غدًا في {time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "مسار العمل {name}، {time}، {status}",
+  "routine.calendar.openWorkflow": "فتح مسار العمل {name}",
+  "routine.calendar.workflowEntryMeta": "مسار عمل · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "فتح {name}",
   "routine.calendar.completed": "مكتملة",
   "routine.calendar.new": "مهمة دورية جديدة",
@@ -345,6 +386,7 @@ export const messages = {
   "routine.trigger.monthlyDescription": "كل شهر في يوم محدد",
   "routine.trigger.yearlyDescription": "كل سنة في تاريخ محدد",
   "routine.trigger.customDescription": "وفق جدول cron",
+  "routine.trigger.intervalDescription": "على فترات زمنية ثابتة",
   "routine.trigger.webhookDescription": "عندما يتلقى webhook هذا طلبًا",
 
   "routine.webhook.url": "نقطة النهاية",
@@ -383,6 +425,10 @@ export const messages = {
   "routine.webhook.secretWarning": "انسخ هذا السر الآن. لن يظهر مرة أخرى.",
   "routine.webhook.secretHidden": "مخفي",
   "routine.webhook.copySecret": "نسخ السر",
+  "routine.webhook.secretUrl": "الرابط مع السر",
+  "routine.webhook.copySecretUrl": "نسخ الرابط مع السر",
+  "routine.webhook.secretUrlHint":
+    "أعطِ هذا الرابط لمرسل لا يمكنه إنشاء توقيع OpenBot، مثل Tally أو Gumroad. يقبل أي نص JSON أو نص نموذج (form).",
   "routine.webhook.regenerateSecret": "إعادة إنشاء سر التوقيع",
   "routine.webhook.regenerateTitle": "إعادة إنشاء سر التوقيع؟",
   "routine.webhook.regenerateDescription":
@@ -435,6 +481,7 @@ export const messages = {
   "routine.settings.missedPolicy.skip": "تخطي هذا التشغيل",
   "routine.settings.missedPolicy.runOnce": "التشغيل مرة واحدة عند فتح OpenBot",
   "routine.settings.runInThread": "التشغيل في سلسلة منفصلة",
+  "routine.settings.keepReportsInThread": "الاحتفاظ بالتقارير في سلسلة المهمة الدورية",
   "routine.settings.runInSaveFailed": "حُفظت المهمة الدورية، لكن إعداد السلسلة المنفصلة لم يُحفظ. أعد المحاولة.",
   "routine.settings.checkScript.label": "نص الفحص",
   "routine.settings.checkScript.help":
@@ -459,5 +506,15 @@ export const messages = {
   "routine.webhook.domainHint":
     "يجب أن يرسل الوكيل على هذا النطاق كل طلب دون تغيير إلى hooks.openbot.run. تستخدمه جميع نقاط نهاية الويب هوك على هذا الخادم. اتركه فارغًا لاستخدام النطاق الافتراضي.",
   "routine.webhook.domainChecking": "جارٍ التحقق من النطاق…",
+  "routine.end.cutoffNotice": "وصلت المهمة الدورية «{name}» إلى وقت انتهائها وتوقفت. لن تُجرى فحوصات أخرى.",
+  "routine.settings.endTime.label": "وقت الانتهاء",
+  "routine.settings.endTime.help":
+    "في هذا الوقت، يوقف OpenBot المهمة الدورية وينشر تحديثًا واحدًا في الدردشة. يمكن للوكيل إنهاؤها قبل ذلك عند اكتمال المهمة.",
+  "routine.settings.endTime.add": "إضافة وقت الانتهاء",
+  "routine.settings.endTime.remove": "إزالة وقت الانتهاء",
+  "routine.settings.endsAt": "تنتهي {time}",
+  "routine.settings.endedDone": "اكتملت · {time}",
+  "routine.settings.endedCutoff": "توقفت عند وقت انتهائها · {time}",
+  "routine.settings.endTime.resumeHint": "لاستئناف هذه المهمة الدورية، عيّن وقت انتهاء لاحقًا أو أزِله.",
   "routine.webhook.domainFailed": "تعذّر حفظ النطاق.",
 } as const satisfies PartialTranslation<typeof source>;

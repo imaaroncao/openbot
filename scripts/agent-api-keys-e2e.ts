@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentEvent, ConversationSnapshot } from "@openbot/contracts/ipc";
 import { type UiBlockSpec, uiBlockAnswersFromResponse } from "@openbot/contracts/ui-blocks";
-import { redactText } from "@openbot/logging";
+import { redactPostText, redactText } from "@openbot/logging";
 import { Effect } from "effect";
+
+function runTool(command: string, args: readonly string[]): Promise<string> {
+  return new Promise((done, fail) =>
+    execFile(command, args, (error, stdout, stderr) =>
+      error ? fail(new Error(`${error.message} ${stderr}`)) : done(stdout),
+    ),
+  );
+}
+
 import { AttentionRegistry, type PromptResponder } from "../src/backend/agent/attention-registry";
 import {
   API_KEY_FIELD_ID,
@@ -882,6 +892,139 @@ try {
     await assert.rejects(stat(join(root, "private-api-keys", ".vault", "agent-4", "PRIVATE_TOKEN")));
   });
 
+  await step("a pasted SSH private key reaches the agent as a file that ssh accepts", async () => {
+    const keyFolder = await mkdtemp(join(root, "ssh-key-"));
+    const keyFile = join(keyFolder, "id_ed25519");
+    await runTool("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "e2e", "-f", keyFile]);
+    const pasted = await readFile(keyFile, "utf8");
+    const publicKey = (await readFile(`${keyFile}.pub`, "utf8")).split(" ").slice(0, 2).join(" ");
+    assert.ok(pasted.endsWith("\n") && pasted.trim().split("\n").length > 3, "the test key is not multi-line");
+    const { vault, keys, registry: sshRegistry } = await vaultRegistry("ssh");
+    const checkFile = async (path: string) => {
+      assert.ok((await readFile(path)).equals(Buffer.from(pasted, "utf8")), "the key file differs from the key");
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
+      const derived = (await runTool("ssh-keygen", ["-y", "-f", path])).trim().split(" ").slice(0, 2).join(" ");
+      assert.equal(derived, publicKey);
+    };
+    await Effect.runPromise(
+      vault.save(
+        decodeVaultSaveInput({
+          kind: "apiKey",
+          id: null,
+          name: "DEPLOY_SSH_KEY",
+          notes: "",
+          key: pasted,
+          agents: null,
+        }),
+      ),
+    );
+    const listed = await Effect.runPromise(keys.list(AGENT));
+    const panelPath = join(root, "ssh-api-keys", ".vault", AGENT, "DEPLOY_SSH_KEY");
+    assert.equal(listed.find((key) => key.name === "DEPLOY_SSH_KEY")?.path, panelPath);
+    await checkFile(panelPath);
+    assert.equal((await stat(join(root, "ssh-api-keys", ".vault", AGENT))).mode & 0o777, 0o700);
+    await Effect.runPromise(keys.list(AGENT));
+    await checkFile(panelPath);
+
+    const spec = apiKeyFormSpec({ name: "CHAT_SSH_KEY", title: "Deploy key", vault: true });
+    assert.ok(spec);
+    const id = nextRequest++;
+    sshRegistry.surfaceUiBlock(
+      client,
+      { id, method: "item/tool/call", params: { threadId: THREAD, turnId: "turn-ssh" } },
+      { blockId: `block-${id}`, spec, apiKey: { name: "CHAT_SSH_KEY", vault: true } },
+    );
+    await runCauseEffect(
+      sshRegistry.respondToPrompt(
+        {
+          requestId: id,
+          answers: uiBlockAnswersFromResponse(spec, {
+            actionId: "submit",
+            values: { [API_KEY_FIELD_ID]: pasted, [API_KEY_SCOPE_FIELD_ID]: "All agents (Vault)" },
+          }),
+        },
+        ADMIN,
+      ),
+    );
+    const chatPath = join(root, "ssh-api-keys", ".vault", AGENT, "CHAT_SSH_KEY");
+    assert.equal(agentAnswer(client.answers.get(id)).path, chatPath);
+    await checkFile(chatPath);
+
+    const lines = pasted.trim().split("\n");
+    const bodyLines = lines.slice(1, -1);
+    for (const rules of [redactText, redactPostText]) {
+      for (const text of rules(`The file holds:\n${pasted}done`).split("\n"))
+        for (const line of bodyLines) assert.ok(!text.includes(line), "a line of the key is in a masked reply");
+      for (const line of bodyLines) assert.equal(rules(`line\n${line}\nok`), "line\n[redacted]\nok");
+    }
+    for (const raw of client.answers.values())
+      for (const line of bodyLines) assert.ok(!raw.includes(line), "a line of the key is in a result");
+    return {
+      bytes: Buffer.byteLength(pasted),
+      lines: lines.length,
+      finalNewline: true,
+      mode: "0600",
+      sshKeygen: "accepted",
+    };
+  });
+
+  await step("a key pasted with CRLF, spaces, blank lines or a passphrase gives a file that ssh accepts", async () => {
+    const keyFolder = await mkdtemp(join(root, "ssh-variants-"));
+    const makeKey = async (name: string, args: readonly string[]) => {
+      const file = join(keyFolder, name);
+      await runTool("ssh-keygen", ["-q", "-C", "e2e", "-f", file, ...args]);
+      return readFile(file, "utf8");
+    };
+    const ed25519 = await makeKey("ed25519", ["-t", "ed25519", "-N", ""]);
+    const variants = [
+      { name: "CRLF_KEY", canonical: ed25519, pasted: ed25519.replaceAll("\n", "\r\n"), passphrase: "" },
+      { name: "SPACED_KEY", canonical: ed25519, pasted: ed25519.replaceAll("\n", "  \n"), passphrase: "" },
+      { name: "BLANK_LINES_KEY", canonical: ed25519, pasted: `\n\n${ed25519}\n\n`, passphrase: "" },
+      {
+        name: "PASSPHRASE_KEY",
+        canonical: await makeKey("passphrase", ["-t", "ed25519", "-N", "e2e-pass"]),
+        passphrase: "e2e-pass",
+      },
+      { name: "RSA_4096_KEY", canonical: await makeKey("rsa", ["-t", "rsa", "-b", "4096", "-N", ""]), passphrase: "" },
+      {
+        name: "PEM_ENCRYPTED_KEY",
+        canonical: await makeKey("pem", ["-t", "rsa", "-b", "2048", "-m", "PEM", "-N", "e2e-pass"]),
+        passphrase: "e2e-pass",
+      },
+    ];
+    const { vault, keys } = await vaultRegistry("ssh-variants");
+    const results: Record<string, { bytes: number; lines: number }> = {};
+    for (const variant of variants) {
+      await Effect.runPromise(
+        vault.save(
+          decodeVaultSaveInput({
+            kind: "apiKey",
+            id: null,
+            name: variant.name,
+            notes: "",
+            key: variant.pasted ?? variant.canonical,
+            agents: null,
+          }),
+        ),
+      );
+      const path = (await Effect.runPromise(keys.list(AGENT))).find((key) => key.name === variant.name)?.path;
+      assert.ok(path, `${variant.name} has no file`);
+      assert.ok((await readFile(path)).equals(Buffer.from(variant.canonical, "utf8")), `${variant.name} file differs`);
+      await runTool("ssh-keygen", ["-y", "-P", variant.passphrase, "-f", path]);
+      const keyLines = variant.canonical.split("\n");
+      const headless = variant.canonical.replace(/^-----BEGIN[^\n]*\n/u, "");
+      const hidden = keyLines.filter(
+        (line) => line !== "" && !line.startsWith("-----") && line !== "Proc-Type: 4,ENCRYPTED",
+      );
+      for (const rules of [redactPostText, redactText]) {
+        const shown = rules(headless).split("\n");
+        for (const line of hidden) assert.ok(!shown.includes(line), `${variant.name} shows a key line`);
+      }
+      results[variant.name] = { bytes: Buffer.byteLength(variant.canonical), lines: keyLines.length - 1 };
+    }
+    return results;
+  });
+
   await step("a typed key that the form cannot read keeps the form open, and saves nothing", async () => {
     const { keys, registry: unreadRegistry } = await vaultRegistry("unread");
     const spec = apiKeyFormSpec({ name: "UNREAD_TOKEN", title: "Unread token", vault: true });
@@ -1006,6 +1149,97 @@ try {
         assert.ok(!entry.text.includes(value), "the key is in a late answer");
     for (const raw of lateClient.answers.values())
       for (const value of [VAULT_KEY, NEW_VAULT_KEY]) assert.ok(!raw.includes(value), "the key is in a result");
+    return { lateAnswers: lateAnswers.length };
+  });
+
+  await step("a new message keeps a login form open, and a later save goes to the agent (#33999)", async () => {
+    const vault = new VaultService({
+      store: new VaultStore(join(root, "openbot-vault-message.json"), REVERSING_CIPHER),
+      canPersist: () => true,
+    });
+    await Effect.runPromise(vault.load());
+    const lateAnswers: string[] = [];
+    const messageRegistry = new AttentionRegistry({
+      ...registryHost,
+      apiKeys: new AgentApiKeys(join(root, "message-api-keys"), vault.items),
+      vaultItems: vault.items,
+      agentName: () => "Coder",
+      lateAnswerTarget: () => ({}),
+      sendLateAnswer: (_agentId, _target, text) => lateAnswers.push(text),
+    });
+    const messageClient = new AnsweredClient("/nonexistent/codex");
+    const askLogin = async (turnId: string, answerBeforeMs?: number) => {
+      const id = nextRequest++;
+      const params = {
+        threadId: THREAD,
+        turnId,
+        callId: `call-${id}`,
+        namespace: "openbot_browser",
+        tool: "request_vault_item",
+        arguments: { kind: "login", title: "Example sign-in", website: "https://example.com" },
+      };
+      const refused = await runCauseEffect(
+        messageRegistry.requestVaultItem(
+          messageClient,
+          { id, method: "item/tool/call", params, ...(answerBeforeMs === undefined ? {} : { answerBeforeMs }) },
+          { ...params, ownerAgentId: AGENT },
+        ),
+      );
+      assert.equal(refused, null);
+      const card = snapshot.messages.at(-1)?.uiBlock;
+      assert.ok(card, "the form is not in the chat");
+      return { id, card };
+    };
+    const cardState = (blockId: string) =>
+      snapshot.messages.find((candidate) => candidate.uiBlock?.blockId === blockId)?.uiBlock?.state;
+
+    const login = await askLogin("turn-login");
+    assert.equal(messageRegistry.hasAttentionFor(AGENT), true);
+    messageRegistry.releaseForUserMessage(AGENT, THREAD, "turn-login");
+    assert.equal(messageRegistry.hasAttentionFor(AGENT), false, "an open vault form after a message blocks the agent");
+    const waiting = agentAnswer(await messageClient.answered(login.id));
+    assert.equal(waiting.status, "waiting");
+    assert.match(waiting.next ?? "", /also after a new message/);
+    assert.equal(cardState(login.card.blockId)?.status, "pending");
+    messageRegistry.closeDetachedForUserMessage(AGENT, THREAD);
+    assert.equal(cardState(login.card.blockId)?.status, "pending");
+
+    await runCauseEffect(
+      messageRegistry.respondToPrompt(
+        {
+          requestId: login.id,
+          answers: uiBlockAnswersFromResponse(login.card.spec, {
+            actionId: "submit",
+            values: { website: "https://example.com", username: "ada@example.com", password: "e2e-late-password" },
+          }),
+        },
+        MEMBER,
+      ),
+    );
+    assert.equal(vault.state().items.length, 1);
+    assert.equal(cardState(login.card.blockId)?.status, "answered");
+    assert.equal(lateAnswers.length, 1);
+    assert.match(lateAnswers[0] ?? "", /^> Example sign-in/);
+    assert.ok(!lateAnswers[0]?.includes("e2e-late-password"), "the password is in the late answer");
+
+    const timed = await askLogin("turn-timed", 1);
+    assert.equal(agentAnswer(await messageClient.answered(timed.id)).status, "waiting");
+    assert.equal(messageRegistry.hasAttentionFor(AGENT), true, "a form the user still fills does not count");
+    messageRegistry.closeDetachedForUserMessage(AGENT, THREAD);
+    assert.equal(cardState(timed.card.blockId)?.status, "pending");
+    assert.equal(messageRegistry.hasAttentionFor(AGENT), false, "a form kept open by a message still blocks the agent");
+
+    const spoken = await askLogin("turn-spoken");
+    messageRegistry.releaseForUserMessage(AGENT, THREAD, "turn-spoken", true, true);
+    assert.match(agentAnswer(await messageClient.answered(spoken.id)).next ?? "", /also after a new message/);
+    assert.equal(cardState(spoken.card.blockId)?.status, "pending");
+
+    const first = await askLogin("turn-first");
+    messageRegistry.releaseForUserMessage(AGENT, THREAD, "turn-first");
+    const second = await askLogin("turn-second");
+    assert.equal(cardState(first.card.blockId)?.status, "expired");
+    messageRegistry.cancelRequest(messageClient, second.id);
+    assert.equal(cardState(second.card.blockId)?.status, "expired");
     return { lateAnswers: lateAnswers.length };
   });
 

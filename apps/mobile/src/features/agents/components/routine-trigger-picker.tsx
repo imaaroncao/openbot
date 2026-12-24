@@ -5,17 +5,13 @@ import {
   type RoutineDraftKind,
 } from "@openbot/team-client/routine-schedule-draft";
 import { Typography } from "heroui-native";
-import AlarmClock from "lucide-react-native/icons/alarm-clock";
-import Check from "lucide-react-native/icons/check";
-import ChevronsDownUp from "lucide-react-native/icons/chevrons-down-up";
-import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
-import Webhook from "lucide-react-native/icons/webhook";
 import { useState } from "react";
 import { View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { SettingsRow } from "@/features/settings/components/settings-content";
 import { haptics } from "@/shared/lib/haptics";
 import { useText } from "@/shared/lib/text";
+import { AlarmClock, Check, ChevronsDownUp, ChevronsUpDown, Webhook } from "@/shared/ui/icons";
 
 export type RoutineTriggerChoice = RoutineDraftKind | "webhook";
 
@@ -27,6 +23,7 @@ export const TRIGGER_TEXT = {
   monthly: { title: "mobile.agent.record.repeat.monthly", description: "mobile.agent.trigger.monthlyDescription" },
   yearly: { title: "mobile.agent.record.repeat.yearly", description: "mobile.agent.trigger.yearlyDescription" },
   custom: { title: "mobile.agent.trigger.custom", description: "mobile.agent.trigger.customDescription" },
+  interval: { title: "mobile.agent.trigger.interval", description: "mobile.agent.trigger.intervalDescription" },
   webhook: { title: "mobile.agent.record.trigger.webhook", description: "mobile.agent.trigger.webhookDescription" },
 } as const satisfies Record<RoutineTriggerChoice, { title: MobileTextKey; description: MobileTextKey }>;
 
@@ -53,12 +50,14 @@ export function RoutineTriggerPicker({
   value,
   webhook,
   once = false,
+  interval = false,
   disabled,
   onSelect,
 }: {
   value: RoutineTriggerChoice;
   webhook: boolean;
   once?: boolean;
+  interval?: boolean;
   disabled: boolean;
   onSelect: (choice: RoutineTriggerChoice) => void;
 }) {
@@ -107,6 +106,7 @@ export function RoutineTriggerPicker({
           <Divider />
           <GroupLabel>{t("mobile.agent.record.schedule")}</GroupLabel>
           {(once ? ROUTINE_DRAFT_KIND_VALUES : ROUTINE_SAVED_DRAFT_KIND_VALUES).map(option)}
+          {interval ? option("interval") : null}
           {webhook ? (
             <>
               <Divider />

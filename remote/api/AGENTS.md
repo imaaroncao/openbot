@@ -1,8 +1,13 @@
 # `remote/api`
 
 The Remote API is the Signal service. It verifies remote tickets, issues resume tokens and TURN
-credentials, and relays WebRTC signalling between peers. It does not carry team chats, files, or
-commands. The exceptions are Slack, Discord, Telegram and GitHub. `POST /v1/slack/events` checks the OpenBot Slack
+credentials, and relays WebRTC signalling between peers. The optional Team relay passes encrypted
+Team traffic between two dedicated data sockets. Both control peers must opt in and the client must
+request the relay for its own connection. Never send a grant in a URL. Never log or persist grants,
+keys or frames. Close the pair and cancel unused grants when either control peer leaves, changes or
+loses access. Do not send Team data on the control sockets.
+
+`POST /v1/slack/events` checks the OpenBot Slack
 app's signature, reads only the app ID (`api_app_id`), the workspace ID (`team_id`), the
 `url_verification` challenge, the event's `type`, `channel_type`, `thread_ts`, `bot_id` and
 `subtype`, and the `user` elements of its rich text blocks that name an app by its bot ID (`B…`) (to
@@ -49,6 +54,13 @@ claims, the timestamp and the proof, and passes the request to the `ingress` soc
 host in transit (`watch-delivery`). The request and the reply are sealed between the watch and the
 host. Signal never opens them, never queues, keeps or logs them, and never logs a watch ticket or a
 proof. Keep the ticket, clock, proof, revoked epoch and revoked membership checks before a delivery.
+
+Signal also relays requests to the MCP server of a Cloud server (`POST /v1/mcp/<route ID>`). It uses a
+webhook route to find the host. It checks the size, the content type and the shape of the bearer key,
+and passes the key and the body to the `ingress` socket of the host in transit (`mcp-delivery`). The
+host checks the key and answers in chunks (`mcp-delivery-result`), which Signal joins in memory until
+the reply is complete. Signal can read these requests and replies, so never log, queue or keep a path,
+key, body or reply. Refuse a request with an `Origin` header. Decided by the developer on 2026-12-22.
 
 Signal also holds the OpenBot Discord bot. `src/discord-gateway.ts` holds the bot token and the
 Gateway connection; `src/discord-events.ts` turns a Gateway event into a delivery for the `ingress`

@@ -11,11 +11,25 @@ import {
   proto,
   type WAMessage,
 } from "@openbot/whatsapp/baileys";
-import type { InboundAction, InboundFile, InboundMessage, MessageTarget } from "../messaging-types";
+import { withMentionNames } from "../messaging-mentions";
+import {
+  CANCEL_TEXT,
+  type InboundAction,
+  type InboundFile,
+  type InboundMessage,
+  type MessageTarget,
+} from "../messaging-types";
 import { WHATSAPP_HISTORY_KEEP_MS } from "./whatsapp-archive";
 import type { WhatsAppChatState } from "./whatsapp-chats";
-import { isOtherOpenBotPost } from "./whatsapp-loop-guard";
-import { answersEveryMessage, type SenderDecision, senderDecision, type WhatsAppSenderRules } from "./whatsapp-senders";
+import { isFailureNoticeId, isOtherOpenBotPost, isWhatsAppGroupFailure } from "./whatsapp-loop-guard";
+import { whatsAppText } from "./whatsapp-render";
+import {
+  answersEveryMessage,
+  contactName,
+  type SenderDecision,
+  senderDecision,
+  type WhatsAppSenderRules,
+} from "./whatsapp-senders";
 
 export const WHATSAPP_DIRECT_THREAD = "dm";
 const APPEND_GRACE_MS = 60_000;
@@ -30,6 +44,7 @@ const CONTACT_FIELD_LIMIT = 128;
 export interface WhatsAppIdentity {
   number: string;
   lid: string | null;
+  name?: string | null;
 }
 
 export interface WhatsAppInboundContext {
@@ -82,7 +97,7 @@ export async function whatsAppInbound(
   if (!rawChat || !id || !message.message) return null;
   if (message.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT) return null;
   if (isJidStatusBroadcast(rawChat) || isJidNewsletter(rawChat) || isJidBroadcast(rawChat)) return null;
-  if (key.fromMe && context.isOwnPost(id)) return null;
+  if ((key.fromMe && context.isOwnPost(id)) || isFailureNoticeId(id)) return null;
   const age = context.now - sentAt(message);
   if (age > WHATSAPP_HISTORY_KEEP_MS) return null;
   const content = normalizeMessageContent(message.message);
@@ -118,7 +133,7 @@ export async function whatsAppInbound(
   const historyOnly = decision.type === "save" || context.historyOnly === true || age > MESSAGE_MAX_AGE_MS;
   const authorId = authorNumber ?? userOf(authorJid) ?? context.me.number;
   if (protocol) {
-    applyChange(protocol, chatJid, authorId, context.chats);
+    await applyChange(protocol, chatJid, authorId, context);
     return null;
   }
   const firstCopy = firstCopyId(message.message);
@@ -132,7 +147,7 @@ export async function whatsAppInbound(
   const shown = business ?? content;
   const contextInfo = contextOf(shown);
   const quotedId = contextInfo?.stanzaId ?? null;
-  const mentioned = (contextInfo?.mentionedJid ?? []).map((jid) => jidNormalizedUser(jid));
+  const mentioned = mentionedIn(contextInfo);
   const mentionsOfMe = await ownMentions(mentioned, context);
   const namesMe = mentionsOfMe.size > 0;
   const repliesToPost = quotedId !== null && context.isOwnPost(quotedId);
@@ -141,8 +156,21 @@ export async function whatsAppInbound(
     (repliesToPost ||
       (contextInfo?.participant ? isMe(jidNormalizedUser(contextInfo.participant), context.me) : false));
   const text = textOf(shown);
-  if (isSelfChat && isOtherOpenBotPost(text)) return historyOnly ? null : { type: "otherOpenBot", chatJid };
+  const trimmed = text.trim();
   const files = filesOf(shown, chatJid, id);
+  const customStatus =
+    (isSelfChat || isGroup) &&
+    files.length === 0 &&
+    context.rules.statusTexts &&
+    trimmed &&
+    !CANCEL_TEXT.test(trimmed) &&
+    !APPROVE_TEXT.test(trimmed) &&
+    !DECLINE_TEXT.test(trimmed) &&
+    Object.entries(context.rules.statusTexts).some(
+      ([key, value]) => key !== "working" && value && whatsAppText(value).trim() === trimmed,
+    );
+  if (isSelfChat && customStatus) return null;
+  if (isSelfChat && isOtherOpenBotPost(text)) return historyOnly ? null : { type: "otherOpenBot", chatJid };
   context.chats.rememberKey(id, { fromMe: Boolean(key.fromMe), participant: key.participant ?? null, text });
   if (files[0])
     context.chats.rememberMedia(files[0].id, business ? { ...message, message: mediaOf(business) } : message);
@@ -182,11 +210,12 @@ export async function whatsAppInbound(
     threadKey,
     authorId,
     authorName: name,
-    text: text || files.map((file) => file.name).join(", "),
+    text: (await historyText(text, mentioned, chatJid, context)) || files.map((file) => file.name).join(", "),
     sentAt: isoTime(message),
     ...(files.length ? { files } : {}),
   };
-  if (historyOnly || (isGroup && !addressed && !quotedThread)) {
+  const groupNotice = isGroup && !namesMe && files.length === 0 && (isWhatsAppGroupFailure(text) || customStatus);
+  if (historyOnly || groupNotice || (isGroup && !addressed && !quotedThread)) {
     context.chats.rememberMessage(remembered);
     return null;
   }
@@ -202,7 +231,7 @@ export async function whatsAppInbound(
     platformMessageId: id,
     isDirect: !isGroup,
     requiresLink: isGroup && !namesMe && !repliesToPost && !everyMessage,
-    ...(everyMessage && (namesMe || repliesToPost) ? { mentioned: true } : {}),
+    ...((isGroup && namesMe) || (everyMessage && repliesToPost) ? { mentioned: true } : {}),
     authorId,
     text: withMentions(text, mentioned, mentionsOfMe),
     mentionedUserIds: mentioned.filter((jid) => !mentionsOfMe.has(jid)).flatMap((jid) => userOf(jid) ?? []),
@@ -248,21 +277,24 @@ function savedChange(protocol: proto.Message.IProtocolMessage): boolean {
   );
 }
 
-function applyChange(
+async function applyChange(
   protocol: proto.Message.IProtocolMessage,
   chatJid: string,
   authorId: string,
-  chats: WhatsAppChatState,
-): void {
+  context: WhatsAppInboundContext,
+): Promise<void> {
   const messageId = protocol.key?.id;
   if (!messageId) return;
   if (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE) {
-    chats.forgetMessage(chatJid, messageId, authorId);
+    context.chats.forgetMessage(chatJid, messageId, authorId);
     return;
   }
   const edited = normalizeMessageContent(protocol.editedMessage);
-  const text = edited ? textOf(businessMessage(edited) ?? edited) : "";
-  if (text) chats.editMessage(chatJid, messageId, authorId, text);
+  const shown = edited && (businessMessage(edited) ?? edited);
+  const text = shown ? textOf(shown) : "";
+  if (!shown || !text) return;
+  const saved = await historyText(text, mentionedIn(contextOf(shown)), chatJid, context);
+  context.chats.editMessage(chatJid, messageId, authorId, saved);
 }
 
 type BusinessMedia = Pick<proto.IMessage, "imageMessage" | "videoMessage" | "documentMessage">;
@@ -468,6 +500,37 @@ function withMentions(text: string, mentioned: string[], mentionsOfMe: ReadonlyS
     result = result.replaceAll(`@${user}`, mentionsOfMe.has(jid) ? "" : `@${user}`);
   }
   return result.replace(/\s{2,}/gu, " ").trim();
+}
+
+function mentionedIn(contextInfo: proto.IContextInfo | null): string[] {
+  return (contextInfo?.mentionedJid ?? []).map((jid) => jidNormalizedUser(jid));
+}
+
+async function historyText(
+  text: string,
+  mentioned: readonly string[],
+  chatJid: string,
+  context: WhatsAppInboundContext,
+): Promise<string> {
+  const { me, chats, rules } = context;
+  const names = new Map<string, string>();
+  const numbers = new Map<string, string | null>();
+  for (const jid of mentioned) {
+    const user = userOf(jid);
+    if (!user || !text.includes(`@${user}`)) continue;
+    const number = await numberOf([jid], context);
+    if (!isMe(jid, me) && number !== me.number) numbers.set(user, number);
+    else if (me.name) names.set(user, me.name);
+  }
+  const authors = chats.authorNames(
+    chatJid,
+    [...numbers].flat().filter((id) => id !== null),
+  );
+  for (const [user, number] of numbers) {
+    const name = (number && (authors.get(number) ?? contactName(rules, number))) || authors.get(user);
+    if (name) names.set(user, name.replace(/\s+/gu, " ").trim());
+  }
+  return withMentionNames(text, names);
 }
 
 async function ownMentions(mentioned: readonly string[], context: WhatsAppInboundContext): Promise<Set<string>> {

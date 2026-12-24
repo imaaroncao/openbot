@@ -2,13 +2,9 @@ import type { RemoteMemberRole } from "@openbot/contracts/signal-protocol/ticket
 import { Effect, Option, Schema } from "effect";
 import type { HostState } from "./host-state-object";
 import type { HostTruthMembersAnswer, HostTruthMembershipAnswer } from "./host-truth-object";
+import { primaryD1 } from "./observed-d1";
 import { locationTruthAnswerCache, type TruthAnswerCache } from "./truth-answer-cache";
-import {
-  sendTruthCounts,
-  TRUTH_COUNTER_SINK_FLUSH_MS,
-  type TruthCounterBindings,
-  truthCounterSink,
-} from "./truth-counters";
+import { countTruthLater, type TruthCounterBindings } from "./truth-counters";
 
 type MembershipTruthMode = "compare" | "read";
 
@@ -48,11 +44,31 @@ interface MembershipTruthOptions {
 
 type ObjectReply<Answer = HostTruthMembershipAnswer> = Answer | { readonly state: "slow" | "failed" };
 
-type CompareKind = "unsynced" | "stale" | "slow" | "failed" | "missing" | "same" | "extra" | "diff.id" | "diff.role";
+type CompareKind =
+  | "unsynced"
+  | "stale"
+  | "slow"
+  | "failed"
+  | "missing"
+  | "missing.lag"
+  | "missing.new"
+  | "same"
+  | "extra"
+  | "extra.lag"
+  | "extra.new"
+  | "diff.id"
+  | "diff.role";
+
+interface PrimaryMembership {
+  readonly membership_id: string;
+  readonly role: RemoteMemberRole;
+  readonly status: string;
+  readonly updated_at: number;
+}
 
 const MEMBERSHIP_ANSWER_MAX_AGE_MS = 60_000;
+const NEW_ROW_MS = 60_000;
 const OBJECT_CALL_LIMIT = "2 seconds";
-const COUNT_FLUSH_MS = 300_000;
 
 const UNAVAILABLE: MembershipTruthAnswer = { state: "unavailable" };
 
@@ -69,26 +85,9 @@ const decodeCached = Schema.decodeUnknownOption(
 
 const sharedCache = locationTruthAnswerCache();
 
-const pendingCounts: { readonly counts: Map<string, number>; flushedAt: number | null } = {
-  counts: new Map<string, number>(),
-  flushedAt: null,
-};
-
 function membershipTruthMode(value: string | undefined): MembershipTruthMode | null {
   const mode = value?.trim();
   return mode === "compare" || mode === "read" ? mode : null;
-}
-
-function flushCounts(bindings: TruthCounterBindings, database: D1Database, now: number): Effect.Effect<void> {
-  if (pendingCounts.counts.size === 0) return Effect.void;
-  const counts = Object.fromEntries(pendingCounts.counts);
-  pendingCounts.counts.clear();
-  pendingCounts.flushedAt = now;
-  return sendTruthCounts(bindings, database, "host", now, counts).pipe(
-    Effect.flatMap((counted) =>
-      counted ? Effect.void : Effect.sync(() => console.error("Membership truth counters could not be written.")),
-    ),
-  );
 }
 
 function countLater(
@@ -97,17 +96,7 @@ function countLater(
   now: number,
   kind: string,
 ): Effect.Effect<void> {
-  pendingCounts.flushedAt ??= now;
-  pendingCounts.counts.set(kind, (pendingCounts.counts.get(kind) ?? 0) + 1);
-  const flushMs = truthCounterSink(bindings) ? TRUTH_COUNTER_SINK_FLUSH_MS : COUNT_FLUSH_MS;
-  return now - pendingCounts.flushedAt >= flushMs ? flushCounts(bindings, database, now) : Effect.void;
-}
-
-export function flushMembershipTruthCounts(
-  bindings: Pick<MembershipTruthBindings, "DB" | "TRUTH_COUNTERS" | "TRUTH_COUNTER_SINK">,
-  now: number,
-): Effect.Effect<void> {
-  return flushCounts(bindings, bindings.DB, now);
+  return countTruthLater(bindings, database, "host", now, [kind]);
 }
 
 function objectCall<Answer>(call: () => Promise<Answer>): Effect.Effect<ObjectReply<Answer>> {
@@ -127,6 +116,36 @@ function compareKind(reply: ObjectReply, expected: ActiveMembership | null): Com
   if (!expected) return "extra";
   if (found.membership_id !== expected.membership_id) return "diff.id";
   return found.role === expected.role ? "same" : "diff.role";
+}
+
+function primaryMembership(
+  database: D1Database,
+  hostId: string,
+  userId: string,
+): Effect.Effect<PrimaryMembership | null | undefined> {
+  return Effect.tryPromise(() =>
+    primaryD1(database)
+      .prepare(
+        "SELECT membership_id, role, status, updated_at FROM remote_memberships WHERE host_id = ? AND user_id = ? LIMIT 1",
+      )
+      .bind(hostId, userId)
+      .first<PrimaryMembership>(),
+  ).pipe(Effect.orElseSucceed(() => undefined));
+}
+
+function extraKind(reply: ObjectReply, row: PrimaryMembership | null | undefined, now: number): CompareKind {
+  if (!row) return "extra";
+  if (row.status === "active") {
+    const kind = compareKind(reply, { membership_id: row.membership_id, role: row.role });
+    return kind === "same" ? "extra.lag" : kind;
+  }
+  return now - row.updated_at < NEW_ROW_MS ? "extra.new" : "extra";
+}
+
+function missingKind(row: PrimaryMembership | null | undefined, now: number): CompareKind {
+  if (row === undefined) return "missing";
+  if (row?.status !== "active") return "missing.lag";
+  return now - row.updated_at < NEW_ROW_MS ? "missing.new" : "missing";
 }
 
 export function membershipTruth(
@@ -152,7 +171,16 @@ export function membershipTruth(
 
   const compare = (hostId: string, userId: string, expected: ActiveMembership | null, now: number) => {
     options.schedule?.(
-      askObject(hostId, userId).pipe(Effect.flatMap((reply) => count(`compare.${compareKind(reply, expected)}`, now))),
+      askObject(hostId, userId).pipe(
+        Effect.flatMap((reply) => {
+          const kind = compareKind(reply, expected);
+          if (kind !== "extra" && kind !== "missing") return Effect.succeed(kind);
+          return primaryMembership(bindings.DB, hostId, userId).pipe(
+            Effect.map((row) => (kind === "extra" ? extraKind(reply, row, now) : missingKind(row, now))),
+          );
+        }),
+        Effect.flatMap((kind) => count(`compare.${kind}`, now)),
+      ),
     );
   };
 

@@ -41,6 +41,7 @@ export const messages = defineMessages("agentSettings", {
   "agentSettings.folders.inShared": "{folder} is in the shared folder, so {agent} can already change it",
   "agentSettings.folders.inFolder": "{folder} is in {parent}, which is already added",
   "agentSettings.folders.protected": "You cannot add {folder}: it holds OpenBot data or the files of other agents",
+  "agentSettings.folders.wholeDrive": "{folder} is a whole drive. Add a folder in it",
   "agentSettings.folders.missing": "{folder} is not a folder on this computer",
   "agentSettings.folders.limit": {
     one: "You can add at most {count} folder",
@@ -193,11 +194,11 @@ export const messages = defineMessages("agentSettings", {
 
   "agentSettings.newChat.title": "New chat",
   "agentSettings.newChat.description":
-    "The agent starts fresh and can still look up this chat when it needs to. Its setup stays.",
+    "The agent starts fresh in the main chat and can still look up the old messages when it needs to. Side threads and its setup stay.",
   "agentSettings.newChat.button": "Start",
   "agentSettings.newChat.confirmTitle": "Start a new chat with {name}?",
   "agentSettings.newChat.confirmDescription":
-    "The agent starts fresh and can still look up this chat when it needs to. The messages stay visible above a divider. The instructions, model, tools, memories, workspace, and browser do not change.",
+    "The agent starts fresh in the main chat and can still look up the old messages when it needs to. The messages stay visible above a divider. Side threads, instructions, model, tools, memories, workspace, and browser do not change.",
   "agentSettings.newChat.confirm": "Start new chat",
   "agentSettings.newChat.failed": "Could not start a new chat.",
   "agentSettings.newChat.busy": "The agent is working. To start a new chat, wait until it finishes or stop it.",
@@ -235,6 +236,9 @@ export const messages = defineMessages("agentSettings", {
   "agentSettings.links.files": "Files",
   "agentSettings.links.routines": "Routines",
   "agentSettings.links.routinesCount": { one: "{count} configured", other: "{count} configured" },
+  "agentSettings.checkIn.label": "Check in on its own",
+  "agentSettings.checkIn.routineName": "Check-in",
+  "agentSettings.checkIn.failed": "Could not change the check-in. Try again.",
   "agentSettings.runtime.workspaceNote":
     "Workspace only limits writes to this agent's workspace, the shared folder and the temporary folders. Reads and network stay available.",
   "agentSettings.runtime.workspaceEnforcedCommand": "A command that must write outside asks you first.",
@@ -249,9 +253,13 @@ export const messages = defineMessages("agentSettings", {
     "Let scripts on the host send messages, run routines, answer questions, and accept or decline approvals",
   "agentSettings.agentNewChat.title": "Agent starts new chats",
   "agentSettings.agentNewChat.description":
-    "Let the agent start a new chat when its chat gets long. It saves notes first.",
+    "Let the agent start a new chat when its chat gets long. It saves notes first. Other agents can also start one for it.",
   "agentSettings.quickAcknowledgement.title": "Show the plan before long tasks",
   "agentSettings.quickAcknowledgement.description": "Before a long task, the agent shows its plan.",
+  "agentSettings.emailSendWithoutAsking.title": "Send email without asking",
+  "agentSettings.emailSendWithoutAsking.description":
+    "The agent sends email from your accounts without a confirmation card. You see each sent email in the chat.",
+  "agentSettings.emailSendWithoutAsking.failed": "Could not change the email setting. Try again.",
   "agentSettings.builtinMemory.title": "OpenBot memory",
   "agentSettings.builtinMemory.description":
     "The agent saves and reads its own memories. Turn off to use only a memory app, such as Mem0. Saved memories stay.",
@@ -259,12 +267,30 @@ export const messages = defineMessages("agentSettings", {
   "agentSettings.memorySource.openbot": "OpenBot",
   "agentSettings.memorySource.off": "Off",
   "agentSettings.memorySource.account": "{name} account",
+  "agentSettings.memorySource.server": "{name} server",
   "agentSettings.memorySource.signedIn": "Signed in",
+  "agentSettings.memorySource.connected": "Connected",
   "agentSettings.memorySource.signIn": "Sign in",
   "agentSettings.memorySource.signingIn": "Signing in",
+  "agentSettings.memorySource.connect": "Connect",
+  "agentSettings.memorySource.connecting": "Connecting",
+  "agentSettings.memorySource.cloud": "Cloud",
+  "agentSettings.memorySource.localServer": "Local server",
   "agentSettings.memorySource.signInTitle": "Sign in to {name} for {agent}",
   "agentSettings.memorySource.signInDescription":
     "{agent} saves and finds its memories in your {name} account. Each agent uses its own sign-in. Memories that OpenBot saved stay.",
+  "agentSettings.memorySource.localTitle": "Connect {name} for {agent}",
+  "agentSettings.memorySource.localDescription":
+    "{agent} saves and finds its memories on your {name} server. Memories that OpenBot saved stay.",
+  "agentSettings.memorySource.serverAddress": "Server address",
+  "agentSettings.memorySource.apiKey": "API key (optional)",
+  "agentSettings.memorySource.apiKeyPlaceholder": "Leave blank if not needed",
+  "agentSettings.memorySource.apiKeySavedPlaceholder": "Saved — leave blank to keep",
+  "agentSettings.memorySource.removeApiKey": "Remove saved API key",
+  "agentSettings.memorySource.bank": "Memory bank (optional)",
+  "agentSettings.memorySource.bankPlaceholder": "Default for this agent",
+  "agentSettings.memorySource.urlInvalid": "Enter an http:// or https:// server address.",
+  "agentSettings.memorySource.bankInvalid": "Enter a shorter memory bank name.",
   "agentSettings.memorySource.readFailed": "Could not read the memory setting.",
   "agentSettings.browserProfile.label": "Browser profile",
   "agentSettings.browserProfile.shared": "Shared",

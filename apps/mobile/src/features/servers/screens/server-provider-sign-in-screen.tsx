@@ -1,10 +1,8 @@
-import { type AgentProviderId, isAgentProvider, relayCallbackQuery } from "@openbot/contracts/ipc";
+import { type AgentProviderId, type AgentStatus, isAgentProvider, relayCallbackQuery } from "@openbot/contracts/ipc";
+import { sourceText as englishSourceText } from "@openbot/i18n/mobile";
 import * as Clipboard from "expo-clipboard";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Spinner, Typography } from "heroui-native";
-import ExternalLink from "lucide-react-native/icons/external-link";
-import RotateCcw from "lucide-react-native/icons/rotate-ccw";
-import X from "lucide-react-native/icons/x";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import { useCSSVariable } from "uniwind";
@@ -27,6 +25,7 @@ import { SheetFormField } from "@/shared/components/sheet-form-field";
 import { SheetSaveAction } from "@/shared/components/sheet-save-action";
 import { haptics } from "@/shared/lib/haptics";
 import { currentText, useText } from "@/shared/lib/text";
+import { ExternalLink, RotateCcw, X } from "@/shared/ui/icons";
 
 const RELAY_POLL_MS = 1000;
 
@@ -36,6 +35,31 @@ type SignIn =
   | { kind: "paste"; url: string; accountId?: string }
   | { kind: "link"; url: string; accountId?: string }
   | { kind: "relay"; flowId: string; page: { url: string; state: string | null; paste: boolean } | null };
+
+type CodeSignInAttempt = { key: string; number: number };
+
+const latestCodeSignInAttempts = new Map<string, number>();
+
+function startCodeSignInAttempt(serverId: string, provider: AgentProviderId): CodeSignInAttempt {
+  const key = `${serverId}\n${provider}`;
+  const number = (latestCodeSignInAttempts.get(key) ?? 0) + 1;
+  latestCodeSignInAttempts.set(key, number);
+  return { key, number };
+}
+
+function isLatestCodeSignInAttempt(attempt: CodeSignInAttempt | null): boolean {
+  return attempt !== null && latestCodeSignInAttempts.get(attempt.key) === attempt.number;
+}
+
+function providerSignInWaits(status: AgentStatus, provider: AgentProviderId): boolean {
+  const row = status.providers?.find((candidate) => candidate.id === provider);
+  return row?.connectionState === "connecting" || row?.signInPending === true;
+}
+
+function showsProviderCode(signIn: SignIn | null): boolean {
+  if (signIn === null || signIn.kind === "relay" || signIn.kind === "starting") return false;
+  return signIn.accountId === undefined;
+}
 
 export function ServerProviderSignInScreen() {
   const { t, sourceText, errorMessage } = useText();
@@ -113,13 +137,34 @@ export function ServerProviderSignInScreen() {
     finish();
   }, [state, connecting, signIn, reconnecting, sawConnecting, finish, method]);
 
+  const codeShown = method === "code" && showsProviderCode(signIn);
+  const codeWaits = connecting || row?.status?.signInPending === true;
+  const statusMessage = row?.status?.message ?? null;
+  const [sawCodeWait, setSawCodeWait] = useState(false);
+  useEffect(() => {
+    if (codeShown && codeWaits) setSawCodeWait(true);
+  }, [codeShown, codeWaits]);
+  const endCodeSignIn = useCallback(() => {
+    active.current = null;
+    setSawCodeWait(false);
+    setSignIn(null);
+    setCode("");
+  }, []);
+  useEffect(() => {
+    if (!codeShown || !sawCodeWait || codeWaits || state === "available") return;
+    endCodeSignIn();
+    setError({ text: sourceText(statusMessage ?? englishSourceText("error.provider.codeLoginNotWaiting")) });
+    void haptics.notification("error");
+  }, [codeShown, sawCodeWait, codeWaits, state, statusMessage, sourceText, endCodeSignIn]);
+
+  const codeAttempt = useRef<CodeSignInAttempt | null>(null);
   useEffect(() => {
     if (finished.current) return;
     active.current =
-      admin && provider && signIn && (signIn.kind !== "starting" || signIn.accountId !== undefined)
+      admin && provider && signIn && (signIn.kind !== "starting" || signIn.accountId !== undefined || method === "code")
         ? { admin, signIn, provider }
         : null;
-  }, [admin, provider, signIn]);
+  }, [admin, provider, signIn, method]);
   const afterCancel = useRef({ applyStatus, refreshAccounts });
   afterCancel.current = { applyStatus, refreshAccounts };
   const mounted = useRef(true);
@@ -129,6 +174,8 @@ export function ServerProviderSignInScreen() {
       mounted.current = false;
       const current = active.current;
       if (!current) return;
+      const providerWide = current.signIn.kind !== "relay" && current.signIn.accountId === undefined;
+      if (providerWide && !isLatestCodeSignInAttempt(codeAttempt.current)) return;
       const after = afterCancel.current;
       void cancelSignIn(current.admin, current.provider, current.signIn)
         .then(after.applyStatus, () => undefined)
@@ -238,6 +285,7 @@ export function ServerProviderSignInScreen() {
     if (!admin || !provider || !method || off || locked.current) return;
     setReconnecting(state === "available");
     setSawConnecting(false);
+    setSawCodeWait(false);
     setSignIn({ kind: "starting" });
     void run("sign-in", async () => {
       try {
@@ -277,9 +325,12 @@ export function ServerProviderSignInScreen() {
           else setSignIn({ kind: start.kind, url: start.verificationUrl, accountId });
           return;
         }
+        const attempt = startCodeSignInAttempt(serverId, provider);
+        codeAttempt.current = attempt;
         const started = await admin.startCodeSignIn(provider);
         if (!mounted.current) {
-          if (started.kind !== "connected") void admin.cancelCodeSignIn(provider).catch(() => undefined);
+          if (started.kind !== "connected" && isLatestCodeSignInAttempt(attempt))
+            void admin.cancelCodeSignIn(provider).catch(() => undefined);
           return;
         }
         if (started.kind === "connected") {
@@ -366,7 +417,24 @@ export function ServerProviderSignInScreen() {
               if (signIn.kind === "paste" && signIn.accountId !== undefined) {
                 if (!admin.accounts?.code) return;
                 await admin.accounts.code.submit(provider, signIn.accountId, code.trim());
-              } else await applyStatus(await admin.submitCode(provider, code.trim()));
+              } else {
+                try {
+                  await applyStatus(await admin.submitCode(provider, code.trim()));
+                } catch (cause) {
+                  const next = await admin.readStatus().catch(() => null);
+                  if (!next) throw cause;
+                  const ended = !providerSignInWaits(next, provider);
+                  const connected =
+                    next.providers?.find((candidate) => candidate.id === provider)?.state === "available";
+                  if (ended && connected && !reconnecting) {
+                    await applyStatus(next);
+                    return;
+                  }
+                  if (ended && mounted.current) endCodeSignIn();
+                  await applyStatus(next);
+                  throw cause;
+                }
+              }
               setCode("");
             })
           }

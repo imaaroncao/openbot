@@ -37,27 +37,50 @@ const HOSTS_PER_USER = 3;
 const SCALE = 10;
 const P99_LIMIT_MS = 1_000;
 const TAIL_EVENTS = 10_355;
-const PRODUCTION_PEAK = { requestsPerMinute: 13_200, mainPrimary: 14_350, mainAll: 23_200 };
+const PRODUCTION_PEAK = { requestsPerMinute: 17_760, mainPrimary: 4_039, mainAll: 19_372 };
 const PEAK_VARS: Record<string, string> = {
   ACTIVITY_TRUTH_MODE: "off",
-  AUTH_EVENT_PUSH: "off",
+  APPS_D1_BACKFILL_ROWS: "2000",
+  APPS_D1_MODE: "write",
+  AUTH_EVENT_PUSH: "on",
   BILLING_D1_COMPARE_SAMPLE: "4",
-  BILLING_D1_MODE: "compare",
+  BILLING_D1_MODE: "write",
   BILLING_D1_REPLICA_READS: "off",
+  BILLING_OBJECT_COMPARE_SAMPLE: "10",
   BILLING_OBJECT_MODE: "off",
+  CATALOG_CACHE: "on",
+  EXTENSION_SIGN_IN_LIST_MODE: "object",
+  HOSTED_SERVER_D1_CUTS: "on",
+  HOST_LIST_COPY_MODE: "on",
   HOST_TRUTH_MODE: "compare",
-  HOST_TRUTH_SAMPLE: "1",
+  HOST_TRUTH_READ_WAIT_MS: "50",
+  HOST_TRUTH_SAMPLE: "100",
   HOST_TRUTH_SOURCE: "d1",
-  SESSION_DIRECTORY_FILL: "off",
-  SESSION_TRUTH_COMPARE_SAMPLE: "10",
-  SESSION_TRUTH_MODE: "compare",
+  MEMBERSHIP_TRUTH_MODE: "off",
+  SERVER_WALLET_CACHE: "on",
+  SESSION_DIRECTORY_FILL: "on",
+  SESSION_FEED_SHARED: "on",
+  SESSION_START_TICKET: "off",
+  SESSION_TRUTH_COMPARE_SAMPLE: "100",
+  SESSION_TRUTH_MODE: "read",
+  SESSION_TRUTH_READ_WAIT_MS: "400",
   SESSION_TRUTH_SOURCE: "d1",
-  TICKET_TRUTH_MODE: "off",
-  TRUTH_COUNTER_SINK: "d1",
-  TRUTH_LOCAL_CACHE: "off",
+  SIGNIN_D1_MAIN_READS: "off",
+  SIGNIN_D1_MODE: "write",
+  SITE_UPLOAD_BATCH_READS: "on",
+  TICKET_TRUTH_MODE: "compare",
+  TICKET_TRUTH_READ_WAIT_MS: "50",
+  TICKET_TRUTH_SAMPLE: "100",
+  TOKEN_OWNER_READS: "on",
+  TRUTH_ADD_BACK_CUTS: "list",
+  TRUTH_COUNTER_SINK: "object",
+  TRUTH_LOCAL_CACHE: "on",
+  TRUTH_LOCAL_CACHE_TTL_S: "30",
+  TRUTH_OBJECT_RESTORE: "off",
 };
 const HALF_PLATEAU = { primary: 11_500, all: 22_000 };
-const DEFAULT_REPLICA_PRIMARY_SHARE = 0.4;
+const D1_NAMES = ["main", "billing", "hosts"] as const;
+const DEFAULT_REPLICA_PRIMARY_SHARE = 0.13;
 const DEFAULT_STEPS = [10, 20, 40];
 const DEFAULT_STEP_SECONDS = 15;
 const DEFAULT_USERS = 200;
@@ -190,7 +213,7 @@ function readOptions(argv: string[]): Options {
   return { command, overrides, steps, stepSeconds, users, replicaPrimaryShare };
 }
 
-function makeSeed(userCount: number): { seed: Seed; sql: string } {
+function makeSeed(userCount: number): { seed: Seed; sql: string; hostSql: string } {
   const prefix = `scale-${randomBytes(4).toString("hex")}`;
   const now = Date.now();
   const users: LoadUser[] = Array.from({ length: userCount }, (_, index) => ({
@@ -219,17 +242,7 @@ function makeSeed(userCount: number): { seed: Seed; sql: string } {
   const rows = [...memberships.values()];
   const sessionMembership = new Map<number, { id: string; hostIndex: number }>();
   for (const row of rows) if (!sessionMembership.has(row.userIndex)) sessionMembership.set(row.userIndex, row);
-  const sql = [
-    insert(
-      "users",
-      ["id", "identity_key", "email", "name", "created_at", "updated_at"],
-      users.map((user) => [user.id, `email:${user.id}@example.test`, `${user.id}@example.test`, user.id, now, now]),
-    ),
-    insert(
-      "auth_sessions",
-      ["id", "user_id", "token_hash", "expires_at", "created_at", "last_used_at"],
-      users.map((user) => [`${user.id}-a`, user.id, tokenHash(user.sessionToken), now + 30 * DAY_MS, now, now]),
-    ),
+  const hostRows = [
     insert(
       "remote_hosts",
       ["host_id", "owner_user_id", "name", "machine_token_hash", "created_at", "updated_at"],
@@ -264,8 +277,25 @@ function makeSeed(userCount: number): { seed: Seed; sql: string } {
         ];
       }),
     ),
+  ];
+  const sql = [
+    insert(
+      "users",
+      ["id", "identity_key", "email", "name", "created_at", "updated_at"],
+      users.map((user) => [user.id, `email:${user.id}@example.test`, `${user.id}@example.test`, user.id, now, now]),
+    ),
+    insert(
+      "auth_sessions",
+      ["id", "user_id", "token_hash", "expires_at", "created_at", "last_used_at"],
+      users.map((user) => [`${user.id}-a`, user.id, tokenHash(user.sessionToken), now + 30 * DAY_MS, now, now]),
+    ),
+    ...hostRows,
   ].join("\n");
-  return { seed: { prefix, users, hosts, memberships: rows.length }, sql };
+  const hostSql = [
+    ...hostRows,
+    `UPDATE host_d1_state SET truth = 'host', reverse = 1, updated_at = ${now}, synced_at = ${now} WHERE id = 1;`,
+  ].join("\n");
+  return { seed: { prefix, users, hosts, memberships: rows.length }, sql, hostSql };
 }
 
 function pickRoute(): RouteName {
@@ -415,7 +445,7 @@ async function issueAccessTokens(stack: Stack, seed: Seed): Promise<void> {
     throw new Error(`${missing} synthetic users got no access token. Statuses: ${JSON.stringify(statuses)}.`);
 }
 
-async function warmSessionState(stack: Stack, seed: Seed): Promise<void> {
+async function warmFirstUseState(stack: Stack, seed: Seed): Promise<void> {
   const statuses: Record<string, number> = {};
   for (let start = 0; start < seed.users.length; start += 50) {
     const samples = await Promise.all(
@@ -424,8 +454,16 @@ async function warmSessionState(stack: Stack, seed: Seed): Promise<void> {
         return [
           httpRequest(stack, "me", "/v1/me", { headers }),
           httpRequest(stack, "hosts", "/v2/remote/hosts/", { headers }),
+          httpRequest(stack, "credits", "/v1/me/credits", { headers }),
+          sendRequest(stack, "sessionTicket", { ...seed, users: [user] }),
         ];
       }),
+    );
+    for (const sample of samples) statuses[String(sample.status)] = (statuses[String(sample.status)] ?? 0) + 1;
+  }
+  for (let start = 0; start < seed.hosts.length; start += 50) {
+    const samples = await Promise.all(
+      seed.hosts.slice(start, start + 50).map((host) => sendRequest(stack, "hostTicket", { ...seed, hosts: [host] })),
     );
     for (const sample of samples) statuses[String(sample.status)] = (statuses[String(sample.status)] ?? 0) + 1;
   }
@@ -490,11 +528,11 @@ async function runProfile(
   ratelimits: string[],
   options: Options,
 ): Promise<ProfileRun> {
-  const { seed, sql } = makeSeed(options.users);
-  const stack = await startStack(WORK, label, vars, ratelimits, sql);
+  const { seed, sql, hostSql } = makeSeed(options.users);
+  const stack = await startStack(WORK, label, vars, ratelimits, sql, hostSql);
   try {
     await issueAccessTokens(stack, seed);
-    await warmSessionState(stack, seed);
+    await warmFirstUseState(stack, seed);
     const steps: StepResult[] = [];
     for (const rps of options.steps) {
       const step = await runStep(stack, seed, rps, options.stepSeconds);
@@ -516,7 +554,11 @@ async function runProfile(
 }
 
 function emptyDatabase() {
-  return { main: { primary: 0, replica: 0, bookmark: 0 }, billing: { primary: 0, replica: 0, bookmark: 0 } };
+  return {
+    main: { primary: 0, replica: 0, bookmark: 0 },
+    billing: { primary: 0, replica: 0, bookmark: 0 },
+    hosts: { primary: 0, replica: 0, bookmark: 0 },
+  };
 }
 
 function roleOf(row: D1CountRow): Role {
@@ -607,10 +649,12 @@ function perThousand(counts: ScaleCounts) {
         replica: per(db.billing.replica),
         bookmark: per(db.billing.bookmark),
       },
+      hosts: { primary: per(db.hosts.primary), replica: per(db.hosts.replica), bookmark: per(db.hosts.bookmark) },
       objectCalls: per(objects.get(route.name) ?? 0),
       insideObjects: {
         main: per(objectQueries(counts, route.name, "main")),
         billing: per(objectQueries(counts, route.name, "billing")),
+        hosts: per(objectQueries(counts, route.name, "hosts")),
       },
     };
   });
@@ -628,6 +672,11 @@ function perThousand(counts: ScaleCounts) {
         primary: perRequest(background.billing.primary),
         replica: perRequest(background.billing.replica),
         bookmark: perRequest(background.billing.bookmark),
+      },
+      hosts: {
+        primary: perRequest(background.hosts.primary),
+        replica: perRequest(background.hosts.replica),
+        bookmark: perRequest(background.hosts.bookmark),
       },
       objectCalls: perRequest(objects.get(OBJECTS_BUCKET) ?? 0),
     },
@@ -650,14 +699,14 @@ function coveredPerMinute(counts: ScaleCounts): { d1: PerDatabase; objectCalls: 
     if (requests === 0) continue;
     const rate = productionRatePerMinute(route) / requests;
     const db = d1.get(route.name) ?? emptyDatabase();
-    for (const name of ["main", "billing"] as const) {
+    for (const name of D1_NAMES) {
       for (const role of ["primary", "replica", "bookmark"] as const) result[name][role] += db[name][role] * rate;
     }
     objectCalls += (objects.get(route.name) ?? 0) * rate;
   }
   const background = d1.get(OBJECTS_BUCKET) ?? emptyDatabase();
   if (total > 0) {
-    for (const name of ["main", "billing"] as const) {
+    for (const name of D1_NAMES) {
       for (const role of ["primary", "replica", "bookmark"] as const) {
         result[name][role] += (background[name][role] * coveredRate) / total;
       }
@@ -695,6 +744,7 @@ function project(peak: ProfileRun, candidate: ProfileRun, replicaPrimaryShare: n
       candidateCovered: onPrimary(candidateCovered.d1.main, share),
       main: SCALE * (onPrimary(candidateCovered.d1.main, share) + remainder),
       billing: SCALE * onPrimary(candidateCovered.d1.billing, share),
+      hosts: SCALE * onPrimary(candidateCovered.d1.hosts, share),
     };
   };
   const sessionLabel = primaryAt(0);
@@ -708,6 +758,9 @@ function project(peak: ProfileRun, candidate: ProfileRun, replicaPrimaryShare: n
     billingPrimary: withShare.billing,
     billingPrimarySessionLabel: sessionLabel.billing,
     billingAll: SCALE * all(candidateCovered.d1.billing),
+    hostsPrimary: withShare.hosts,
+    hostsPrimarySessionLabel: sessionLabel.hosts,
+    hostsAll: SCALE * all(candidateCovered.d1.hosts),
     objectCalls: SCALE * candidateCovered.objectCalls,
   };
   const criterion = (name: string, value: number, limit: number): Criterion => ({
@@ -728,6 +781,8 @@ function project(peak: ProfileRun, candidate: ProfileRun, replicaPrimaryShare: n
       billingPrimary: Math.round(onPrimary(peakCovered.d1.billing, replicaPrimaryShare)),
       billingPrimarySessionLabel: Math.round(peakCovered.d1.billing.primary),
       billingAll: Math.round(all(peakCovered.d1.billing)),
+      hostsPrimary: Math.round(onPrimary(peakCovered.d1.hosts, replicaPrimaryShare)),
+      hostsAll: Math.round(all(peakCovered.d1.hosts)),
     },
     candidateCoveredPerMinute: {
       mainPrimary: Math.round(withShare.candidateCovered),
@@ -736,6 +791,9 @@ function project(peak: ProfileRun, candidate: ProfileRun, replicaPrimaryShare: n
       billingPrimary: Math.round(onPrimary(candidateCovered.d1.billing, replicaPrimaryShare)),
       billingPrimarySessionLabel: Math.round(candidateCovered.d1.billing.primary),
       billingAll: Math.round(all(candidateCovered.d1.billing)),
+      hostsPrimary: Math.round(onPrimary(candidateCovered.d1.hosts, replicaPrimaryShare)),
+      hostsPrimarySessionLabel: Math.round(candidateCovered.d1.hosts.primary),
+      hostsAll: Math.round(all(candidateCovered.d1.hosts)),
       objectCalls: Math.round(candidateCovered.objectCalls),
     },
     remainderPerMinute: {
@@ -759,6 +817,12 @@ function project(peak: ProfileRun, candidate: ProfileRun, replicaPrimaryShare: n
         HALF_PLATEAU.primary,
       ),
       criterion("billing D1 all roles q/min at 10x < 50% of plateau", projected.billingAll, HALF_PLATEAU.all),
+      criterion(
+        `hosts D1 primary q/min at 10x, ${shareLabel} < 50% of plateau`,
+        projected.hostsPrimary,
+        HALF_PLATEAU.primary,
+      ),
+      criterion("hosts D1 all roles q/min at 10x < 50% of plateau", projected.hostsAll, HALF_PLATEAU.all),
     ],
     sessionLabelCriteria: [
       criterion(
@@ -769,6 +833,11 @@ function project(peak: ProfileRun, candidate: ProfileRun, replicaPrimaryShare: n
       criterion(
         "billing D1 primary q/min at 10x, session label only < 50% of plateau (info)",
         projected.billingPrimarySessionLabel,
+        HALF_PLATEAU.primary,
+      ),
+      criterion(
+        "hosts D1 primary q/min at 10x, session label only < 50% of plateau (info)",
+        projected.hostsPrimarySessionLabel,
         HALF_PLATEAU.primary,
       ),
     ],
@@ -806,8 +875,10 @@ const LIMITS = [
   "Crons do not run. Their D1 queries are in the remainder, which comes from the production peak and the peak profile.",
   "D1 queries made inside Durable Objects go to the 'objects' bucket and are spread over the covered requests.",
   "The load clients send no D1 bookmark header, so all GET reads start with first-unconstrained.",
-  "Local D1 has no replica and marks each query as served by the primary. The primary criteria count each first-unconstrained read as replicaPrimaryShare of a primary query, from the 2026-12-02 production role data. sessionLabelCriteria count by the session label only and do not gate.",
+  "Local D1 has no replica and marks each query as served by the primary. The primary criteria count each first-unconstrained read as replicaPrimaryShare of a primary query, from the per-query role data of the 2026-12-11 production peak hour. sessionLabelCriteria count by the session label only and do not gate.",
   "The billing D1 has no production peak in the plan, so its remainder is 0.",
+  "The hosts D1 remainder is 0 too: the production peak is from 2026-12-11, before the host split. On 2026-12-20 the hosts D1 served about 4.4k primary and 5.4k all-role queries per minute in production, with crons and routes the load mix does not cover.",
+  "The seed sets the hosts D1 truth to host. The peak profile keeps host mode off, so only a candidate with host-d1-write in TRUTH_ADD_BACK_CUTS or HOST_D1_MODE=write reads it.",
   "The probe Worker blocks all outbound fetch and counts it in blockedOutboundFetches. A route that calls Stripe sees a network error.",
   "Vars that hold URLs, SMTP hosts or domains point to scale-step.invalid, and secrets are random local values, so the local Worker sends nothing to production services.",
 ];

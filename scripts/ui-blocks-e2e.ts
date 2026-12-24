@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   encodeHealthReadAnswer,
@@ -21,6 +21,7 @@ import {
   TEAM_BOOTSTRAP_CAPABILITIES,
   TEAM_CURRENT_CAPABILITIES,
   TEAM_UI_BLOCKS_CAPABILITY,
+  type TeamCurrentCapability,
   teamCapabilitiesForProtocol,
 } from "@openbot/contracts/team-protocol/current";
 import {
@@ -28,6 +29,12 @@ import {
   TEAM_NEAR_PAYMENT_CAPABILITY,
   withNearPayments,
 } from "@openbot/contracts/team-protocol/near-payment-v1";
+import { teamSideRouteCodec } from "@openbot/contracts/team-protocol/side-routes";
+import {
+  addUiBlockAdminActions,
+  TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY,
+  withUiBlockAdminActions,
+} from "@openbot/contracts/team-protocol/ui-block-admin-actions-v1";
 import {
   addUiBlockAutoAnswers,
   TEAM_UI_BLOCK_AUTO_ANSWER_CAPABILITY,
@@ -65,6 +72,7 @@ import {
 } from "@openbot/contracts/team-protocol/v7-base-adapter";
 import {
   type ConversationUiBlock,
+  normalizeConversationUiBlock,
   normalizeUiBlockSpec,
   UI_CONFIRM_EDIT_ACTION_ID,
   UI_CONFIRM_PREVIEW_ANSWER_ID,
@@ -73,14 +81,16 @@ import {
   type UiBlockValue,
   type UiBlockVaultRequest,
   uiBlockAnswersFromResponse,
+  uiConfirmAnswersWithPreview,
 } from "@openbot/contracts/ui-blocks";
 import { Effect } from "effect";
-import { AttentionRegistry, type PromptResponder } from "../src/backend/agent/attention-registry";
+import { AttentionRegistry, type PromptResponder, type SurfacedUiBlock } from "../src/backend/agent/attention-registry";
 import { ForbiddenAttentionAnswer } from "../src/backend/agent/inactive-attention-request";
 import { healthFormSpec, locationFormSpec } from "../src/backend/agent/prompts";
 import { CodexAppServerClient } from "../src/backend/app-server-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import type { RequestId } from "../src/backend/protocol";
+import { decodeRemoteBody } from "../src/main/remote-server-http";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/ui-blocks-e2e");
 const PAGE_PATH = "/v1/agents/agent-1/conversation-page";
@@ -142,7 +152,13 @@ const snapshot: ConversationSnapshot = {
 };
 const events: AgentEvent[] = [];
 const errors: string[] = [];
+let lateAnswersOn = false;
+const lateAnswers: Array<{ text: string; sender: string | undefined }> = [];
 const registry = new AttentionRegistry({
+  lateAnswerTarget: () => (lateAnswersOn ? {} : null),
+  sendLateAnswer: (_agentId, _target, text, sender) => {
+    lateAnswers.push({ text, sender: sender?.name });
+  },
   conversation: {
     agentForThread: (threadId) => (threadId === THREAD ? "agent-1" : undefined),
     publicThreadId: (_agentId, threadId) => threadId,
@@ -304,6 +320,14 @@ const dangerSpec: UiBlockSpec = {
     { id: "keep", label: "Keep" },
   ],
 };
+const ownerOnlySpec: UiBlockSpec = {
+  type: "confirm",
+  title: "Move the booking to Friday?",
+  actions: [
+    { id: "yes", label: "Yes", style: "primary", confirm: true },
+    { id: "keep", label: "Keep" },
+  ],
+};
 const repliesSpec: UiBlockSpec = {
   type: "quick_replies",
   title: "When?",
@@ -341,7 +365,7 @@ const hasUiBlock = (json: string) => json.includes('"uiBlock"');
 function onV1Wire(block: ConversationUiBlock | undefined): ConversationUiBlock | undefined {
   if (!block) return block;
   const { autoAnswer: _autoAnswer, ...state } = block.state;
-  const { location: _location, health: _health, ...wireBlock } = block;
+  const { location: _location, health: _health, adminActionIds: _adminActionIds, ...wireBlock } = block;
   return { ...wireBlock, state };
 }
 
@@ -484,6 +508,65 @@ try {
     return message.uiBlock?.state;
   });
 
+  await step("the card lists exactly the actions that the host refuses to a member (#27591)", async () => {
+    const plain: UiBlockSpec = {
+      type: "confirm",
+      title: "Send the mail?",
+      actions: [
+        { id: "send", label: "Send", style: "primary", confirm: true },
+        { id: "send-always", label: "Send, don't ask again", confirm: true },
+        { id: "cancel", label: "Don't send" },
+      ],
+    };
+    const run = () => Effect.succeed({ status: "sent" });
+    const alternative = { actionId: "send-always", run };
+    const cases: Array<{ name: string; spec: UiBlockSpec; confirmed?: SurfacedUiBlock["confirmed"]; admin: string[] }> =
+      [
+        { name: "plain", spec: confirmSpec, admin: [] },
+        { name: "danger button", spec: dangerSpec, admin: ["delete"] },
+        { name: "danger card", spec: { ...confirmSpec, danger: true }, admin: ["send"] },
+        { name: "second confirmation", spec: ownerOnlySpec, admin: ["yes"] },
+        { name: "Gmail send", spec: plain, confirmed: { actionId: "send", run }, admin: ["send", "send-always"] },
+        {
+          name: "team mailbox send",
+          spec: plain,
+          confirmed: { actionId: "send", members: true, run, alternative },
+          admin: ["send-always"],
+        },
+        { name: "quick replies", spec: repliesSpec, admin: [] },
+      ];
+    const result: Record<string, readonly string[]> = {};
+    for (const { name, spec: source, confirmed, admin } of cases) {
+      const spec = normalizeUiBlockSpec(source);
+      assert(spec, name);
+      const actionIds = spec.type === "confirm" ? spec.actions.map((action) => action.id) : ["today"];
+      const refused: string[] = [];
+      for (const actionId of actionIds) {
+        const id = nextRequest++;
+        const turnId = `turn-admin-${id}`;
+        registry.surfaceUiBlock(
+          client,
+          { id, method: "item/tool/call", params: { threadId: THREAD, turnId } },
+          { blockId: `block-${id}`, spec, ...(confirmed ? { confirmed } : {}) },
+        );
+        const message = snapshot.messages.find((candidate) => candidate.id === `question-prompt:${turnId}:${id}`);
+        assert.deepEqual(message?.uiBlock?.adminActionIds ?? [], admin, `${name}: the list`);
+        const answers = asNewClient(spec, { actionId });
+        const error = await answer(id, answers, MEMBER).then(
+          () => null,
+          (cause: unknown) => cause,
+        );
+        if (error === null) continue;
+        assert.ok(error instanceof ForbiddenAttentionAnswer, `${name}: ${String(error)}`);
+        refused.push(actionId);
+        await answer(id, answers, ADMIN);
+      }
+      assert.deepEqual(refused, admin, `${name}: the host refuses other actions than the list`);
+      result[name] = refused;
+    }
+    return result;
+  });
+
   await step("member may take the safe action of a block with a danger action", async () => {
     const { id, spec } = ask(dangerSpec, "turn-4");
     await answer(id, asNewClient(spec, { actionId: "keep" }), MEMBER);
@@ -539,6 +622,63 @@ try {
     assert.deepEqual(client.answers.get(id)?.value, { status: "skipped", blockId: `block-${id}` });
     assert.equal(message.uiBlock?.state.status, "closed");
     assert.equal(message.uiBlock?.state.outcome, undefined);
+  });
+
+  await step("each complete choice label takes priority over punctuation", async () => {
+    const { id, spec, message } = ask(
+      {
+        type: "choice",
+        multiple: true,
+        title: "Select the stops",
+        options: [
+          { id: "a", label: "Paris, France" },
+          { id: "b", label: "Rome" },
+          { id: "c", label: "Paris" },
+          { id: "d", label: "France" },
+        ],
+      },
+      "stops",
+    );
+    const response = { actionId: "submit", values: { selected: ["a", "b"] } };
+    const submitted = uiConfirmAnswersWithPreview(spec, response, "An unrelated draft");
+    assert.deepEqual(submitted, { choice: ["Paris, France\nRome"] });
+    await answer(id, submitted, OWNER);
+    assert.deepEqual(client.answers.get(id)?.value?.values, response.values);
+    assert.deepEqual(message.uiBlock?.state.response, response);
+    return message.uiBlock?.state;
+  });
+
+  await step("submit a form with optional fields that share names with object properties", async () => {
+    const { id, spec, message } = ask(
+      {
+        type: "form",
+        title: "Choose a station",
+        fields: [
+          { kind: "text", label: "Station", id: "station", required: true },
+          { kind: "text", label: "Builder", id: "constructor" },
+          { kind: "text", label: "Format", id: "toString" },
+        ],
+      },
+      "station",
+    );
+    const response = { actionId: "submit", values: { station: "Central" } };
+    const submitted = asNewClient(spec, response);
+    assert.deepEqual(submitted, { station: ["Central"] });
+    await answer(id, submitted, OWNER);
+    assert.deepEqual(message.uiBlock?.state.response, response);
+    assert.deepEqual(client.answers.get(id)?.value?.values, response.values);
+    return message.uiBlock?.state;
+  });
+
+  await step("an unchanged confirmation sends no preview edit", async () => {
+    const { id, spec } = ask(draftSpec, "confirm-unchanged");
+    const submitted = uiConfirmAnswersWithPreview(spec, { actionId: "send" }, draftSpec.preview);
+    assert.equal(Object.hasOwn(submitted, UI_CONFIRM_PREVIEW_ANSWER_ID), false);
+    await answer(id, submitted, OWNER);
+    const sent = client.answers.get(id);
+    assert.equal(sent?.value?.actionId, "send");
+    assert.equal(sent?.value?.preview, undefined);
+    return sent?.value;
   });
 
   await step("a phone's location reaches the agent once and is never stored", async () => {
@@ -661,6 +801,113 @@ try {
     assert.equal(message.uiBlock?.state.status, "closed");
     assert.equal(message.uiBlock?.state.outcome, "Closed by a new message");
     return message.uiBlock?.state;
+  });
+
+  await step("a member's message keeps an owner-only card open for the owner (#29282)", async () => {
+    lateAnswersOn = true;
+    try {
+      const { id, spec, message } = ask(ownerOnlySpec, "turn-owner-1");
+      const refused = await answer(id, asNewClient(spec, { actionId: "yes" }), MEMBER).then(
+        () => null,
+        (cause: unknown) => cause,
+      );
+      assert.ok(refused instanceof ForbiddenAttentionAnswer, `expected a refusal, got ${String(refused)}`);
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-owner-1", false);
+      const waiting = client.answers.get(id)?.value;
+      assert.equal(waiting?.status, "waiting", "the member's message closed the card");
+      assert.match(waiting?.next ?? "", /server owner or an admin/);
+      assert.equal(message.uiBlock?.state.status, "pending");
+      registry.closeDetachedForUserMessage("agent-1", THREAD, false);
+      assert.equal(message.uiBlock?.state.status, "pending", "a second member message closed the card");
+      const next = ask(repliesSpec, "turn-owner-1b");
+      assert.equal(message.uiBlock?.state.status, "pending", "the agent's next question closed the card");
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-owner-1b", true);
+      assert.equal(next.message.uiBlock?.state.status, "closed");
+      await answer(id, asNewClient(spec, { actionId: "yes" }), OWNER);
+      assert.equal(message.uiBlock?.state.status, "answered");
+      assert.deepEqual(message.uiBlock?.state.response, { actionId: "yes" });
+      assert.equal(lateAnswers.length, 1, "the owner's answer did not reach the agent");
+      return { waiting: waiting?.status, card: message.uiBlock?.state, lateAnswer: lateAnswers[0] };
+    } finally {
+      lateAnswersOn = false;
+    }
+  });
+
+  await step("the owner's message, or a card that a member can answer, still closes as before", async () => {
+    lateAnswersOn = true;
+    try {
+      const owner = ask(ownerOnlySpec, "turn-owner-2");
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-owner-2", true);
+      assert.equal(client.answers.get(owner.id)?.value?.status, "skipped");
+      assert.equal(owner.message.uiBlock?.state.status, "closed");
+      const plain = ask(repliesSpec, "turn-owner-3");
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-owner-3", false);
+      assert.equal(client.answers.get(plain.id)?.value?.status, "skipped");
+      assert.equal(plain.message.uiBlock?.state.status, "closed");
+    } finally {
+      lateAnswersOn = false;
+    }
+    const noTarget = ask(ownerOnlySpec, "turn-owner-4");
+    registry.releaseForUserMessage("agent-1", THREAD, "turn-owner-4", false);
+    assert.equal(client.answers.get(noTarget.id)?.value?.status, "skipped", "a card with no late-answer target");
+    assert.equal(noTarget.message.uiBlock?.state.status, "closed");
+  });
+
+  await step("a message of the agent to its task closes the detached card (#32159)", async () => {
+    lateAnswersOn = true;
+    try {
+      const plain = ask(repliesSpec, "turn-task-1");
+      const ownerOnly = ask(ownerOnlySpec, "turn-task-1");
+      registry.cancelRequest(client, plain.id, true);
+      registry.cancelRequest(client, ownerOnly.id, true);
+      assert.equal(plain.message.uiBlock?.state.status, "pending");
+      registry.closeDetachedPrompts("agent-1", THREAD, false, false);
+      assert.equal(plain.message.uiBlock?.state.status, "closed", "the task message did not close the card");
+      assert.ok(registry.takeClosedQuestions("agent-1", THREAD).length > 0, "the closed card has no note");
+      assert.equal(ownerOnly.message.uiBlock?.state.status, "pending", "the task message closed an owner-only card");
+      await answer(ownerOnly.id, asNewClient(ownerOnly.spec, { actionId: "yes" }), OWNER);
+      return { plain: plain.message.uiBlock?.state, ownerOnly: ownerOnly.message.uiBlock?.state };
+    } finally {
+      lateAnswersOn = false;
+    }
+  });
+
+  await step("a spoken turn in a voice call keeps the card open for a later answer (#31649)", async () => {
+    lateAnswersOn = true;
+    try {
+      const { id, spec, message } = ask(ownerOnlySpec, "turn-spoken-1");
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-spoken-1", true, true);
+      const waiting = client.answers.get(id)?.value;
+      assert.equal(waiting?.status, "waiting", "the spoken turn closed the card");
+      assert.match(waiting?.next ?? "", /voice call/);
+      assert.equal(message.uiBlock?.state.status, "pending");
+      registry.closeDetachedForUserMessage("agent-1", THREAD, true, true);
+      assert.equal(message.uiBlock?.state.status, "pending", "a second spoken turn closed the card");
+      const before = lateAnswers.length;
+      await answer(id, asNewClient(spec, { actionId: "yes" }), OWNER);
+      assert.equal(message.uiBlock?.state.status, "answered");
+      assert.equal(lateAnswers.length, before + 1, "the answer after the spoken turn did not reach the agent");
+      const typed = ask(repliesSpec, "turn-spoken-2");
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-spoken-2", true, true);
+      registry.closeDetachedForUserMessage("agent-1", THREAD, true);
+      assert.equal(typed.message.uiBlock?.state.status, "closed", "a typed message must still close the card");
+      assert.equal(typed.message.uiBlock?.state.outcome, "Closed by a new message");
+      const timed = ask(planSpec, "turn-spoken-3", { actionId: "start", afterMs: 60_000 });
+      registry.releaseForUserMessage("agent-1", THREAD, "turn-spoken-3", true, true);
+      assert.equal(
+        timed.message.uiBlock?.state.status,
+        "closed",
+        "a card that answers itself stayed open after speech",
+      );
+      return {
+        waiting: waiting?.status,
+        card: message.uiBlock?.state,
+        typed: typed.message.uiBlock?.state,
+        timed: timed.message.uiBlock?.state,
+      };
+    } finally {
+      lateAnswersOn = false;
+    }
   });
 
   await step("nobody answers a plan card: the host presses Start after its delay", async () => {
@@ -952,6 +1199,95 @@ try {
     const encodedPlain = encodeTeamProtocolV7CurrentHttpResponse("GET", PAGE_PATH, 200, vaultPage, { uiBlocks: true });
     assert.equal(withUiBlockLocationRequests(encodedPlain, vaultPage), encodedPlain);
     return { bytes: encoded.length };
+  });
+
+  const adminBlock = {
+    ...formMessage.uiBlock,
+    blockId: "block-admin",
+    spec: ownerOnlySpec,
+    state: { status: "pending" as const },
+  };
+  const adminPage = page([{ ...formMessage, id: "admin-1", uiBlock: { ...adminBlock, adminActionIds: ["yes"] } }]);
+
+  await step("ui-block-admin-actions-v1: a protocol 10 capability only", () => {
+    assert.ok(TEAM_CURRENT_CAPABILITIES.includes(TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY));
+    assert.ok(!teamCapabilitiesForProtocol(9).includes(TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY));
+    assert.ok(teamCapabilitiesForProtocol(10).includes(TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY));
+  });
+
+  await step("a peer without ui-block-admin-actions-v1 gets the card with no list", () => {
+    const encoded = encodeTeamProtocolV7CurrentHttpResponse("GET", PAGE_PATH, 200, adminPage, { uiBlocks: true });
+    assert.ok(hasUiBlock(encoded) && !encoded.includes("adminActionIds"));
+    const event = encodeTeamProtocolV7BaseCurrentEvent(
+      { type: "conversation-page", page: adminPage },
+      { uiBlocks: true },
+    );
+    assert.ok(event && hasUiBlock(event) && !event.includes("adminActionIds"));
+  });
+
+  await step("ui-block-admin-actions-v1: page and event carry the list", () => {
+    const encoded = withUiBlockAdminActions(
+      encodeTeamProtocolV7CurrentHttpResponse("GET", PAGE_PATH, 200, adminPage, { uiBlocks: true }),
+      adminPage,
+    );
+    const wire = JSON.parse(encoded);
+    const decoded = decodeTeamProtocolV7CurrentHttpResponse("GET", PAGE_PATH, 200, wire);
+    assert(decoded && typeof decoded === "object" && !Array.isArray(decoded));
+    addUiBlockAdminActions(decoded, wire);
+    const [message] = Array.isArray(decoded.messages) ? decoded.messages : [];
+    assert.ok(isConversationMessage(message));
+    assert.deepEqual(message.uiBlock?.adminActionIds, ["yes"]);
+    const onDesktop = (capabilities: TeamCurrentCapability[]) =>
+      decodeRemoteBody("GET", PAGE_PATH, 200, wire, 10, capabilities, (value) => JSON.stringify(value));
+    assert.ok(onDesktop([TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY]).includes('"adminActionIds":["yes"]'));
+    assert.ok(!onDesktop([]).includes("adminActionIds"));
+
+    const plain = encodeTeamProtocolV7BaseCurrentEvent(
+      { type: "conversation-page", page: adminPage },
+      { uiBlocks: true },
+    );
+    assert.ok(plain);
+    const event = JSON.parse(withUiBlockAdminActions(plain, { type: "conversation-page", page: adminPage }));
+    const read = decodeTeamProtocolV7BaseCurrentEvent(event);
+    assert(read.kind === "known" && read.event.type === "conversation-page");
+    addUiBlockAdminActions(read.event, event);
+    assert.deepEqual(read.event.page.messages[0]?.uiBlock?.adminActionIds, ["yes"]);
+    const encodedPlain = encodeTeamProtocolV7CurrentHttpResponse("GET", PAGE_PATH, 200, vaultPage, { uiBlocks: true });
+    assert.equal(withUiBlockAdminActions(encodedPlain, vaultPage), encodedPlain);
+    return { bytes: encoded.length };
+  });
+
+  await step("ui-block-admin-actions-v1: a channel read and a side thread read carry the list", async () => {
+    const fixtures = resolve(import.meta.dirname, "../packages/contracts/src/team-protocol/fixtures");
+    const reads = [
+      { path: "/v1/channels/read", file: "channel-attention-v1/host-channel-page-response.json" },
+      { path: "/v1/agent-tasks/read", file: "agent-task-ui-blocks-v1/host-task-read-response.json" },
+    ];
+    const options = { channelAttention: true, agentTaskUiBlocks: true, promptMultiSelect: true };
+    for (const { path, file } of reads) {
+      const codec = teamSideRouteCodec(path);
+      assert(codec, `${path} has no side route`);
+      const source = JSON.parse(await readFile(resolve(fixtures, file), "utf8"), (key, value) =>
+        key === "uiBlock" ? { ...adminBlock, adminActionIds: ["yes"] } : value,
+      );
+      const plain = JSON.stringify(codec.response(path, 200, source, options));
+      assert.ok(hasUiBlock(plain) && !plain.includes("adminActionIds"), `${path} without the capability`);
+      const wire = JSON.parse(withUiBlockAdminActions(plain, source));
+      const read = codec.response(path, 200, wire, options);
+      assert.ok(!JSON.stringify(read).includes("adminActionIds"), `${path}: the frozen decoder keeps the list`);
+      addUiBlockAdminActions(read, wire);
+      assert.ok(JSON.stringify(read).includes('"adminActionIds":["yes"]'), `${path} with the capability`);
+    }
+  });
+
+  await step("a malformed or unknown list never breaks a card", () => {
+    const listOf = (adminActionIds: unknown) =>
+      normalizeConversationUiBlock({ ...adminBlock, adminActionIds })?.adminActionIds;
+    assert.deepEqual(listOf(["yes", "gone", 7]), ["yes"]);
+    for (const value of [undefined, null, "yes", {}, [], ["gone"]]) {
+      assert.ok(normalizeConversationUiBlock({ ...adminBlock, adminActionIds: value }), "the card was refused");
+      assert.equal(listOf(value), undefined);
+    }
   });
 
   const healthPage = page([

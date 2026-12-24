@@ -148,18 +148,24 @@ function httpRow(name: string, url: string): McpServerConfig {
 
 const googleUsage = new GoogleMcpUsage(() => new Date("2027-04-09T12:00:00Z"));
 
+const tokenReads: string[] = [];
 const oauth: McpOAuthAuthority = {
   googleMcpUsage: googleUsage,
-  accessToken: () => Effect.succeed("ya29.e2e-access"),
+  accessToken: (url) => {
+    tokenReads.push(url);
+    return Effect.succeed("ya29.e2e-access");
+  },
   refreshAccessToken: () => Effect.succeed(null),
   endRefusedSignIn: () => Effect.succeed(false),
-  recordScopeRefusal: () => Effect.void,
+  recordScopeRefusal: () => Effect.succeed("sign-in"),
   signIn: () => null,
   cancelSignIn: () => false,
   signInLink: () => null,
   receiveSignInAddress: () => "ended",
+  finishSignInAddress: () => Effect.succeed("ended"),
   signedIn: () => true,
   needsSignIn: () => false,
+  additionalScopes: () => undefined,
   hasSignIn: () => true,
   signInOffer: () => Effect.succeed("none"),
   signOut: () => Effect.void,
@@ -262,6 +268,18 @@ try {
     assert.ok(found, `the row for ${url} is saved`);
     return found;
   };
+  await step("Gmail reads tokens only for accounts the calling agent can use", async () => {
+    const allowed = row(OWN_ROW);
+    const accounts = await runCauseEffect(opened.accountTokens(GMAIL, (id) => id === allowed.id));
+    assert.deepEqual(tokenReads, [OWN_ROW]);
+    assert.deepEqual(
+      accounts.map((account) => account.name),
+      [allowed.name],
+    );
+    assert.deepEqual(await runCauseEffect(opened.accountTokens(GMAIL, () => false)), []);
+    assert.deepEqual(tokenReads, [OWN_ROW]);
+    return "One permitted account, then no access. Only the permitted token was read.";
+  });
   const connect = async (url: string, agentId: string | null = null) => {
     const endpoint = await runCauseEffect(opened.endpoint(row(url), agentId));
     assert.ok("proxied" in endpoint && endpoint.proxied, "the Google server goes through the sign-in proxy");
@@ -401,13 +419,14 @@ try {
     return `${searchesInLimit} calls answered with HTTP 500 used the limit; the next call got the limit message`;
   });
 
-  await step("before April 2027 the daily meter counts the calls but does not stop them", async () => {
+  await step("before April 2027 the daily meter also stops calls over the limit", async () => {
     const usage = new GoogleMcpUsage(() => new Date("2026-12-09T12:00:00Z"));
     const meter = usage.meter(SHARED_ROW, SHARED_ROW, true);
     assert.ok(meter);
-    assert.equal(Effect.runSync(meter.take(Array(searchesInLimit * 2).fill("search_threads"))), null);
-    assert.equal(usage.report(SHARED_ROW).units, GOOGLE_MCP_FREE_DAILY_UNITS * 2);
-    return `${searchesInLimit * 2} searches on 2026-12-09 were not refused, and the meter counted ${GOOGLE_MCP_FREE_DAILY_UNITS * 2} units`;
+    assert.equal(Effect.runSync(meter.take(Array(searchesInLimit).fill("search_threads"))), null);
+    assert.equal(Effect.runSync(meter.take(["search_threads"]))?.message, DAILY_LIMIT);
+    assert.equal(usage.report(SHARED_ROW).units, GOOGLE_MCP_FREE_DAILY_UNITS);
+    return `${searchesInLimit} searches on 2026-12-09 passed, the next got the limit message, and the meter counted ${GOOGLE_MCP_FREE_DAILY_UNITS} units`;
   });
 
   await step("the limit starts again on the next day in Pacific time", async () => {

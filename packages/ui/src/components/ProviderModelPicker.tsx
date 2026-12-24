@@ -56,9 +56,10 @@ import { cx } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { formatUsageReset, usageWindowLabel } from "../features/account/account-usage-view";
+import { Check, ChevronDown } from "../icons";
 import { currentText, type TextValue, useText } from "../text";
 import { createScrollFades } from "./createScrollFades";
-import { findModelOption, isApiKeyAccount, providerAccountName } from "./provider-accounts";
+import { findModelOption, isApiKeyAccount, isPlanlessAccount, providerAccountName } from "./provider-accounts";
 import {
   customProviderIds,
   groupPickerModels,
@@ -80,6 +81,7 @@ interface ProviderModelPickerProps {
   modelOptions: ClientAgentModelOption[];
   agentStatus: AgentStatus;
   variant?: "pill" | "field";
+  portalClass?: string;
   ariaLabel?: string;
   label?: string;
   icon?: JSX.Element;
@@ -104,6 +106,7 @@ interface ProviderModelPickerProps {
   accountUsage?: AccountUsage | null | undefined;
   workspaceOnly?: boolean | undefined;
   foreignProvider?: ForeignProviderId | undefined;
+  confirmsSelection?: boolean | undefined;
   onChange: (
     model: AgentModelId,
     provider: AgentProviderId,
@@ -126,6 +129,7 @@ const RAIL_TOOLTIP = {
   openDelay: 150,
   closeDelay: 0,
   skipDelayDuration: 300,
+  ignoreSafeArea: true,
 } as const;
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
@@ -152,6 +156,7 @@ export const REASONING_LABEL = {
   xhigh: "provider.effort.xhigh",
   max: "provider.effort.max",
   ultra: "provider.effort.ultra",
+  persistent: "provider.effort.persistent",
 } as const satisfies Record<AgentReasoningEffort, AppTextKey>;
 
 const TRIGGER_SWAP: SwapMotion = {
@@ -167,6 +172,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
   const [open, setOpen] = createSignal(false);
   const [search, setSearch] = createSignal("");
   let trigger: HTMLButtonElement | undefined;
+  let menuAnchor: HTMLDivElement | undefined;
   const providerButtons = new Map<RailKey, HTMLButtonElement>();
   let root: HTMLDivElement | undefined;
   let popover: HTMLElement | undefined;
@@ -181,7 +187,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     if (!pool) return null;
     const accounts = status?.accounts ?? [];
     const members = accounts.filter(
-      (account) => !isApiKeyAccount(account.id, rail) && !account.usesApiKey && !pool.leftOut.includes(account.id),
+      (account) => !isPlanlessAccount(account.id, rail) && !account.usesApiKey && !pool.leftOut.includes(account.id),
     );
     const accountsText = t("provider.account.count", { count: members.length });
     const summary = t("provider.account.poolCount", { accounts: accountsText });
@@ -202,7 +208,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     if (railPool(rail))
       return accounts.filter(
         (account) =>
-          isApiKeyAccount(account.id, rail) || (account.usesApiKey && account.id !== DEFAULT_PROVIDER_ACCOUNT_ID),
+          isPlanlessAccount(account.id, rail) || (account.usesApiKey && account.id !== DEFAULT_PROVIDER_ACCOUNT_ID),
       );
     return accounts.length > 1 ? accounts : [];
   };
@@ -502,7 +508,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
       const target = event.target;
       if (
         !open() ||
-        (target instanceof Node && root?.contains(target)) ||
+        (target instanceof Node && (root?.contains(target) || popover?.contains(target))) ||
         (target instanceof Element && target.closest(".provider-model-effort-content"))
       ) {
         return;
@@ -559,6 +565,18 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     props.onChange(option.id, option.provider, account, effort);
   }
 
+  function confirmSelection(option: PickerModel): void {
+    if (
+      props.disabled ||
+      props.foreignProvider !== undefined ||
+      !modelAvailable(option) ||
+      workspaceOnlyBlocked(option)
+    )
+      return;
+    if (!showsReasoningEffort() && !option.variants.length) setOpen(false);
+    props.onChange(props.value, props.provider, undefined, props.reasoningEffort);
+  }
+
   function selectRailProvider(provider: RailKey): void {
     setRailProvider(provider);
     setSearch("");
@@ -577,7 +595,8 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     props.modelOptions.find((model) => model.provider === props.foreignProvider && model.id === props.value)?.name;
   const triggerModelName = () =>
     displayModelName(props.foreignProvider === undefined ? selectedModel()?.name : foreignModelName(), props.value);
-  const field = () => props.variant === "field";
+  const field = createMemo(() => props.variant === "field");
+  const anchorRef = () => (field() || props.portalClass !== undefined ? trigger : menuAnchor);
   const showsReasoningEffort = () => props.reasoningEffort !== undefined && props.onReasoningEffortChange !== undefined;
   const selectedHasVariants = createMemo(
     () =>
@@ -641,12 +660,53 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
       .filter(Boolean)
       .join(" · ");
 
+  function PickerContent(content: { children: JSX.Element }) {
+    const panel = () => (
+      <Popover.Content
+        ref={(element) => (popover = element)}
+        class={cx("provider-model-popover", props.portalClass)}
+        aria-hidden={open() ? undefined : "true"}
+        data-kb-top-layer={props.portalClass === undefined ? undefined : ""}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          trigger?.focus({ preventScroll: true });
+          setOpen(false);
+        }}
+      >
+        <ContentExitMotion panel={() => popover} />
+        <Popover.Title class="sr-only">{t("provider.picker.title")}</Popover.Title>
+        {content.children}
+      </Popover.Content>
+    );
+    const inlinePanel = () =>
+      field() ? (
+        panel()
+      ) : (
+        <div ref={menuAnchor} class="provider-model-menu-anchor">
+          {panel()}
+        </div>
+      );
+    return (
+      <Show when={props.portalClass !== undefined} fallback={inlinePanel()}>
+        <Popover.Portal>{panel()}</Popover.Portal>
+      </Show>
+    );
+  }
+
   return (
     <div
       ref={(element) => (root = element)}
       class={["provider-model-picker", { "provider-model-picker-field": field() }]}
     >
-      <Popover.Root open={open()} onOpenChange={setPickerOpen} placement="bottom-end" gutter={8} sameWidth={field()}>
+      <Popover.Root
+        open={open()}
+        onOpenChange={setPickerOpen}
+        placement="bottom-end"
+        gutter={8}
+        sameWidth={field()}
+        anchorRef={anchorRef}
+      >
         <Popover.Trigger
           ref={trigger}
           type="button"
@@ -720,18 +780,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
           <ChevronDownIcon />
         </Popover.Trigger>
 
-        <Popover.Content
-          ref={(element) => (popover = element)}
-          class="provider-model-popover"
-          aria-hidden={open() ? undefined : "true"}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            setOpen(false);
-          }}
-        >
-          <ContentExitMotion panel={() => popover} />
-          <Popover.Title class="sr-only">{t("provider.picker.title")}</Popover.Title>
+        <PickerContent>
           <Tabs.Root
             value={railProvider()}
             onChange={(value) => {
@@ -932,6 +981,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
                             disabled={!modelEnabled(model)}
                             onClick={() => {
                               if (!isSelected()) selectModel(model, accountId(), key);
+                              else if (props.confirmsSelection) confirmSelection(model);
                             }}
                           >
                             <span class="provider-model-option-name">
@@ -1396,7 +1446,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
               }}
             </For>
           </Tabs.Root>
-        </Popover.Content>
+        </PickerContent>
       </Popover.Root>
     </div>
   );
@@ -1532,17 +1582,9 @@ function ProviderMark(props: { provider: RailId; large?: boolean }) {
 }
 
 function ChevronDownIcon() {
-  return (
-    <svg class="provider-model-chevron ui-glyph-16" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="m4.5 6.25 3.5 3.5 3.5-3.5" />
-    </svg>
-  );
+  return <ChevronDown class="provider-model-chevron" />;
 }
 
 function CheckIcon() {
-  return (
-    <svg class="provider-model-check ui-glyph-16" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="m3 8.25 3.1 3.1L13 4.8" />
-    </svg>
-  );
+  return <Check class="provider-model-check" />;
 }

@@ -7,6 +7,7 @@ import { Effect, Schema, Semaphore } from "effect";
 import {
   AGENT_DATABASE_LIMITS,
   AGENT_DATABASE_METADATA_TABLE,
+  type AgentDatabaseLimits,
   type AgentDatabaseParameter,
   type AgentDatabaseRows,
   type AgentDatabaseStatement,
@@ -18,11 +19,13 @@ import type { AgentDatabaseSupervisor } from "./agent-database-supervisor";
 export interface AgentTablesOptions {
   sharedRoot: string;
   supervisor: AgentDatabaseSupervisor;
+  agentExists: (agentId: string) => boolean;
 }
 
 export interface AgentTableSummary {
   name: string;
   ownerAgentId: string | null;
+  ownerDeleted: boolean;
   rowCount: number | null;
   sql: string;
 }
@@ -47,6 +50,7 @@ export class AgentTables {
   readonly #directory: string;
   readonly #path: string;
   readonly #supervisor: AgentDatabaseSupervisor;
+  readonly #agentExists: (agentId: string) => boolean;
   readonly #schemaLock = Semaphore.makeUnsafe(1);
   #ready: Effect.Effect<AgentDatabaseCheck<true>, AgentTablesError> | null = null;
 
@@ -54,9 +58,14 @@ export class AgentTables {
     this.#directory = join(options.sharedRoot, DIRECTORY);
     this.#path = join(this.#directory, FILE_NAME);
     this.#supervisor = options.supervisor;
+    this.#agentExists = options.agentExists;
   }
 
   list(): Effect.Effect<AgentDatabaseCheck<AgentTableSummary[]>, AgentTablesError> {
+    return this.#schemaLock.withPermit(this.#listWithSchemaLockHeld());
+  }
+
+  #listWithSchemaLockHeld(): Effect.Effect<AgentDatabaseCheck<AgentTableSummary[]>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<
       AgentDatabaseCheck<AgentTableSummary[]>,
       AgentTablesError
@@ -64,23 +73,24 @@ export class AgentTables {
       const ready = yield* this.#ensure();
       if (!ready.ok) return ready;
 
-      const schema = yield* this.#send({
-        mode: "read",
-        sql: `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND ${HIDDEN_TABLES} ORDER BY name`,
-      });
+      const schema = yield* this.#catalogRows(
+        `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND ${HIDDEN_TABLES}`,
+      );
       if (!schema.ok) return schema;
 
-      const names = schema.value.rows.map((row) => String(row[0]));
+      const names = schema.value.map((row) => String(row[0]));
       const [owners, counts] = yield* Effect.all([this.#owners(), this.#rowCounts(names)], {
         concurrency: "unbounded",
       });
       return {
         ok: true,
-        value: schema.value.rows.map((row) => {
+        value: schema.value.map((row) => {
           const name = String(row[0]);
+          const ownerAgentId = owners.get(name) ?? null;
           return {
             name,
-            ownerAgentId: owners.get(name) ?? null,
+            ownerAgentId,
+            ownerDeleted: ownerAgentId !== null && !this.#agentExists(ownerAgentId),
             rowCount: counts.get(name) ?? null,
             sql: row[1] === null ? "" : String(row[1]),
           };
@@ -101,6 +111,7 @@ export class AgentTables {
   query(
     sql: string,
     parameters: AgentDatabaseParameter[],
+    maxResultBytes: number = AGENT_DATABASE_LIMITS.maxResultBytes,
   ): Effect.Effect<AgentDatabaseCheck<AgentDatabaseQueryResult>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<
       AgentDatabaseCheck<AgentDatabaseQueryResult>,
@@ -108,7 +119,13 @@ export class AgentTables {
     > {
       const checked = yield* this.#prepare(sql, "read");
       if (!checked.ok) return checked;
-      const result = yield* this.#send({ mode: "read", sql: checked.value, parameters });
+      const limit = Math.min(maxResultBytes, AGENT_DATABASE_LIMITS.maxResultBytes);
+      const result = yield* this.#send({
+        mode: "read",
+        sql: checked.value,
+        parameters,
+        limits: { ...AGENT_DATABASE_LIMITS, maxResultBytes: limit, maxCellChars: limit },
+      });
       if (!result.ok) return { ok: false, message: result.message };
       const { columns, rows, truncated } = result.value;
       return { ok: true, value: { columns, rows, truncated } };
@@ -141,7 +158,7 @@ export class AgentTables {
       if (!table.ok) return table;
 
       const owner = table.value.ownerAgentId;
-      if (owner !== null && owner !== agentId) {
+      if (owner !== null && this.#isProtectedFrom(agentId, owner)) {
         return {
           ok: false,
           message: `${table.value.name} was created by another agent. Ask that agent to remove it, or the user can remove it in agent settings.`,
@@ -191,7 +208,7 @@ export class AgentTables {
           message: `There are already ${INPUT_LIMITS.sharedTables} tables. Add columns or rows to a table that exists, or remove one you created.`,
         };
       }
-      const protectedTables = yield* this.#tablesNotOwnedBy(agentId);
+      const protectedTables = yield* this.#tablesProtectedFrom(agentId);
       return yield* Effect.uninterruptible(
         Effect.gen({ self: this }, function* (): Effect.fn.Return<
           AgentDatabaseCheck<AgentDatabaseWriteResult>,
@@ -238,7 +255,7 @@ export class AgentTables {
       AgentTablesError
     > {
       const wanted = name.trim().toLowerCase();
-      const tables = yield* this.list();
+      const tables = yield* this.#listWithSchemaLockHeld();
       if (!tables.ok) return tables;
       const table = tables.value.find((entry) => entry.name.toLowerCase() === wanted);
       if (!table) return { ok: false, message: `There is no table called ${name}.` };
@@ -299,36 +316,57 @@ export class AgentTables {
     );
   }
 
+  #catalogRows(sql: string, parameters: AgentDatabaseParameter[] = []) {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<
+      AgentDatabaseCheck<AgentDatabaseValue[][]>,
+      AgentTablesError
+    > {
+      const rows: AgentDatabaseValue[][] = [];
+      for (;;) {
+        const page = yield* this.#send({
+          mode: "read",
+          sql: `${sql} ORDER BY 1 LIMIT -1 OFFSET ?`,
+          parameters: [...parameters, rows.length],
+        });
+        if (!page.ok) return page;
+        rows.push(...page.value.rows);
+        if (!page.value.truncated) return { ok: true, value: rows };
+      }
+    });
+  }
+
   #tableNames(): Effect.Effect<AgentDatabaseCheck<string[]>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<AgentDatabaseCheck<string[]>, AgentTablesError> {
-      const result = yield* this.#send({
-        mode: "read",
-        sql: `SELECT name FROM sqlite_master WHERE type = 'table' AND ${HIDDEN_TABLES}`,
-      });
+      const result = yield* this.#catalogRows(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND ${HIDDEN_TABLES}`,
+      );
       if (!result.ok) return { ok: false, message: result.message };
-      return { ok: true, value: result.value.rows.map((row) => String(row[0])) };
+      return { ok: true, value: result.value.map((row) => String(row[0])) };
     });
   }
 
   #owners(): Effect.Effect<Map<string, string>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<Map<string, string>, AgentTablesError> {
-      const result = yield* this.#send({
-        mode: "read",
-        sql: `SELECT table_name, owner_agent_id FROM ${AGENT_DATABASE_METADATA_TABLE}`,
-      });
+      const result = yield* this.#catalogRows(
+        `SELECT table_name, owner_agent_id FROM ${AGENT_DATABASE_METADATA_TABLE}`,
+      );
       const owners = new Map<string, string>();
       if (!result.ok) return owners;
-      for (const row of result.value.rows) {
+      for (const row of result.value) {
         if (typeof row[0] === "string" && typeof row[1] === "string" && row[1].length > 0) owners.set(row[0], row[1]);
       }
       return owners;
     });
   }
 
-  #tablesNotOwnedBy(agentId: string): Effect.Effect<string[], AgentTablesError> {
+  #isProtectedFrom(agentId: string, ownerAgentId: string): boolean {
+    return ownerAgentId !== agentId && this.#agentExists(ownerAgentId);
+  }
+
+  #tablesProtectedFrom(agentId: string): Effect.Effect<string[], AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<string[], AgentTablesError> {
       const owners = yield* this.#owners();
-      return [...owners].filter(([, owner]) => owner !== agentId).map(([table]) => table);
+      return [...owners].filter(([, owner]) => this.#isProtectedFrom(agentId, owner)).map(([table]) => table);
     });
   }
 
@@ -338,10 +376,10 @@ export class AgentTables {
       const sql = names
         .map((name) => `SELECT ? AS name, COUNT(*) AS row_count FROM "${quote(name)}"`)
         .join(" UNION ALL ");
-      const result = yield* this.#send({ mode: "read", sql, parameters: names });
+      const result = yield* this.#catalogRows(sql, names);
       if (!result.ok) return new Map();
       const counts = new Map<string, number>();
-      for (const row of result.value.rows) {
+      for (const row of result.value) {
         if (typeof row[0] === "string" && typeof row[1] === "number") counts.set(row[0], row[1]);
       }
       return counts;
@@ -354,6 +392,7 @@ export class AgentTables {
     parameters?: AgentDatabaseParameter[];
     protectedTables?: string[];
     provision?: boolean;
+    limits?: AgentDatabaseLimits;
   }): Effect.Effect<AgentDatabaseCheck<AgentDatabaseRows>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<
       AgentDatabaseCheck<AgentDatabaseRows>,
@@ -367,7 +406,7 @@ export class AgentTables {
         protectedTables: request.protectedTables ?? [],
         sql: request.sql,
         parameters: request.parameters ?? [],
-        limits: AGENT_DATABASE_LIMITS,
+        limits: request.limits ?? AGENT_DATABASE_LIMITS,
       };
       let outcome = yield* this.#supervisor.send(statement);
       if (!outcome.ok && outcome.failure.kind === "missing" && !statement.provision) {
